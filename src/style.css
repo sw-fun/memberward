@@ -1,0 +1,29 @@
+.btn {
+  background: #2a221c;
+  color: #e8dcc8;
+  border: 1px solid #5a4632;
+  border-radius: 4px;
+  padding: 6px 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.btn:hover:not(:disabled) { background: #3a2f26; }
+.btn:disabled { opacity: 0.4; cursor: default; }
+.btn.accent { border-color: #ff9a3c; color: #ffb066; }
+.btn.warn { border-color: #ffd54f; color: #ffd54f; }
+.btn.big { font-size: 18px; padding: 10px 20px; }
+.btn.sel { background: #4a3520; border-color: #ffd54f; }
+.row { display: flex; gap: 8px; align-items: center; padding: 4px 8px; flex-wrap: wrap; }
+.hint { font-size: 12px; opacity: 0.6; margin-left: auto; }
+.panel {
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 8px; margin: 4px 8px; border: 1px solid #5a4632;
+  border-radius: 4px; font-size: 13px; width: fit-content;
+}
+.hand { display: flex; gap: 8px; padding: 8px; min-height: 52px; }
+.card { display: flex; flex-direction: column; align-items: flex-start; min-width: 140px; text-align: left; }
+.card small { opacity: 0.8; }
+.overlay-row {
+  display: flex; gap: 16px; align-items: center; padding: 12px; font-size: 22px;
+}
+.shop { display: flex; flex-direction: column; width: 100%; max-width: 728px; }
