@@ -67,7 +67,7 @@ impl Game {
             creeps: Vec::new(),
             projs: Vec::new(),
             flame_hp: 20,
-            gold: 120,
+            gold: 200,
             wave: 0,
             phase: Phase::Build,
             spawn_queue: Vec::new(),
@@ -553,7 +553,7 @@ impl Game {
             c.flash = 0.1;
             if p.slow {
                 c.slow_until = time.max(c.slow_until);
-                c.slow_factor = 0.55;
+                c.slow_factor = 0.4;
             }
             if p.burn {
                 c.burn_dps = 3.0;

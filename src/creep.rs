@@ -57,13 +57,13 @@ pub struct Def {
 }
 
 pub const DEFS: [Def; 8] = [
-    Def { kind: Kind::Normal, hp: 20.0, speed: 1.6, gold: 2, dmg: 1 },
-    Def { kind: Kind::Fire, hp: 26.0, speed: 1.6, gold: 3, dmg: 1 },
-    Def { kind: Kind::Ice, hp: 26.0, speed: 1.5, gold: 3, dmg: 1 },
-    Def { kind: Kind::Electric, hp: 24.0, speed: 2.0, gold: 3, dmg: 1 },
-    Def { kind: Kind::Poison, hp: 30.0, speed: 1.4, gold: 3, dmg: 1 },
-    Def { kind: Kind::Arcane, hp: 34.0, speed: 1.5, gold: 4, dmg: 2 },
-    Def { kind: Kind::Armored, hp: 55.0, speed: 1.1, gold: 5, dmg: 2 },
+    Def { kind: Kind::Normal, hp: 20.0, speed: 1.6, gold: 3, dmg: 1 },
+    Def { kind: Kind::Fire, hp: 26.0, speed: 1.6, gold: 4, dmg: 1 },
+    Def { kind: Kind::Ice, hp: 26.0, speed: 1.5, gold: 4, dmg: 1 },
+    Def { kind: Kind::Electric, hp: 24.0, speed: 2.0, gold: 4, dmg: 1 },
+    Def { kind: Kind::Poison, hp: 30.0, speed: 1.4, gold: 4, dmg: 1 },
+    Def { kind: Kind::Arcane, hp: 34.0, speed: 1.5, gold: 5, dmg: 2 },
+    Def { kind: Kind::Armored, hp: 55.0, speed: 1.1, gold: 6, dmg: 2 },
     Def { kind: Kind::Boss, hp: 400.0, speed: 0.8, gold: 50, dmg: 5 },
 ];
 

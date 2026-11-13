@@ -69,7 +69,7 @@ pub struct TowerDef {
 
 pub const TOWER_DEFS: [TowerDef; 7] = [
     TowerDef { family: Family::Normal, cost: 15, range: 2.6, dmg: 8.0, cd: 0.9, desc: "baseline dps" },
-    TowerDef { family: Family::Ice, cost: 25, range: 2.4, dmg: 5.0, cd: 0.9, desc: "slows 45%" },
+    TowerDef { family: Family::Ice, cost: 25, range: 2.4, dmg: 5.0, cd: 0.9, desc: "slows 60%" },
     TowerDef { family: Family::Fire, cost: 30, range: 2.2, dmg: 6.0, cd: 1.0, desc: "burn 3s" },
     TowerDef { family: Family::Electric, cost: 35, range: 3.0, dmg: 7.0, cd: 1.1, desc: "chains x2" },
     TowerDef { family: Family::Poison, cost: 30, range: 2.4, dmg: 3.0, cd: 1.0, desc: "poison stacks" },
