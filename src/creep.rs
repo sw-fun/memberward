@@ -88,7 +88,7 @@ pub fn resist_mult(kind: Kind, family: Family) -> f32 {
         (Kind::Armored, Family::Normal) => 0.5,
         (Kind::Armored, Family::Fragile) => 0.75,
         (Kind::Armored, Family::Electric) => 1.5,
-        (Kind::Boss, Family::Fragile) => 1.5,
+        (Kind::Boss, Family::Fragile) => 1.2,
         (Kind::Boss, _) => 0.6,
         _ => 1.0,
     }
@@ -112,10 +112,15 @@ pub struct Creep {
     pub flash: f32,
     /// Extra gold on death, set by the last tower to hit this creep.
     pub bounty: i32,
+    /// Tougher version worth double gold and xp.
+    pub elite: bool,
+    pub speed_mult: f32,
+    /// Bit per tower family that has hit this creep, for mastery.
+    pub hit_by: u8,
 }
 
 impl Creep {
-    pub fn new(kind: Kind, x: f32, y: f32, hp_mult: f32, time: f32) -> Self {
+    pub fn new(kind: Kind, x: f32, y: f32, hp_mult: f32) -> Self {
         let d = def(kind);
         let hp = d.hp * hp_mult;
         Creep {
@@ -134,11 +139,14 @@ impl Creep {
             attack_cd: 0.0,
             flash: 0.0,
             bounty: 0,
+            elite: false,
+            speed_mult: 1.0,
+            hit_by: 0,
         }
     }
 
     pub fn effective_speed(&self, time: f32) -> f32 {
-        let mut s = def(self.kind).speed;
+        let mut s = def(self.kind).speed * self.speed_mult;
         if time < self.slow_until {
             s *= self.slow_factor;
         }

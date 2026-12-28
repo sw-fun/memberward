@@ -4,7 +4,7 @@ use crate::creep::Kind;
 use crate::game::{Game, Phase, BLAST_SECS};
 use crate::grid::{CELL_PX, FLAME, GRID_H, GRID_W, SPAWNS};
 use crate::path;
-use crate::tower::tower_def;
+use crate::tower::{tower_def, Path};
 
 use web_sys::CanvasRenderingContext2d;
 
@@ -169,7 +169,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
     for t in g.towers.iter().flatten() {
         let (x, y) = t.cell;
         if g.selected_tower.map(|s| g.towers[s].as_ref().map(|st| st.cell) == Some(t.cell)).unwrap_or(false) {
-            let (_, _, range) = g.tower_stats_ref(t);
+            let range = g.tower_stats(t).range;
             circle(ctx, x as f32 + 0.5, y as f32 + 0.5, range);
             ctx.set_fill_style(&"rgba(255,255,255,0.07)".into());
             let _ = ctx.fill();
@@ -180,13 +180,18 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
         circle(ctx, x as f32 + 0.5, y as f32 + 0.5, 0.3);
         let _ = ctx.fill();
         text(ctx, t.family.letter(), x as f32 + 0.5, y as f32 + 0.66, 15.0, "#14100e", true);
-        for i in 0..t.levels {
-            let px = x as f32 + 0.2 + i as f32 * 0.15;
-            ctx.set_fill_style(&match t.path {
-                crate::tower::Path::Red => "#e53935".into(),
-                _ => "#1e88e5".into(),
-            });
-            let _ = ctx.fill_rect((px * CELL_PX).into(), ((y as f32 + 0.85) * CELL_PX).into(), (0.1 * CELL_PX).into(), (0.08 * CELL_PX).into());
+        // Upgrade pips: red along the left edge, blue along the right.
+        for (path, px) in [(Path::Red, 0.06), (Path::Blue, 0.84)] {
+            ctx.set_fill_style(&path.color().into());
+            for i in 0..t.tiers[path as usize] {
+                let py = y as f32 + 0.78 - i as f32 * 0.21;
+                let _ = ctx.fill_rect(
+                    ((x as f32 + px) * CELL_PX).into(),
+                    (py * CELL_PX).into(),
+                    (0.1 * CELL_PX).into(),
+                    (0.14 * CELL_PX).into(),
+                );
+            }
         }
         if t.buff.as_ref().map(|b| g.time < b.until).unwrap_or(false) {
             ctx.set_fill_style(&"#ffd54f".into());
@@ -228,6 +233,11 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
         if let Some((tx, ty)) = c.attacking {
             ctx.set_stroke_style(&"#ff5252".into());
             stroke_rect(ctx, tx, ty, 2.0);
+        }
+        if c.elite {
+            circle(ctx, c.x, c.y, r + 0.09);
+            ctx.set_fill_style(&"#ffd54f".into());
+            let _ = ctx.fill();
         }
         circle(ctx, c.x, c.y, r);
         ctx.set_fill_style(&c.kind.color().into());

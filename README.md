@@ -18,7 +18,15 @@ then place towers on your pieces to defend the Flame at the center. Built with R
   while you can afford another. Hover a tower for its type, stats and boosts.
   - Families: **Normal** (cheap dps), **Ice** (slows), **Fire** (burn), **Electric** (chains),
     **Poison** (stacking dot), **Arcane** (pierce resist, long range), **Fragile** (huge dmg, tiny range, x2 vs boss).
-- **Upgrades**: each tower can take a **Red** (damage) or **Blue** (range/rate) path — mutually exclusive, 3 levels.
+- **Upgrades**: every tower has a **Red** and a **Blue** path with 4 tiers each. Taking tier 3 on one path
+  caps the other at tier 2. Selling returns half of everything spent.
+- **Progress** is kept between games in the browser. You start with Normal and Ice towers.
+  - Kills earn xp. Player levels unlock towers (Fragile 2, Fire 3, Electric 4, Poison 5, Arcane 6) and
+    allow tier 3 (level 4) and tier 4 (level 7) upgrades.
+  - Every tower type that hit a creep before it died gains mastery, which unlocks that type's upgrades
+    one at a time. The `Research` screen shows every tree and can reset progress.
+- **Waves** get tougher: more hp each wave, faster creeps from wave 6, gold-ringed elites (2.2x hp, double
+  gold and xp) from wave 8, and two bosses on wave 20.
 - **Bomb** (60g): click a block or tower; after a 3s fuse that one square is cleared, tower included, no
   refund. It works on protected pieces. Open a path with it and block another to turn creeps around mid-wave.
 - **Creeps resist some families and are weak to others** — e.g. Firelings resist Fire, fear Ice;
@@ -41,6 +49,7 @@ then place towers on your pieces to defend the Flame at the center. Built with R
 
 ```sh
 cargo test          # game-logic tests (native)
+cargo test --release balance -- --ignored --nocapture   # bot-played balance report
 trunk serve         # dev server
 trunk serve --address 0.0.0.0   # reachable from other machines on your network
 trunk build         # dist/

@@ -1,12 +1,16 @@
 mod app;
+#[cfg(test)]
+mod balance;
 mod cards;
 mod creep;
 mod game;
 mod grid;
 mod path;
+mod profile;
 mod render;
 mod rng;
 mod tower;
+mod upgrades;
 mod waves;
 
 fn main() {
