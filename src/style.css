@@ -107,8 +107,9 @@
 .slot.locked > small { opacity: 0.55; }
 .price { color: #ffd766; }
 .owned { color: #66bb6a; font-size: 16px; }
-.slot .tip { top: calc(100% + 3px); left: 0; max-width: 270px; }
-.slot .tip.left { left: auto; right: 0; }
+.slot .tip { top: calc(100% + 3px); left: 0; max-width: 240px; }
+.slot .tip.mid { left: 50%; transform: translateX(-50%); }
+.slot .tip.end { left: auto; right: 0; }
 /* The seventh card sits on the bottom row, so its tooltips open upward. */
 .tower-card:nth-child(n+7) .slot .tip { top: auto; bottom: calc(100% + 3px); }
 .slot:hover .tip { display: block; }

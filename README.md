@@ -32,6 +32,9 @@ then place towers on your pieces to defend the Flame at the center. Built with R
   - Every tower type that hit a creep before it died gains mastery, which unlocks that type's upgrades
     one at a time. The `Research` screen has a card per tower with 8 upgrade slots. A slot stays hidden until
     unlocked, then shows its gold price, or a green check once a tower on the board has it. Hover for details.
+
+    ![Research screen: bought upgrades have a green check, available ones show a price, locked ones say "need XP"](images/research.png)
+
 - **Waves** get tougher: more hp each wave, faster creeps from wave 6, gold-ringed elites (2.2x hp, double
   gold and xp) from wave 8, and two bosses on wave 20.
 - **Bomb** (60g): click a block or tower; after a 3s fuse that one square is cleared, tower included, no
