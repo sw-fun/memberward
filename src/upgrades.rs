@@ -1,6 +1,7 @@
 //! Tower upgrade trees: two paths of four tiers per family. As in Bloons TD,
 //! taking tier 3 on one path caps the other at tier 2.
 
+use crate::game::SPREAD;
 use crate::tower::{tower_def, Family, Path, Stats};
 
 pub const TIERS: usize = 4;
@@ -44,6 +45,39 @@ impl Fx {
         }
     }
 
+    /// Full sentence on what the effect does in play.
+    fn detail(self) -> String {
+        let pct = |m: f32| format!("{:.0}%", (m - 1.0) * 100.0);
+        let spread = SPREAD * 100.0;
+        match self {
+            Fx::Dmg(m) => format!("Each hit deals {} more damage.", pct(m)),
+            Fx::Rate(m) => format!("Fires {} more often.", pct(m)),
+            Fx::Range(m) => format!("Reaches creeps {} further away.", pct(m)),
+            Fx::Splash(r) => format!(
+                "Adds {r} squares of splash: creeps that close to the target take {spread:.0}% of the hit and its effects."
+            ),
+            Fx::Chain(n) => format!(
+                "Each hit arcs to {n} more nearby creep{} for {spread:.0}% damage.",
+                if n > 1 { "s" } else { "" }
+            ),
+            Fx::Shots(n) => format!(
+                "Fires {n} extra shot{} per volley at other creeps in range, or the same one if it is alone.",
+                if n > 1 { "s" } else { "" }
+            ),
+            Fx::SlowPower(m) => format!(
+                "Chilled creeps move {:.0}% slower than before. Bosses feel half.",
+                (1.0 - m) * 100.0
+            ),
+            Fx::SlowSecs(t) => format!("Creeps stay chilled {t}s longer after a hit."),
+            Fx::Burn(m) => format!("Burning creeps lose {} more health per second.", pct(m)),
+            Fx::Poison(m) => format!("Each hit adds {} more poison.", pct(m)),
+            Fx::PoisonCap(m) => format!("Poison can stack {} higher on one creep.", pct(m)),
+            Fx::IgnoreResist => "Creeps' resistance no longer reduces its damage.".into(),
+            Fx::Boss(m) => format!("Deals {} more damage to bosses.", pct(m)),
+            Fx::Bounty(n) => format!("Earns {n} extra gold for each kill."),
+        }
+    }
+
     fn desc(self) -> String {
         let pct = |m: f32| format!("+{:.0}%", (m - 1.0) * 100.0);
         match self {
@@ -73,6 +107,10 @@ pub struct Upgrade {
 impl Upgrade {
     pub fn desc(&self) -> String {
         self.fx.iter().map(|f| f.desc()).collect::<Vec<_>>().join(", ")
+    }
+
+    pub fn details(&self) -> Vec<String> {
+        self.fx.iter().map(|f| f.detail()).collect()
     }
 }
 

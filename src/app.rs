@@ -5,11 +5,11 @@ use wasm_bindgen::{prelude::Closure, JsCast};
 use web_sys::{HtmlCanvasElement, KeyboardEvent, MouseEvent};
 use yew::prelude::*;
 
-use crate::game::{Game, Phase, UpgradeState, BOMB_COST};
+use crate::game::{Game, Phase, Slot, UpgradeState, BOMB_COST};
 use crate::grid::{Boost, Piece, ALL_BOOSTS, CANVAS_PX, GRID_H, GRID_W};
 use crate::profile::{unlock_level, xp_for_level, Lock, Profile};
 use crate::render;
-use crate::tower::{tower_def, Family, Path, ALL_FAMILIES};
+use crate::tower::{tower_def, Family, Path, Tower, ALL_FAMILIES};
 use crate::upgrades::{self, TIERS};
 
 pub enum Msg {
@@ -57,42 +57,95 @@ fn lock_text(lock: Lock, family: Family) -> String {
     }
 }
 
-/// Every tower's upgrade tree, with what is unlocked and what it still takes.
-fn research_view(p: &Profile) -> Html {
-    let towers = ALL_FAMILIES.into_iter().map(|f| {
-        let open = p.has_tower(f);
-        let paths = [Path::Red, Path::Blue].into_iter().map(|path| {
-            let tiers = (1..=TIERS as u8).map(|tier| {
-                let up = upgrades::upgrade(f, path, tier);
-                let lock = p.lock(f, path, tier);
-                html! {
-                    <div class={if lock.is_some() { "node locked" } else { "node" }}
-                        style={format!("border-color:{}", path.color())}>
-                        <b>{format!("{} {}", tier, up.name)}</b>
-                        <small>{up.desc()}</small>
-                        {for lock.filter(|_| open).map(|l| html! {
-                            <small class="need">{format!("🔒 {}", lock_text(l, f))}</small>
-                        })}
-                    </div>
+/// Tooltip for an unlocked upgrade.
+fn upgrade_tip(f: Family, path: Path, tier: u8, cost: i32, owned: usize, built: usize) -> Html {
+    let up = upgrades::upgrade(f, path, tier);
+    let mut t = Tower::new(f, (0, 0));
+    t.tiers[path as usize] = tier - 1;
+    let before = t.stats(0.0);
+    t.tiers[path as usize] = tier;
+    let after = t.stats(0.0);
+    let changes: Vec<String> = [
+        ("damage", before.hit.dmg, after.hit.dmg),
+        ("shots/s", before.rate, after.rate),
+        ("range", before.range, after.range),
+        ("burn/s", before.hit.burn_dps, after.hit.burn_dps),
+        ("poison/hit", before.hit.poison_dps, after.hit.poison_dps),
+        ("max poison/s", before.hit.poison_cap, after.hit.poison_cap),
+        ("splash", before.hit.splash, after.hit.splash),
+    ]
+    .iter()
+    .filter(|(_, a, b)| a != b)
+    .map(|(name, a, b)| format!("{name} {a:.1} → {b:.1}"))
+    .collect();
+    html! {
+        <>
+            <b style={format!("color:{}", f.color())}>{up.name}</b>
+            <small>{format!(" · {} path, tier {tier}", path.name())}</small>
+            {for up.details().into_iter().map(|d| html! { <div>{d}</div> })}
+            if !changes.is_empty() {
+                <div><small>{changes.join(" · ")}</small></div>
+            }
+            if tier == 3 {
+                <div><small>{format!("Closes the {} path past tier 2.", path.other().name())}</small></div>
+            }
+            <div class="tip-cost">{match (owned, built) {
+                (0, 0) => format!("{cost}g per tower. None on the board yet."),
+                (0, _) => format!("{cost}g per tower. Select a tower on the board to buy it."),
+                _ => format!("✓ On {owned} of {built} {} tower{}. {cost}g each.", f.name(),
+                    if built > 1 { "s" } else { "" }),
+            }}</div>
+        </>
+    }
+}
+
+/// One card per unlocked tower with its 8 upgrade slots. Locked slots and
+/// towers say what they need, not what they are.
+fn research_view(g: &Game) -> Html {
+    let p = &g.profile;
+    let cards = ALL_FAMILIES.into_iter().filter(|f| p.has_tower(*f)).map(|f| {
+        let slots = [Path::Red, Path::Blue].into_iter().flat_map(|path| {
+            (1..=TIERS as u8).map(move |tier| {
+                let side = if tier > 2 { "tip left" } else { "tip" };
+                match g.research_slot(f, path, tier) {
+                    Slot::Locked(lock) => html! {
+                        <div class="slot locked">
+                            <small>{"need XP"}</small>
+                            <div class={side}>{lock_text(lock, f)}</div>
+                        </div>
+                    },
+                    Slot::Open { cost, owned, built } => html! {
+                        <div class="slot" style={format!("border-color:{}", path.color())}>
+                            <span>{upgrades::upgrade(f, path, tier).name}</span>
+                            if owned > 0 {
+                                <b class="owned">{"✓"}</b>
+                            } else {
+                                <b class="price">{format!("{cost}g")}</b>
+                            }
+                            <div class={side}>{upgrade_tip(f, path, tier, cost, owned, built)}</div>
+                        </div>
+                    },
                 }
-            });
-            html! { <div class="branch">{for tiers}</div> }
+            })
         });
         html! {
-            <div class="tree">
-                <div class="tree-head">
-                    <b style={format!("color:{}", f.color())}>{f.name()}</b>
-                    <small>{if open {
-                        format!("mastery {}", p.mastery[f as usize])
-                    } else {
-                        format!("🔒 Unlocks at player level {}", unlock_level(f))
-                    }}</small>
+            <div class="tower-card">
+                <div class="card-head">
+                    <i class="icon" style={format!("background:{}", f.color())}>{f.letter()}</i>
+                    <b>{f.name()}</b>
+                    <small>{format!("{} mastery", p.mastery[f as usize])}</small>
                 </div>
-                {for paths}
+                <div class="slots">{for slots}</div>
             </div>
         }
     });
-    html! { <>{for towers}</> }
+    let next = ALL_FAMILIES.into_iter().filter(|f| !p.has_tower(*f)).map(unlock_level).min();
+    html! {
+        <>
+            <div class="cards">{for cards}</div>
+            {for next.map(|l| html! { <p><small>{format!("🔒 Next tower at player level {l}")}</small></p> })}
+        </>
+    }
 }
 
 pub struct App {
@@ -359,9 +412,8 @@ impl Component for App {
                     UpgradeState::Ready { tier, cost } => {
                         (g.gold >= cost, named(tier, format!(" ({cost}g)")))
                     }
-                    UpgradeState::Locked { tier, lock } => {
-                        let (name, desc) = named(tier, String::new());
-                        (false, (format!("🔒 {name}"), format!("{desc}. {}", lock_text(lock, t.family))))
+                    UpgradeState::Locked(lock) => {
+                        (false, ("🔒 Need XP".into(), lock_text(lock, t.family)))
                     }
                     UpgradeState::Blocked => {
                         (false, ("Path closed".into(), format!("{} is past tier 2", path.other().name())))
@@ -472,7 +524,7 @@ impl Component for App {
                             })}
                         >{"Close"}</button>
                     </div>
-                    {research_view(&g.profile)}
+                    {research_view(&g)}
                 </div>
             }
         });
