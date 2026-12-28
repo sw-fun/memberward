@@ -36,6 +36,45 @@ pub const ALL_BOOSTS: [Boost; 10] = [
 ];
 
 impl Boost {
+    pub fn name(self) -> &'static str {
+        match self {
+            Boost::Range => "range",
+            Boost::FireRate => "fire rate",
+            Boost::Damage => "damage",
+            Boost::Gold => "gold/kill",
+            Boost::Protected => "protected",
+            Boost::Chill => "ice dmg",
+            Boost::Fire => "fire dmg",
+            Boost::Electric => "electric dmg",
+            Boost::Arcane => "arcane dmg",
+            Boost::Poison => "poison dmg",
+        }
+    }
+
+    /// What the marker does, for tooltips and the legend.
+    pub fn desc(self) -> &'static str {
+        match self {
+            Boost::Range => "+20% range",
+            Boost::FireRate => "+20% fire rate",
+            Boost::Damage => "+20% damage",
+            Boost::Gold => "+1 gold per kill",
+            Boost::Protected => "creeps can't break piece",
+            Boost::Chill => "Ice tower +25% dmg",
+            Boost::Fire => "Fire tower +25% dmg",
+            Boost::Electric => "Electric tower +25% dmg",
+            Boost::Arcane => "Arcane tower +25% dmg",
+            Boost::Poison => "Poison tower +25% dmg",
+        }
+    }
+
+    /// Longer hint on how to use the marker.
+    pub fn hint(self) -> &'static str {
+        match self {
+            Boost::Protected => "Applies to the whole piece on this cell",
+            _ => "Applies to a tower built on this cell",
+        }
+    }
+
     pub fn letter(self) -> &'static str {
         match self {
             Boost::Range => "R",
@@ -117,8 +156,22 @@ const SHAPES: &[&[(i32, i32)]] = &[
     &[(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1)],
 ];
 
+/// Odd shapes that only turn up now and then. Creeps can't cut corners, so
+/// diagonal cells still form a wall.
+const RARE_SHAPES: &[&[(i32, i32)]] = &[
+    &[(0, 0), (2, 0), (0, 2), (2, 2)],                 // X without its centre
+    &[(1, 0), (0, 1), (2, 1), (1, 2)],                 // + without its centre
+    &[(0, 0), (1, 1), (2, 2)],                         // diagonal
+    &[(0, 0), (1, 1), (2, 2), (3, 3)],                 // long diagonal
+    &[(0, 0), (2, 0), (1, 1), (0, 2), (2, 2)],         // full X
+    &[(0, 0), (2, 0), (0, 1), (1, 1), (2, 1)],         // U
+    &[(0, 0), (1, 1), (2, 0), (3, 1)],                 // zigzag
+];
+const RARE_CHANCE: f32 = 0.1;
+
 pub fn random_piece(rng: &mut Rng) -> Piece {
-    let shape: Vec<(i32, i32)> = rng.choose(SHAPES).to_vec();
+    let shapes = if rng.chance(RARE_CHANCE) { RARE_SHAPES } else { SHAPES };
+    let shape: Vec<(i32, i32)> = rng.choose(shapes).to_vec();
     let mut times = rng.range(0, 3);
     let mut piece = Piece {
         boosts: vec![None; shape.len()],
@@ -224,9 +277,8 @@ impl Grid {
             .map(|(dx, dy)| ((ox + *dx as usize), (oy + *dy as usize)))
             .collect();
         let boosts = piece.boosts.clone();
-        let protected = cells
-            .iter()
-            .any(|&(x, y)| self.get(x, y).and_then(|c| c.boost) == Some(Boost::Protected));
+        let protected = boosts.contains(&Some(Boost::Protected))
+            || cells.iter().any(|&(x, y)| self.get(x, y).and_then(|c| c.boost) == Some(Boost::Protected));
         let id = self.pieces.len();
         let hp = 3.0 * piece.cells.len() as f32;
         self.pieces.push(PlacedPiece {
@@ -242,6 +294,29 @@ impl Grid {
             c.piece_cell_idx = Some(j);
         }
         id
+    }
+
+    /// Removes one cell of a piece, leaving the rest standing. Returns the
+    /// tower that stood on it.
+    pub fn remove_cell(&mut self, x: usize, y: usize) -> Option<usize> {
+        let cell = self.get_mut(x, y)?;
+        let (pid, idx) = (cell.piece.take()?, cell.piece_cell_idx.take()?);
+        let tower = cell.tower.take();
+        let piece = &mut self.pieces[pid];
+        let left = (piece.cells.len() - 1) as f32 / piece.cells.len() as f32;
+        piece.cells.remove(idx);
+        piece.boosts.remove(idx);
+        piece.hp *= left;
+        piece.max_hp *= left;
+        let cells = piece.cells.clone();
+        let mut protected = piece.boosts.contains(&Some(Boost::Protected));
+        for (j, (cx, cy)) in cells.into_iter().enumerate() {
+            let c = &mut self.cells[cy * GRID_W + cx];
+            c.piece_cell_idx = Some(j);
+            protected |= c.boost == Some(Boost::Protected);
+        }
+        self.pieces[pid].protected = protected;
+        tower
     }
 
     pub fn destroy_piece(&mut self, id: usize) -> Vec<usize> {

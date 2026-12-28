@@ -1,8 +1,9 @@
 #![allow(deprecated)]
 
 use crate::creep::Kind;
-use crate::game::{Game, Phase};
-use crate::grid::{CELL_PX, FLAME, GRID_H, GRID_W};
+use crate::game::{Game, Phase, BLAST_SECS};
+use crate::grid::{CELL_PX, FLAME, GRID_H, GRID_W, SPAWNS};
+use crate::path;
 use crate::tower::tower_def;
 
 use web_sys::CanvasRenderingContext2d;
@@ -43,6 +44,46 @@ fn text(ctx: &CanvasRenderingContext2d, s: &str, x: f32, y: f32, px: f32, color:
     let _ = ctx.fill_text(s, (x * CELL_PX).into(), (y * CELL_PX).into());
 }
 
+fn boost_letter(ctx: &CanvasRenderingContext2d, letter: &str, x: usize, y: usize, color: &str) {
+    ctx.set_font("bold 18px sans-serif");
+    ctx.set_text_align("center");
+    ctx.set_fill_style(&color.into());
+    let p = CELL_PX;
+    let _ = ctx.fill_text(letter, ((x as f32 + 0.5) * p).into(), ((y as f32 + 0.69) * p).into());
+}
+
+/// Marks where the next wave enters and the route it will walk.
+fn draw_entrances(g: &Game, ctx: &CanvasRenderingContext2d) {
+    for (i, edge) in g.entrances().into_iter().enumerate() {
+        let (sx, sy) = SPAWNS[edge];
+        let route = path::route(&g.grid, &g.dist, (sx, sy));
+        let color = match (&route, i) {
+            (None, _) => "#ef5350",
+            (_, 0) => "#ff9a3c",
+            _ => "#9fd0ff",
+        };
+        ctx.set_fill_style(&color.into());
+        if let Some(cells) = &route {
+            // Dots drift along the route to show direction.
+            let t = (g.time * 1.5).fract();
+            for w in cells.windows(2) {
+                let (ax, ay) = (w[0].0 as f32 + 0.5, w[0].1 as f32 + 0.5);
+                let (bx, by) = (w[1].0 as f32 + 0.5, w[1].1 as f32 + 0.5);
+                circle(ctx, ax + (bx - ax) * t, ay + (by - ay) * t, 0.08);
+                let _ = ctx.fill();
+            }
+        }
+        circle(ctx, sx as f32 + 0.5, sy as f32 + 0.5, 0.42);
+        let _ = ctx.fill();
+        text(ctx, "IN", sx as f32 + 0.5, sy as f32 + 0.66, 14.0, "#14100e", true);
+        if route.is_none() {
+            let x = (sx as f32 + 0.5).clamp(3.0, GRID_W as f32 - 3.0);
+            let y = if sy == 0 { 1.6 } else { sy as f32 - 0.3 };
+            text(ctx, "sealed: will break walls", x, y, 13.0, color, true);
+        }
+    }
+}
+
 pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
     ctx.set_fill_style(&"#1a1512".into());
     let _ = ctx.fill_rect(0.0, 0.0, (GRID_W as f32 * CELL_PX).into(), (GRID_H as f32 * CELL_PX).into());
@@ -60,8 +101,8 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
             if let Some(b) = cell.boost {
                 if cell.piece.is_none() {
                     ctx.set_fill_style(&b.color().into());
-                    cell_rect(ctx, x, y, 12.0);
-                    text(ctx, b.letter(), x as f32 + 0.5, y as f32 + 0.72, 14.0, "#14100e", true);
+                    cell_rect(ctx, x, y, 5.0);
+                    boost_letter(ctx, b.letter(), x, y, "#14100e");
                 }
             }
         }
@@ -81,7 +122,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
             let map_boost = g.grid.get(x, y).and_then(|c| c.boost);
             let b = boost.or(map_boost);
             if let Some(b) = b {
-                text(ctx, b.letter(), x as f32 + 0.5, y as f32 + 0.72, 14.0, b.color(), true);
+                boost_letter(ctx, b.letter(), x, y, b.color());
             }
             if g.selected_tower.is_none() && pid == usize::MAX {
                 let _ = pid;
@@ -111,6 +152,10 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
             ctx.set_fill_style(&"rgba(206,147,216,0.12)".into());
             let _ = ctx.fill();
         }
+    }
+
+    if g.phase == Phase::Build {
+        draw_entrances(g, ctx);
     }
 
     let flick = (g.time * 6.0).sin() * 0.06 + 1.0;
@@ -147,6 +192,34 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
             ctx.set_fill_style(&"#ffd54f".into());
             circle(ctx, x as f32 + 0.5, y as f32 + 0.08, 0.08);
             let _ = ctx.fill();
+        }
+    }
+
+    for b in &g.bombs {
+        let (x, y) = (b.cell.0 as f32 + 0.5, b.cell.1 as f32 + 0.5);
+        let left = (b.explode_at - g.time).max(0.0);
+        circle(ctx, x, y + 0.04, 0.36);
+        ctx.set_fill_style(&"#0b0b0b".into());
+        let _ = ctx.fill();
+        ctx.set_stroke_style(&"#ff5252".into());
+        let _ = ctx.stroke();
+        // Spark that flickers faster as the fuse runs out.
+        let flick = (g.time * (30.0 - left * 6.0)).sin() * 0.04 + 0.1;
+        circle(ctx, x + 0.28, y - 0.32, flick);
+        ctx.set_fill_style(&"#ffd54f".into());
+        let _ = ctx.fill();
+        text(ctx, &format!("{}", left.ceil()), x, y + 0.22, 16.0, "#ffffff", true);
+    }
+    for &((x, y), until) in &g.blasts {
+        let age = 1.0 - ((until - g.time) / BLAST_SECS).clamp(0.0, 1.0);
+        circle(ctx, x as f32 + 0.5, y as f32 + 0.5, 0.3 + age * 0.9);
+        ctx.set_fill_style(&format!("rgba(255,154,60,{:.2})", 0.8 * (1.0 - age)).into());
+        let _ = ctx.fill();
+    }
+    if let (true, Some((x, y))) = (g.pending_bomb, g.ghost) {
+        if g.grid.blocked(x, y) {
+            ctx.set_fill_style(&"rgba(255,82,82,0.45)".into());
+            cell_rect(ctx, x, y, 1.5);
         }
     }
 
@@ -190,13 +263,16 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
         let valid = g.ghost_valid();
         let color = if valid { "rgba(102,187,106,0.45)" } else { "rgba(239,83,80,0.45)" };
         let piece = g.hand.as_ref().unwrap();
-        for &(dx, dy) in &piece.cells {
+        for (&(dx, dy), boost) in piece.cells.iter().zip(&piece.boosts) {
             let (x, y) = (gx as i32 + dx, gy as i32 + dy);
             if x < 0 || y < 0 || x >= GRID_W as i32 || y >= GRID_H as i32 {
                 continue;
             }
             ctx.set_fill_style(&color.into());
             cell_rect(ctx, x as usize, y as usize, 1.5);
+            if let Some(b) = boost {
+                boost_letter(ctx, b.letter(), x as usize, y as usize, b.color());
+            }
         }
         text(
             ctx,
@@ -211,6 +287,9 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
 
     if g.phase == Phase::Build && g.wave == 0 {
         text(ctx, "Buy a piece, place it, add towers, then NEXT WAVE", 10.5, 3.2, 16.0, "#e8dcc8", true);
+    }
+    if g.pending_bomb {
+        text(ctx, "Click a block or tower to bomb that square", 10.5, 2.0, 15.0, "#ff8a65", true);
     }
     if g.card_targeting.is_some() {
         text(ctx, "Click a tower to target the card", 10.5, 2.0, 15.0, "#ffd54f", true);

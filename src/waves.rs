@@ -60,3 +60,15 @@ pub fn composition(wave: u32) -> Vec<Spawn> {
     }
     out
 }
+
+/// How many of each creep kind a wave holds, in order of first appearance.
+pub fn summary(wave: u32) -> Vec<(Kind, u32)> {
+    let mut out: Vec<(Kind, u32)> = Vec::new();
+    for s in composition(wave) {
+        match out.iter_mut().find(|(k, _)| *k == s.kind) {
+            Some((_, n)) => *n += 1,
+            None => out.push((s.kind, 1)),
+        }
+    }
+    out
+}

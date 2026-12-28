@@ -55,6 +55,9 @@ the Flame at the center of the map.
    - Gold from kills (boosted by gold-per-kill). Shop sells: pieces, towers,
      Flame refill, reroll cards.
 
+   Also sells a **bomb**: high cost, short fuse, clears one square (block and tower) so
+   players can open paths and juggle creeps.
+
 8. **Waves**
    - Timed waves, mixed creep types, boss every 5th wave. Win = survive N waves
      (target 20 for MVP), lose = Flame at 0.
