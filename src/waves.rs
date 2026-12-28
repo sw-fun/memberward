@@ -1,61 +1,81 @@
 use crate::creep::Kind;
 
 pub const WIN_WAVE: u32 = 20;
+/// Elites have this many times the hp of a normal creep.
+pub const ELITE_HP: f32 = 2.2;
 
+#[derive(Clone, Copy)]
 pub struct Spawn {
     pub kind: Kind,
     pub delay: f32,
+    pub elite: bool,
 }
 
+/// Creep hp grows a little faster every wave.
 pub fn wave_hp_mult(wave: u32) -> f32 {
-    1.0 + 0.18 * (wave as f32 - 1.0)
+    let w = wave as f32 - 1.0;
+    1.0 + 0.12 * w + 0.017 * w * w
+}
+
+/// Creeps also speed up from wave 6, by at most 30%.
+pub fn wave_speed_mult(wave: u32) -> f32 {
+    1.0 + (0.02 * wave.saturating_sub(5) as f32).min(0.3)
+}
+
+/// One in this many creeps is elite; none before wave 8.
+fn elite_every(wave: u32) -> Option<usize> {
+    (wave >= 8).then(|| 12u32.saturating_sub(wave / 2).max(3) as usize)
 }
 
 pub fn composition(wave: u32) -> Vec<Spawn> {
-    let mut out = Vec::new();
+    use Kind::*;
+    let mut out: Vec<Spawn> = Vec::new();
     let mut t = 0.0;
-    let mut push = |out: &mut Vec<Spawn>, kind: Kind, n: u32, t: &mut f32| {
-        for _ in 0..n {
-            out.push(Spawn { kind, delay: *t });
-            *t += 0.8;
+    let mut push = |kinds: &[Kind], n: u32, gap: f32| {
+        for i in 0..n as usize {
+            out.push(Spawn { kind: kinds[i % kinds.len()], delay: t, elite: false });
+            t += gap;
         }
     };
     match wave {
-        1 => push(&mut out, Kind::Normal, 8, &mut t),
-        2 => push(&mut out, Kind::Normal, 12, &mut t),
+        1 => push(&[Normal], 8, 0.8),
+        2 => push(&[Normal], 12, 0.8),
         3 => {
-            push(&mut out, Kind::Normal, 8, &mut t);
-            push(&mut out, Kind::Fire, 6, &mut t);
+            push(&[Normal], 8, 0.8);
+            push(&[Fire], 6, 0.8);
         }
         4 => {
-            push(&mut out, Kind::Ice, 8, &mut t);
-            push(&mut out, Kind::Electric, 6, &mut t);
+            push(&[Ice], 8, 0.8);
+            push(&[Electric], 6, 0.8);
         }
         5 => {
-            push(&mut out, Kind::Normal, 6, &mut t);
-            out.push(Spawn { kind: Kind::Boss, delay: t + 1.0 });
-            t += 1.0;
-            push(&mut out, Kind::Poison, 4, &mut t);
+            push(&[Normal], 6, 0.8);
+            push(&[Boss], 1, 1.0);
+            push(&[Poison], 4, 0.8);
         }
         n => {
-            let pool: &[Kind] = if n % 2 == 0 {
-                &[Kind::Normal, Kind::Fire, Kind::Ice]
-            } else {
-                &[Kind::Electric, Kind::Poison, Kind::Arcane]
+            let pool: &[Kind] = match n {
+                16.. => &[Fire, Electric, Ice, Poison, Arcane],
+                _ if n % 2 == 0 => &[Normal, Fire, Ice],
+                _ => &[Electric, Poison, Arcane],
             };
-            let count = 8 + 2 * n.min(12);
-            for i in 0..count {
-                let kind = pool[(i as usize) % pool.len()];
-                out.push(Spawn { kind, delay: t });
-                t += 0.7;
-            }
+            // Bigger and tighter packs as waves go on.
+            let gap = (0.75 - 0.015 * n as f32).max(0.45);
+            push(pool, 6 + n * 6 / 5, gap);
             if n % 5 == 0 {
-                out.push(Spawn { kind: Kind::Boss, delay: t + 1.5 });
+                push(&[Boss], if n >= 20 { 2 } else { 1 }, 2.0);
             }
-            if n >= 7 {
-                out.push(Spawn { kind: Kind::Armored, delay: t * 0.5 });
-                out.push(Spawn { kind: Kind::Armored, delay: t * 0.5 + 2.0 });
+            let end = t;
+            let shells = if n >= 7 { 1 + (n - 7) / 2 } else { 0 };
+            for i in 0..shells {
+                let delay = end * (i + 1) as f32 / (shells + 1) as f32;
+                out.push(Spawn { kind: Armored, delay, elite: false });
             }
+        }
+    }
+    if let Some(every) = elite_every(wave) {
+        for s in out.iter_mut().filter(|s| s.kind != Boss).skip(every - 1).step_by(every) {
+            s.elite = true;
         }
     }
     out
@@ -71,4 +91,32 @@ pub fn summary(wave: u32) -> Vec<(Kind, u32)> {
         }
     }
     out
+}
+
+pub fn elites(wave: u32) -> usize {
+    composition(wave).iter().filter(|s| s.elite).count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn waves_keep_getting_tougher() {
+        let hp = |w| -> f32 {
+            composition(w)
+                .iter()
+                .map(|s| crate::creep::def(s.kind).hp * if s.elite { ELITE_HP } else { 1.0 })
+                .sum::<f32>()
+                * wave_hp_mult(w)
+        };
+        for w in 1..WIN_WAVE {
+            assert!(wave_hp_mult(w + 1) > wave_hp_mult(w));
+            assert!(wave_speed_mult(w + 1) >= wave_speed_mult(w));
+            // Boss waves spike, so compare across a boss cycle.
+            assert!(w + 5 > WIN_WAVE || hp(w + 5) > hp(w), "wave {w}");
+        }
+        assert_eq!(elites(7), 0);
+        assert!(elites(20) > elites(8) && elites(8) > 0);
+    }
 }

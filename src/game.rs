@@ -2,9 +2,11 @@ use crate::cards::{Card, ALL_CARDS};
 use crate::creep::{self, Creep, Kind};
 use crate::grid::{Boost, Grid, Piece, CELL_PX, FLAME, SPAWNS};
 use crate::path;
+use crate::profile::{Lock, Profile};
 use crate::rng::Rng;
-use crate::tower::{tower_def, Buff, Family, Path, Proj, Tower};
-use crate::waves;
+use crate::tower::{tower_def, Buff, Family, Hit, Path, Proj, Stats, Tower};
+use crate::upgrades::{self, TIERS};
+use crate::waves::{self, Spawn};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
@@ -12,8 +14,12 @@ pub enum Phase {
     Combat,
 }
 
-/// How long an ice hit slows a creep, in seconds.
-const ICE_SLOW_SECS: f32 = 1.5;
+/// Burn and poison last this long after the last hit, in seconds.
+const DOT_SECS: f32 = 3.0;
+/// Share of a hit that splash and chain targets take.
+const SPREAD: f32 = 0.6;
+/// Xp for winning a run.
+const WIN_XP: u32 = 400;
 /// First wave that also uses the side entrance.
 const SIDE_ENTRANCE_WAVE: u32 = 6;
 /// Extra gold per kill for each gold boost under a tower.
@@ -38,7 +44,22 @@ pub struct FloatText {
     pub until: f32,
 }
 
+/// Whether a tower can take the next tier on a path.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum UpgradeState {
+    Ready { tier: u8, cost: i32 },
+    Maxed,
+    /// The other path is at tier 3 or more.
+    Blocked,
+    Locked { tier: u8, lock: Lock },
+}
+
 pub struct Game {
+    pub profile: Profile,
+    /// The profile changed enough that the app should save it.
+    pub profile_dirty: bool,
+    /// Recent unlocks and when to stop showing them.
+    pub notices: Vec<(String, f32)>,
     pub rng: Rng,
     pub grid: Grid,
     pub dist: Vec<u16>,
@@ -49,7 +70,7 @@ pub struct Game {
     pub gold: i32,
     pub wave: u32,
     pub phase: Phase,
-    pub spawn_queue: Vec<(Kind, f32, f32)>,
+    pub spawn_queue: Vec<Spawn>,
     pub hand: Option<Piece>,
     pub offer: Piece,
     /// Offer to bring back after a returned piece is bought again, so that
@@ -78,13 +99,22 @@ pub struct Game {
 }
 
 impl Game {
+    /// A game with everything unlocked.
+    #[cfg(test)]
     pub fn new(seed: u64) -> Self {
+        Self::with_profile(seed, Profile::maxed())
+    }
+
+    pub fn with_profile(seed: u64, profile: Profile) -> Self {
         let mut rng = Rng::new(seed);
         let grid = Grid::new(&mut rng);
         let offer = crate::grid::random_piece(&mut rng);
         let e1 = rng.range(0, 3) as usize;
         let e2 = rng.range(0, 3) as usize;
         let mut game = Game {
+            profile,
+            profile_dirty: false,
+            notices: Vec::new(),
             rng,
             grid,
             dist: Vec::new(),
@@ -147,10 +177,7 @@ impl Game {
         }
         self.wave += 1;
         self.phase = Phase::Combat;
-        let hp_mult = waves::wave_hp_mult(self.wave);
-        for s in waves::composition(self.wave) {
-            self.spawn_queue.push((s.kind, hp_mult, s.delay));
-        }
+        self.spawn_queue = waves::composition(self.wave);
         self.banner = Some((format!("Wave {}", self.wave), self.time + 2.5));
     }
 
@@ -166,17 +193,18 @@ impl Game {
         }
     }
 
-    fn spawn_creep(&mut self, kind: Kind, hp_mult: f32) {
+    fn spawn_creep(&mut self, kind: Kind, elite: bool) {
         let edge = if self.wave >= SIDE_ENTRANCE_WAVE && self.rng.chance(0.4) {
             self.spawn_edges[1]
         } else {
             self.spawn_edges[0]
         };
         let (sx, sy) = SPAWNS[edge];
-        let id = self.creeps.len();
-        self.creeps
-            .push(Some(Creep::new(kind, sx as f32 + 0.5, sy as f32 + 0.5, hp_mult, self.time)));
-        let _ = id;
+        let hp_mult = waves::wave_hp_mult(self.wave) * if elite { waves::ELITE_HP } else { 1.0 };
+        let mut c = Creep::new(kind, sx as f32 + 0.5, sy as f32 + 0.5, hp_mult);
+        c.elite = elite;
+        c.speed_mult = waves::wave_speed_mult(self.wave);
+        self.creeps.push(Some(c));
     }
 
     pub fn update(&mut self, dt: f32) {
@@ -196,21 +224,15 @@ impl Game {
         self.update_bombs();
 
         if self.phase == Phase::Combat {
-            let now = self.time;
-            for e in self.spawn_queue.iter_mut() {
-                e.2 -= dt;
+            for s in self.spawn_queue.iter_mut() {
+                s.delay -= dt;
             }
-            let due: Vec<(Kind, f32)> = self
-                .spawn_queue
-                .iter()
-                .filter(|e| e.2 <= 0.0)
-                .map(|e| (e.0, e.1))
-                .collect();
-            self.spawn_queue.retain(|e| e.2 > 0.0);
-            for (kind, hp) in due {
-                self.spawn_creep(kind, hp);
+            let (due, later): (Vec<Spawn>, Vec<Spawn>) =
+                self.spawn_queue.drain(..).partition(|s| s.delay <= 0.0);
+            self.spawn_queue = later;
+            for s in due {
+                self.spawn_creep(s.kind, s.elite);
             }
-            let _ = now;
         }
 
         self.update_creeps(dt);
@@ -230,7 +252,8 @@ impl Game {
             && self.projs.is_empty()
         {
             self.gold_bonus = 0;
-            let bonus = 10 + 2 * self.wave as i32;
+            self.profile_dirty = true;
+            let bonus = 25 + 10 * self.wave as i32;
             self.gold += bonus;
             self.float(
                 FLAME.0 as f32 + 0.5,
@@ -243,6 +266,7 @@ impl Game {
             }
             if self.wave >= waves::WIN_WAVE {
                 self.over = Some(true);
+                self.gain_xp(WIN_XP, 0);
             } else {
                 self.phase = Phase::Build;
                 self.offer = crate::grid::random_piece(&mut self.rng);
@@ -254,6 +278,7 @@ impl Game {
         }
 
         self.floats.retain(|f| f.until > self.time);
+        self.notices.retain(|n| n.1 > self.time);
         if let Some((_, until)) = self.banner {
             if until < self.time {
                 self.banner = None;
@@ -262,6 +287,7 @@ impl Game {
 
         if self.flame_hp <= 0 && self.over.is_none() {
             self.over = Some(false);
+            self.profile_dirty = true;
         }
     }
 
@@ -464,75 +490,51 @@ impl Game {
         }
     }
 
-    pub fn tower_stats_ref(&self, t: &Tower) -> (f32, f32, f32) {
-        self.tower_stats(t)
-    }
-
     fn update_towers(&mut self, dt: f32) {
         for t in self.towers.iter_mut().flatten() {
-            if t.flash > 0.0 {
-                t.flash -= dt;
-            }
             t.cd_left -= dt;
         }
-        let mut fires: Vec<(usize, f32, Proj)> = Vec::new();
+        let mut fires: Vec<(usize, f32, Vec<Proj>)> = Vec::new();
         for (slot, t) in self.towers.iter().enumerate() {
             let Some(t) = t else { continue };
             if t.cd_left > 0.0 {
                 continue;
             }
-            let (dmg, rate, range) = self.tower_stats(t);
-            let (tx, ty) = (t.cell.0 as f32 + 0.5, t.cell.1 as f32 + 0.5);
-            let mut target: Option<(usize, f32)> = None;
+            let stats = self.tower_stats(t);
+            let (x, y) = (t.cell.0 as f32 + 0.5, t.cell.1 as f32 + 0.5);
+            // Creeps in range, those closest to the flame first.
+            let mut targets: Vec<(usize, f32)> = Vec::new();
             for (cid, c) in self.creeps.iter().enumerate() {
-                let Some(c) = c else { continue };
-                if c.hp <= 0.0 {
+                let Some(c) = c.as_ref().filter(|c| c.hp > 0.0) else { continue };
+                let d2 = (c.x - x).powi(2) + (c.y - y).powi(2);
+                if d2 > stats.range * stats.range {
                     continue;
                 }
-                let dx = c.x - tx;
-                let dy = c.y - ty;
-                if dx * dx + dy * dy > range * range {
-                    continue;
-                }
-                let (cx, cy) = (c.x as usize, c.y as usize);
-                let d = self.dist[cy * crate::grid::GRID_W + cx];
-                let key = if d == path::INF {
-                    10000.0 + dx * dx + dy * dy
-                } else {
-                    d as f32
-                };
-                if target.map(|(_, bk)| key < bk).unwrap_or(true) {
-                    target = Some((cid, key));
-                }
+                let d = self.dist[c.y as usize * crate::grid::GRID_W + c.x as usize];
+                targets.push((cid, if d == path::INF { 10000.0 + d2 } else { d as f32 }));
             }
-            if let Some((cid, _)) = target {
-                fires.push((
-                    slot,
-                    1.0 / rate,
-                    Proj {
-                        x: tx,
-                        y: ty,
-                        target: cid,
-                        speed: 8.0,
-                        dmg,
-                        family: t.family,
-                        dead: false,
-                        chain: if t.family == Family::Electric { 2 } else { 0 },
-                        slow: t.family == Family::Ice,
-                        burn: t.family == Family::Fire,
-                        poison: t.family == Family::Poison,
-                        pierce: t.family == Family::Arcane,
-                        bounty: GOLD_BOOST
-                            * self.tower_boosts(t).iter().filter(|b| **b == Boost::Gold).count() as i32,
-                    },
-                ));
+            if targets.is_empty() {
+                continue;
             }
+            targets.sort_by(|a, b| a.1.total_cmp(&b.1));
+            // Spare shots double up when there are few targets.
+            let volley = (0..stats.shots as usize)
+                .map(|i| Proj {
+                    x,
+                    y,
+                    target: targets[i % targets.len()].0,
+                    speed: 8.0,
+                    dead: false,
+                    hit: stats.hit,
+                })
+                .collect();
+            fires.push((slot, 1.0 / stats.rate, volley));
         }
-        for (slot, cd, proj) in fires {
+        for (slot, cd, volley) in fires {
             if let Some(t) = self.towers[slot].as_mut() {
                 t.cd_left = cd;
             }
-            self.projs.push(proj);
+            self.projs.extend(volley);
         }
     }
 
@@ -552,52 +554,42 @@ impl Game {
         boosts
     }
 
-    fn tower_stats(&self, t: &Tower) -> (f32, f32, f32) {
-        let mut dmg_mult = 1.0f32;
-        let mut rate_mult = 1.0f32;
-        let mut range_add = 0.0f32;
-        let mut family_mult = 1.0f32;
+    /// A tower's stats with upgrades, buffs and boost tiles.
+    pub fn tower_stats(&self, t: &Tower) -> Stats {
+        let mut s = t.stats(self.time);
         for b in self.tower_boosts(t) {
-            match b {
-                Boost::Range => range_add += 0.2 * tower_def(t.family).range,
-                Boost::FireRate => rate_mult *= 1.2,
-                Boost::Damage => dmg_mult *= 1.2,
-                Boost::Chill => {
-                    if t.family == Family::Ice {
-                        family_mult *= 1.25
-                    }
+            let family = match b {
+                Boost::Range => {
+                    s.range += 0.2 * tower_def(t.family).range;
+                    continue;
                 }
-                Boost::Fire => {
-                    if t.family == Family::Fire {
-                        family_mult *= 1.25
-                    }
+                Boost::FireRate => {
+                    s.rate *= 1.2;
+                    continue;
                 }
-                Boost::Electric => {
-                    if t.family == Family::Electric {
-                        family_mult *= 1.25
-                    }
+                Boost::Damage => {
+                    s.scale_dmg(1.2);
+                    continue;
                 }
-                Boost::Arcane => {
-                    if t.family == Family::Arcane {
-                        family_mult *= 1.25
-                    }
+                Boost::Gold => {
+                    s.hit.bounty += GOLD_BOOST;
+                    continue;
                 }
-                Boost::Poison => {
-                    if t.family == Family::Poison {
-                        family_mult *= 1.25
-                    }
-                }
-                _ => {}
+                Boost::Protected => continue,
+                Boost::Chill => Family::Ice,
+                Boost::Fire => Family::Fire,
+                Boost::Electric => Family::Electric,
+                Boost::Arcane => Family::Arcane,
+                Boost::Poison => Family::Poison,
+            };
+            if family == t.family {
+                s.scale_dmg(1.25);
             }
         }
         if self.time < self.overcharge_until && t.family == Family::Electric {
-            family_mult *= 1.5;
+            s.scale_dmg(1.5);
         }
-        let (mut dmg, rate, mut range) = t.stats(self.time, family_mult);
-        dmg *= dmg_mult;
-        range += range_add;
-        let rate = rate * rate_mult;
-        (dmg, rate, range)
+        s
     }
 
     fn update_projs(&mut self, dt: f32) {
@@ -617,8 +609,8 @@ impl Game {
             let len = (dx * dx + dy * dy).sqrt();
             if len < 0.35 {
                 self.projs[i].dead = true;
-                let p = self.projs[i].clone();
-                self.hit_creep(target, &p);
+                let hit = self.projs[i].hit;
+                self.hit_creep(target, &hit);
                 continue;
             }
             let step = self.projs[i].speed * dt;
@@ -628,83 +620,81 @@ impl Game {
         self.projs.retain(|p| !p.dead);
     }
 
-    fn hit_creep(&mut self, cid: usize, p: &Proj) {
-        let mut mult = creep::resist_mult(self.creeps[cid].as_ref().unwrap().kind, p.family);
-        if p.pierce {
-            mult = 1.0 - (1.0 - mult) * 0.5;
+    /// Lands a shot: full effect on the target, part of it on splash and
+    /// chain targets. Deaths are paid out at the end of the frame.
+    fn hit_creep(&mut self, cid: usize, hit: &Hit) {
+        let Some(c) = self.creeps[cid].as_ref() else { return };
+        let (x, y) = (c.x, c.y);
+        self.apply_hit(cid, hit, 1.0);
+        let near = |c: &Creep, r: f32| (c.x - x).powi(2) + (c.y - y).powi(2) < r * r;
+        let others: Vec<(usize, bool, bool)> = self
+            .creeps
+            .iter()
+            .enumerate()
+            .filter_map(|(id, c)| Some((id, c.as_ref()?)))
+            .filter(|(id, c)| *id != cid && c.hp > 0.0)
+            .map(|(id, c)| (id, near(c, hit.splash), near(c, 2.0)))
+            .collect();
+        let mut arcs = hit.chain;
+        for (id, in_splash, in_arc) in others {
+            let arc = in_arc && arcs > 0;
+            if arc {
+                arcs -= 1;
+            }
+            if in_splash || arc {
+                self.apply_hit(id, hit, SPREAD);
+            }
         }
-        let dmg = p.dmg * mult;
+    }
+
+    fn apply_hit(&mut self, cid: usize, hit: &Hit, share: f32) {
         let time = self.time;
-        let is_boss = self.creeps[cid].as_ref().unwrap().kind == Kind::Boss;
-        let mut dmg = dmg;
-        if is_boss && p.family == Family::Fragile {
-            dmg *= 2.0;
+        let Some(c) = self.creeps[cid].as_mut() else { return };
+        let boss = c.kind == Kind::Boss;
+        let mut mult = creep::resist_mult(c.kind, hit.family);
+        if mult < 1.0 {
+            mult += (1.0 - mult) * hit.ignore_resist;
         }
-        {
-            let c = self.creeps[cid].as_mut().unwrap();
-            c.hp -= dmg;
-            c.bounty = p.bounty;
-            c.flash = 0.1;
-            if p.slow {
-                c.slow_until = (time + ICE_SLOW_SECS).max(c.slow_until);
-                c.slow_factor = 0.4;
-            }
-            if p.burn {
-                c.burn_dps = 3.0;
-                c.burn_until = time + 3.0;
-            }
-            if p.poison {
-                c.poison_dps = (c.poison_dps + 2.0).min(10.0);
-                c.poison_until = time + 3.0;
-            }
+        if boss {
+            mult *= hit.boss_mult;
         }
-        if p.chain > 0 {
-            let (sx, sy) = {
-                let c = self.creeps[cid].as_ref().unwrap();
-                (c.x, c.y)
-            };
-            let mut chained: Vec<usize> = Vec::new();
-            for (oid, oc) in self.creeps.iter().enumerate() {
-                if oid == cid || chained.len() >= p.chain as usize {
-                    continue;
-                }
-                if let Some(oc) = oc {
-                    if oc.hp <= 0.0 {
-                        continue;
-                    }
-                    let dx = oc.x - sx;
-                    let dy = oc.y - sy;
-                    if dx * dx + dy * dy < 4.0 {
-                        chained.push(oid);
-                    }
-                }
-            }
-            for oid in chained {
-                let omult = creep::resist_mult(
-                    self.creeps[oid].as_ref().unwrap().kind,
-                    p.family,
-                );
-                let odmg = p.dmg * 0.6 * omult;
-                let oc = self.creeps[oid].as_mut().unwrap();
-                oc.hp -= odmg;
-                oc.bounty = p.bounty;
-                oc.flash = 0.1;
-            }
+        c.hp -= hit.dmg * mult * share;
+        c.flash = 0.1;
+        c.bounty = hit.bounty;
+        c.hit_by |= 1 << hit.family as u8;
+        if hit.slow_factor < 1.0 {
+            // Bosses only feel half of a slow.
+            let f = if boss { (1.0 + hit.slow_factor) / 2.0 } else { hit.slow_factor };
+            c.slow_factor = if time < c.slow_until { c.slow_factor.min(f) } else { f };
+            c.slow_until = (time + hit.slow_secs).max(c.slow_until);
         }
-        if self.creeps[cid].as_ref().unwrap().hp <= 0.0 {
-            self.on_kill(cid);
+        if hit.burn_dps > 0.0 {
+            let burn = hit.burn_dps * mult;
+            c.burn_dps = if time < c.burn_until { c.burn_dps.max(burn) } else { burn };
+            c.burn_until = time + DOT_SECS;
+        }
+        if hit.poison_dps > 0.0 {
+            let old = if time < c.poison_until { c.poison_dps } else { 0.0 };
+            let cap = (hit.poison_cap * mult).max(old);
+            c.poison_dps = (old + hit.poison_dps * mult).min(cap);
+            c.poison_until = time + DOT_SECS;
+        }
+    }
+
+    fn gain_xp(&mut self, xp: u32, families: u8) {
+        for n in self.profile.gain(xp, families) {
+            self.notices.push((n, self.time + 6.0));
         }
     }
 
     fn on_kill(&mut self, cid: usize) {
-        let (kind, x, y, bounty) = {
-            let c = self.creeps[cid].as_ref().unwrap();
-            (c.kind, c.x, c.y, c.bounty)
-        };
-        let g = creep::def(kind).gold + self.gold_bonus + bounty;
+        let Some(c) = self.creeps[cid].take() else { return };
+        let (x, y) = (c.x, c.y);
+        let worth = creep::def(c.kind).gold * if c.elite { 2 } else { 1 };
+        let g = worth + self.gold_bonus + c.bounty;
+        self.gain_xp(worth as u32, c.hit_by);
         self.gold += g;
         self.kills += 1;
-        self.creeps[cid] = None;
         self.float(x, y, format!("+{}", g), "#ffd54f");
     }
 
@@ -772,7 +762,7 @@ impl Game {
 
     pub fn buy_tower(&mut self, family: Family, x: usize, y: usize) {
         let d = tower_def(family);
-        if self.gold < d.cost {
+        if self.gold < d.cost || !self.profile.has_tower(family) {
             return;
         }
         let info = self
@@ -796,23 +786,31 @@ impl Game {
         self.gold -= d.cost;
     }
 
-    pub fn upgrade_tower(&mut self, path: Path) {
-        let Some(idx) = self.selected_tower else {
-            return;
-        };
-        let Some(t) = self.towers[idx].as_mut() else {
-            return;
-        };
-        if t.levels >= 3 || (t.path != Path::None && t.path != path) {
-            return;
+    pub fn upgrade_state(&self, t: &Tower, path: Path) -> UpgradeState {
+        let tier = t.tiers[path as usize] + 1;
+        if tier as usize > TIERS {
+            return UpgradeState::Maxed;
         }
-        let cost = t.upgrade_cost();
+        if tier >= 3 && t.tiers[path.other() as usize] >= 3 {
+            return UpgradeState::Blocked;
+        }
+        match self.profile.lock(t.family, path, tier) {
+            Some(lock) => UpgradeState::Locked { tier, lock },
+            None => UpgradeState::Ready { tier, cost: upgrades::cost(t.family, tier) },
+        }
+    }
+
+    pub fn upgrade_tower(&mut self, path: Path) {
+        let Some(idx) = self.selected_tower else { return };
+        let Some(t) = self.towers[idx].as_ref() else { return };
+        let UpgradeState::Ready { tier, cost } = self.upgrade_state(t, path) else { return };
         if self.gold < cost {
             return;
         }
         self.gold -= cost;
-        t.path = path;
-        t.levels += 1;
+        let t = self.towers[idx].as_mut().unwrap();
+        t.tiers[path as usize] = tier;
+        t.spent += cost;
     }
 
     pub fn sell_tower(&mut self) {
@@ -822,7 +820,7 @@ impl Game {
         let Some(t) = self.towers[idx].as_ref() else {
             return;
         };
-        let refund = (tower_def(t.family).cost as f32 * 0.5) as i32 + 10 * t.levels as i32;
+        let refund = t.sale_price();
         self.gold += refund;
         let (x, y) = t.cell;
         self.towers[idx] = None;
@@ -847,7 +845,12 @@ impl Game {
     }
 
     pub fn draw_card(&mut self) {
-        let card = *self.rng.choose(&ALL_CARDS);
+        // Overcharge is no use without electric towers.
+        let cards: Vec<Card> = ALL_CARDS
+            .into_iter()
+            .filter(|c| *c != Card::Overcharge || self.profile.has_tower(Family::Electric))
+            .collect();
+        let card = *self.rng.choose(&cards);
         self.hand_cards.push(card);
     }
 
@@ -1206,28 +1209,14 @@ mod tests {
     }
 
     fn add_creep(g: &mut Game, hp: f32) -> usize {
-        let mut c = Creep::new(Kind::Normal, 3.5, 3.5, 1.0, g.time);
+        let mut c = Creep::new(Kind::Normal, 3.5, 3.5, 1.0);
         c.hp = hp;
         g.creeps.push(Some(c));
         g.creeps.len() - 1
     }
 
-    fn shot(family: Family, dmg: f32) -> Proj {
-        Proj {
-            x: 3.5,
-            y: 3.5,
-            target: 0,
-            speed: 8.0,
-            dmg,
-            family,
-            dead: false,
-            chain: if family == Family::Electric { 2 } else { 0 },
-            slow: family == Family::Ice,
-            burn: family == Family::Fire,
-            poison: family == Family::Poison,
-            pierce: family == Family::Arcane,
-            bounty: 0,
-        }
+    fn shot(family: Family, dmg: f32) -> Hit {
+        Hit { dmg, ..Stats::base(family).hit }
     }
 
     #[test]
@@ -1238,7 +1227,7 @@ mod tests {
         let base = creep::def(Kind::Normal).speed;
         let creep = g.creeps[c].as_ref().unwrap();
         assert!(creep.effective_speed(g.time + 1.0) < base);
-        assert_eq!(creep.effective_speed(g.time + ICE_SLOW_SECS + 0.1), base);
+        assert_eq!(creep.effective_speed(g.time + 1.6), base);
     }
 
     #[test]
@@ -1344,7 +1333,7 @@ mod tests {
                 let shown: Vec<_> = g.entrances().iter().map(|e| SPAWNS[*e]).collect();
                 g.next_wave();
                 for _ in 0..40 {
-                    g.spawn_creep(Kind::Normal, 1.0);
+                    g.spawn_creep(Kind::Normal, false);
                 }
                 for c in g.creeps.iter().flatten() {
                     assert!(shown.contains(&(c.x as usize, c.y as usize)));
@@ -1550,5 +1539,117 @@ mod tests {
         let mut g = Game::new(3);
         g.grid.place(&found[0], 5, 5);
         assert!(g.grid.blocked(5, 5) && g.grid.blocked(7, 7) && !g.grid.blocked(6, 6));
+    }
+
+    fn with_tower(profile: Profile, family: Family) -> Game {
+        let mut g = Game::with_profile(3, profile);
+        g.gold = 100_000;
+        g.grid.place(&dot(), 5, 5);
+        g.buy_tower(family, 5, 5);
+        g.selected_tower = g.grid.get(5, 5).unwrap().tower;
+        g
+    }
+
+    fn tiers(g: &Game) -> [u8; 2] {
+        g.towers[0].as_ref().unwrap().tiers
+    }
+
+    #[test]
+    fn third_tier_caps_the_other_path_at_two() {
+        for (main, side) in [(Path::Red, Path::Blue), (Path::Blue, Path::Red)] {
+            let mut g = with_tower(Profile::maxed(), Family::Normal);
+            for _ in 0..2 {
+                g.upgrade_tower(side);
+            }
+            for _ in 0..6 {
+                g.upgrade_tower(main);
+            }
+            for _ in 0..3 {
+                g.upgrade_tower(side);
+            }
+            assert_eq!(tiers(&g)[main as usize], 4);
+            assert_eq!(tiers(&g)[side as usize], 2);
+            let t = g.towers[0].as_ref().unwrap();
+            assert_eq!(g.upgrade_state(t, main), UpgradeState::Maxed);
+            assert_eq!(g.upgrade_state(t, side), UpgradeState::Blocked);
+        }
+    }
+
+    #[test]
+    fn locked_towers_and_upgrades_cannot_be_bought() {
+        let mut g = with_tower(Profile::default(), Family::Arcane);
+        assert!(g.towers.is_empty());
+        g.buy_tower(Family::Normal, 5, 5);
+        g.selected_tower = Some(0);
+        g.upgrade_tower(Path::Red);
+        assert_eq!(tiers(&g), [0, 0]);
+        g.profile.mastery[Family::Normal as usize] = 30;
+        g.upgrade_tower(Path::Red);
+        g.upgrade_tower(Path::Red);
+        assert_eq!(tiers(&g), [1, 0]);
+    }
+
+    #[test]
+    fn every_upgrade_changes_the_tower() {
+        let sum = |s: &Stats| {
+            let h = &s.hit;
+            [h.dmg, h.splash, h.chain as f32, h.slow_factor, h.slow_secs, h.burn_dps, h.poison_dps,
+             h.poison_cap, h.ignore_resist, h.boss_mult, h.bounty as f32, s.rate, s.range, s.shots as f32]
+        };
+        for f in crate::tower::ALL_FAMILIES {
+            for p in 0..2 {
+                let mut t = Tower::new(f, (0, 0));
+                for _ in 0..TIERS {
+                    let before = sum(&t.stats(0.0));
+                    t.tiers[p] += 1;
+                    assert_ne!(before, sum(&t.stats(0.0)), "{f:?} {:?}", t.tiers);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn kills_train_every_family_that_helped() {
+        let mut g = Game::with_profile(3, Profile::default());
+        let c = add_creep(&mut g, 10.0);
+        g.hit_creep(c, &shot(Family::Ice, 1.0));
+        g.hit_creep(c, &shot(Family::Normal, 50.0));
+        g.update(0.05);
+        let xp = creep::def(Kind::Normal).gold as u32;
+        assert_eq!(g.profile.xp, xp);
+        assert_eq!(g.profile.mastery[Family::Ice as usize], xp);
+        assert_eq!(g.profile.mastery[Family::Normal as usize], xp);
+        assert_eq!(g.profile.mastery[Family::Fire as usize], 0);
+    }
+
+    #[test]
+    fn selling_returns_half_of_everything_spent() {
+        let mut g = with_tower(Profile::maxed(), Family::Normal);
+        g.upgrade_tower(Path::Red);
+        g.upgrade_tower(Path::Red);
+        let spent = 15 + upgrades::cost(Family::Normal, 1) + upgrades::cost(Family::Normal, 2);
+        let gold = g.gold;
+        g.sell_tower();
+        assert_eq!(g.gold - gold, spent / 2);
+    }
+
+    #[test]
+    fn double_shot_and_splash_hit_several_creeps() {
+        let mut g = Game::new(3);
+        let ids = [add_creep(&mut g, 1000.0), add_creep(&mut g, 1000.0)];
+        g.hit_creep(ids[0], &shot(Family::Fire, 10.0));
+        let hp: Vec<f32> = ids.iter().map(|i| g.creeps[*i].as_ref().unwrap().hp).collect();
+        assert_eq!(hp, [990.0, 994.0]);
+        let mut g = with_tower(Profile::maxed(), Family::Normal);
+        g.towers[0].as_mut().unwrap().tiers = [0, 3];
+        for _ in 0..2 {
+            let id = add_creep(&mut g, 1000.0);
+            g.creeps[id].as_mut().unwrap().x = 4.5;
+            g.creeps[id].as_mut().unwrap().y = 5.5;
+        }
+        g.update_towers(0.05);
+        let mut hit: Vec<usize> = g.projs.iter().map(|p| p.target).collect();
+        hit.sort();
+        assert_eq!(hit, [0, 1]);
     }
 }

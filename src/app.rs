@@ -5,14 +5,94 @@ use wasm_bindgen::{prelude::Closure, JsCast};
 use web_sys::{HtmlCanvasElement, KeyboardEvent, MouseEvent};
 use yew::prelude::*;
 
-use crate::game::{Game, Phase, BOMB_COST};
+use crate::game::{Game, Phase, UpgradeState, BOMB_COST};
 use crate::grid::{Boost, Piece, ALL_BOOSTS, CANVAS_PX, GRID_H, GRID_W};
+use crate::profile::{unlock_level, xp_for_level, Lock, Profile};
 use crate::render;
-use crate::tower::{tower_def, Path, ALL_FAMILIES};
+use crate::tower::{tower_def, Family, Path, ALL_FAMILIES};
+use crate::upgrades::{self, TIERS};
 
 pub enum Msg {
     Frame,
     Key(String),
+}
+
+/// Interface state that isn't part of the game.
+#[derive(Default)]
+struct Ui {
+    /// The research screen is open; the game is paused meanwhile.
+    research: Cell<bool>,
+    /// Reset was clicked once and waits for a second click.
+    confirm_reset: Cell<bool>,
+}
+
+const SAVE_KEY: &str = "memberward-profile";
+
+fn storage() -> Option<web_sys::Storage> {
+    web_sys::window()?.local_storage().ok()?
+}
+
+fn load_profile() -> Profile {
+    storage()
+        .and_then(|s| s.get_item(SAVE_KEY).ok()?)
+        .and_then(|s| Profile::from_save(&s))
+        .unwrap_or_default()
+}
+
+/// Best effort: with storage blocked, progress just lasts for the session.
+fn save_profile(p: &Profile) {
+    if let Some(s) = storage() {
+        let _ = s.set_item(SAVE_KEY, &p.to_save());
+    }
+}
+
+fn new_game(profile: Profile) -> Game {
+    Game::with_profile((js_sys::Date::now() as u64) | 1, profile)
+}
+
+fn lock_text(lock: Lock, family: Family) -> String {
+    match lock {
+        Lock::Level(n) => format!("Needs player level {n}"),
+        Lock::Mastery { have, need } => format!("{} mastery {have}/{need}", family.name()),
+    }
+}
+
+/// Every tower's upgrade tree, with what is unlocked and what it still takes.
+fn research_view(p: &Profile) -> Html {
+    let towers = ALL_FAMILIES.into_iter().map(|f| {
+        let open = p.has_tower(f);
+        let paths = [Path::Red, Path::Blue].into_iter().map(|path| {
+            let tiers = (1..=TIERS as u8).map(|tier| {
+                let up = upgrades::upgrade(f, path, tier);
+                let lock = p.lock(f, path, tier);
+                html! {
+                    <div class={if lock.is_some() { "node locked" } else { "node" }}
+                        style={format!("border-color:{}", path.color())}>
+                        <b>{format!("{} {}", tier, up.name)}</b>
+                        <small>{up.desc()}</small>
+                        {for lock.filter(|_| open).map(|l| html! {
+                            <small class="need">{format!("🔒 {}", lock_text(l, f))}</small>
+                        })}
+                    </div>
+                }
+            });
+            html! { <div class="branch">{for tiers}</div> }
+        });
+        html! {
+            <div class="tree">
+                <div class="tree-head">
+                    <b style={format!("color:{}", f.color())}>{f.name()}</b>
+                    <small>{if open {
+                        format!("mastery {}", p.mastery[f as usize])
+                    } else {
+                        format!("🔒 Unlocks at player level {}", unlock_level(f))
+                    }}</small>
+                </div>
+                {for paths}
+            </div>
+        }
+    });
+    html! { <>{for towers}</> }
 }
 
 pub struct App {
@@ -21,6 +101,7 @@ pub struct App {
     canvas: NodeRef,
     raf: Rc<RefCell<Option<Closure<dyn FnMut()>>>>,
     prev_time: Rc<Cell<f64>>,
+    ui: Rc<Ui>,
     _keys: Closure<dyn FnMut(KeyboardEvent)>,
 }
 
@@ -82,9 +163,7 @@ impl Component for App {
 
     fn create(ctx: &Context<Self>) -> Self {
         let link = ctx.link().clone();
-        let game: Rc<RefCell<Game>> = Rc::new(RefCell::new(Game::new(
-            (js_sys::Date::now() as u64) | 1,
-        )));
+        let game: Rc<RefCell<Game>> = Rc::new(RefCell::new(new_game(load_profile())));
         let raf: Rc<RefCell<Option<Closure<dyn FnMut()>>>> = Rc::new(RefCell::new(None));
         let prev: Rc<Cell<f64>> = Rc::new(Cell::new(0.0));
 
@@ -109,6 +188,7 @@ impl Component for App {
             canvas: NodeRef::default(),
             raf,
             prev_time: prev,
+            ui: Rc::default(),
             _keys: keys,
         }
     }
@@ -134,7 +214,13 @@ impl Component for App {
                 self.prev_time.set(now);
                 {
                     let mut g = self.game.borrow_mut();
-                    g.update(dt);
+                    if !self.ui.research.get() {
+                        g.update(dt);
+                    }
+                    if g.profile_dirty {
+                        g.profile_dirty = false;
+                        save_profile(&g.profile);
+                    }
                     if let Some(canvas) = self.canvas.cast::<HtmlCanvasElement>() {
                         if let Some(ctx) = ctx_from(&canvas) {
                             render::draw(&g, &ctx);
@@ -145,6 +231,12 @@ impl Component for App {
                 true
             }
             Msg::Key(k) => {
+                if self.ui.research.get() {
+                    if k == "Escape" {
+                        self.ui.research.set(false);
+                    }
+                    return false;
+                }
                 let mut g = self.game.borrow_mut();
                 match k.as_str() {
                     "r" | "R" => g.rotate_hand(),
@@ -202,13 +294,18 @@ impl Component for App {
                 <button
                     class={if selected { "btn tower sel" } else { "btn tower" }}
                     style={format!("border-color:{}", d.family.color())}
-                    disabled={g.gold < d.cost}
+                    disabled={g.gold < d.cost || !g.profile.has_tower(f)}
                     onclick={Callback::from(move |_| {
                         game.borrow_mut().toggle_pending_family(f);
                     })}
                 >
-                    <b>{format!("{} {} ({}g)", f.letter(), f.name(), d.cost)}</b>
-                    <small>{d.desc}</small>
+                    if g.profile.has_tower(f) {
+                        <b>{format!("{} {} ({}g)", f.letter(), f.name(), d.cost)}</b>
+                        <small>{d.desc}</small>
+                    } else {
+                        <b>{format!("🔒 {}", f.name())}</b>
+                        <small>{format!("unlocks at level {}", unlock_level(f))}</small>
+                    }
                 </button>
             });
         }
@@ -251,47 +348,55 @@ impl Component for App {
         }
 
         let tower_panel = g.selected_tower.and_then(|i| g.towers[i].clone()).map(|t| {
-            let d = tower_def(t.family);
-            let (dmg, rate, range) = g.tower_stats_ref(&t);
-            let cost = t.upgrade_cost();
-            let red_ok = (t.path == Path::None || t.path == Path::Red) && t.levels < 3;
-            let blue_ok = (t.path == Path::None || t.path == Path::Blue) && t.levels < 3;
-            let (path_name, path_color) = match t.path {
-                Path::None => ("unlocked", "#888"),
-                Path::Red => ("RED (damage)", "#e53935"),
-                Path::Blue => ("BLUE (range/rate)", "#1e88e5"),
-            };
+            let stats = g.tower_stats(&t);
+            let paths = [Path::Red, Path::Blue].into_iter().map(|path| {
+                let have = t.tiers[path as usize];
+                let named = |tier: u8, extra: String| {
+                    let up = upgrades::upgrade(t.family, path, tier);
+                    (format!("{}{extra}", up.name), up.desc())
+                };
+                let (ready, (title, detail)) = match g.upgrade_state(&t, path) {
+                    UpgradeState::Ready { tier, cost } => {
+                        (g.gold >= cost, named(tier, format!(" ({cost}g)")))
+                    }
+                    UpgradeState::Locked { tier, lock } => {
+                        let (name, desc) = named(tier, String::new());
+                        (false, (format!("🔒 {name}"), format!("{desc}. {}", lock_text(lock, t.family))))
+                    }
+                    UpgradeState::Blocked => {
+                        (false, ("Path closed".into(), format!("{} is past tier 2", path.other().name())))
+                    }
+                    UpgradeState::Maxed => (false, ("Fully upgraded".into(), String::new())),
+                };
+                let game = Rc::clone(&game);
+                html! {
+                    <button class="btn upgrade" disabled={!ready}
+                        style={format!("border-color:{}", path.color())}
+                        onclick={Callback::from(move |_| game.borrow_mut().upgrade_tower(path))}
+                    >
+                        <span class="pips">{for (0..TIERS as u8).map(|i| html! {
+                            <i style={if i < have { format!("background:{}", path.color()) } else { String::new() }}></i>
+                        })}</span>
+                        <b>{title}</b>
+                        <small>{detail}</small>
+                    </button>
+                }
+            });
             html! {
                 <div class="panel">
-                    <b style={format!("color:{}", d.family.color())}>{format!("{} tower", t.family.name())}</b>
-                    <span>{format!("dmg {:.1} | {:.1}/s | range {:.1}", dmg, rate, range)}</span>
-                    <span style={format!("color:{}", path_color)}>{format!("path: {} lv{}", path_name, t.levels)}</span>
                     <div class="row">
-                        <button class="btn red" disabled={!red_ok || g.gold < cost}
-                            onclick={Callback::from({
-                                let game = Rc::clone(&game);
-                                move |_| {
-                                    game.borrow_mut().upgrade_tower(Path::Red);
-                                }
-                            })}
-                        >{format!("▲ Red +60% dmg ({})", cost)}</button>
-                        <button class="btn blue" disabled={!blue_ok || g.gold < cost}
-                            onclick={Callback::from({
-                                let game = Rc::clone(&game);
-                                move |_| {
-                                    game.borrow_mut().upgrade_tower(Path::Blue);
-                                }
-                            })}
-                        >{format!("▲ Blue +range/rate ({})", cost)}</button>
-                        <button class="btn"
+                        <b style={format!("color:{}", t.family.color())}>{format!("{} tower", t.family.name())}</b>
+                        <small>{format!("dmg {:.1} | {:.1}/s | range {:.1}", stats.hit.dmg, stats.rate, stats.range)}</small>
+                        <button class="btn sell"
                             onclick={Callback::from({
                                 let game = Rc::clone(&game);
                                 move |_| {
                                     game.borrow_mut().sell_tower();
                                 }
                             })}
-                        >{"Sell"}</button>
+                        >{format!("Sell (+{}g)", t.sale_price())}</button>
                     </div>
+                    <div class="grid2">{for paths}</div>
                 </div>
             }
         });
@@ -319,7 +424,8 @@ impl Component for App {
                     <span>{if won { "You win!" } else { "You lose." }}</span>
                     <button class="btn warn big"
                         onclick={Callback::from(move |_| {
-                            *game.borrow_mut() = Game::new((js_sys::Date::now() as u64) | 1);
+                            let mut g = game.borrow_mut();
+                            *g = new_game(g.profile.clone());
                         })}
                     >{"Play again"}</button>
                 </div>
@@ -335,6 +441,41 @@ impl Component for App {
                 </span>
             }
         });
+        let elites = crate::waves::elites(next);
+        let level = g.profile.level();
+        let (from, to) = (xp_for_level(level), xp_for_level(level + 1));
+        let level_pct = (g.profile.xp - from) * 100 / (to - from);
+        let research = self.ui.research.get().then(|| {
+            let close = Rc::clone(&self.ui);
+            let ui = Rc::clone(&self.ui);
+            let game = Rc::clone(&game);
+            let asking = self.ui.confirm_reset.get();
+            html! {
+                <div class="research">
+                    <div class="row">
+                        <b>{format!("Research: level {} ({} / {} xp)", level, g.profile.xp, to)}</b>
+                        <small>{"Kills earn xp, plus mastery for each tower type that helped. Game paused."}</small>
+                        <button class="btn"
+                            onclick={Callback::from(move |_| {
+                                if ui.confirm_reset.replace(false) {
+                                    save_profile(&Profile::default());
+                                    *game.borrow_mut() = new_game(Profile::default());
+                                } else {
+                                    ui.confirm_reset.set(true);
+                                }
+                            })}
+                        >{if asking { "Erase all progress and restart?" } else { "Reset progress" }}</button>
+                        <button class="btn accent"
+                            onclick={Callback::from(move |_| {
+                                close.confirm_reset.set(false);
+                                close.research.set(false);
+                            })}
+                        >{"Close"}</button>
+                    </div>
+                    {research_view(&g.profile)}
+                </div>
+            }
+        });
         let mut offer_boosts: Vec<_> = g.offer.boosts.iter().flatten().copied().collect();
         offer_boosts.sort();
         offer_boosts.dedup();
@@ -344,11 +485,10 @@ impl Component for App {
             let boosts = g.boosts_at(x, y);
             let slot = g.grid.get(x, y).and_then(|c| c.tower);
             let tower = slot.and_then(|i| g.towers[i].as_ref()).map(|t| {
-                let (dmg, rate, range) = g.tower_stats_ref(t);
-                let level = match t.path {
-                    Path::None => String::new(),
-                    Path::Red => format!(" · Red lv{}", t.levels),
-                    Path::Blue => format!(" · Blue lv{}", t.levels),
+                let stats = g.tower_stats(t);
+                let level = match t.tiers {
+                    [0, 0] => String::new(),
+                    [red, blue] => format!(" · Red {red} / Blue {blue}"),
                 };
                 html! {
                     <div>
@@ -356,7 +496,7 @@ impl Component for App {
                             {format!("{} tower{}", t.family.name(), level)}
                         </b>
                         <br />{tower_def(t.family).desc}
-                        <br /><small>{format!("dmg {:.1} | {:.1}/s | range {:.1}", dmg, rate, range)}</small>
+                        <br /><small>{format!("dmg {:.1} | {:.1}/s | range {:.1}", stats.hit.dmg, stats.rate, stats.range)}</small>
                     </div>
                 }
             });
@@ -410,7 +550,18 @@ impl Component for App {
                             move |_| { game.borrow_mut().repair_flame(); }
                         })}
                     >{"🔥 +5 (40g)"}</button>
+                    <span class="level" title="Player level, kept between games">
+                        {format!("Lv {}", level)}
+                        <i class="bar"><i style={format!("width:{level_pct}%")}></i></i>
+                    </span>
+                    <button class="btn"
+                        onclick={Callback::from({
+                            let ui = Rc::clone(&self.ui);
+                            move |_| ui.research.set(!ui.research.get())
+                        })}
+                    >{"🔬 Research"}</button>
                 </div>
+                {research.unwrap_or_default()}
                 <div class="main">
                 <div class="board">
                 <canvas
@@ -423,12 +574,20 @@ impl Component for App {
                     oncontextmenu={on_ctx}
                 ></canvas>
                 {board_tip.unwrap_or_default()}
+                <div class="notices">{for g.notices.iter().map(|n| html! { <div>{&n.0}</div> })}</div>
                 {over_btn.unwrap_or_default()}
                 </div>
                 <div class="side">
                     <div class="box">
                         <b>{format!("{} {}", if g.phase == Phase::Build { "Next: wave" } else { "Wave" }, next)}</b>
-                        <div class="creeps">{for wave_creeps}</div>
+                        <small>{format!(" · hp x{:.1}, speed x{:.2}",
+                            crate::waves::wave_hp_mult(next), crate::waves::wave_speed_mult(next))}</small>
+                        <div class="creeps">
+                            {for wave_creeps}
+                            if elites > 0 {
+                                <span class="elite">{format!("{elites} elite (x{} hp, x2 gold)", crate::waves::ELITE_HP)}</span>
+                            }
+                        </div>
                     </div>
                     <div class="box offer">
                         <div class="preview">{piece_preview(&g.offer)}</div>
@@ -461,6 +620,7 @@ impl Component for App {
                     <div class="grid2">{tower_buttons}</div>
                     {tower_panel.unwrap_or_default()}
                     <div class="grid2">{card_buttons}</div>
+                    if g.selected_tower.is_none() {
                     <details class="box legend" open=true>
                         <summary>{"Markers (hover one for details)"}</summary>
                         <div class="grid2">
@@ -469,6 +629,7 @@ impl Component for App {
                             })}
                         </div>
                     </details>
+                    }
                     <div class="hint">{"[R] rotate · [Esc] cancel / put back · [Space] wave"}</div>
                 </div>
                 </div>

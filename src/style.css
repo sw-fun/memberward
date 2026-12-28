@@ -70,9 +70,38 @@
 .legend summary { cursor: pointer; }
 .legend .grid2 { font-size: 12px; gap: 3px 8px; margin-top: 5px; }
 
+/* Upgrades and research */
+.btn.upgrade { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 5px 8px; }
+.btn.upgrade:disabled { opacity: 0.6; }
+.btn.sell { margin-left: auto; padding: 3px 8px; }
+.pips { display: flex; gap: 3px; }
+.pips i { width: 14px; height: 5px; border-radius: 1px; background: #14100e; border: 1px solid #5a4632; }
+.level { display: flex; align-items: center; gap: 6px; font-size: 15px; }
+.bar { width: 60px; height: 7px; border: 1px solid #5a4632; border-radius: 4px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: #ffd54f; }
+.elite { color: #ffd54f; }
+.notices { position: absolute; left: 8px; bottom: 8px; pointer-events: none; font-size: 14px; }
+.notices div {
+  width: fit-content; margin-top: 3px; padding: 3px 8px; border-radius: 4px;
+  background: rgba(20, 16, 14, 0.85); border: 1px solid #ffd54f; color: #ffd54f;
+}
+.research {
+  position: fixed; inset: var(--hud) 8px 8px; z-index: 20; overflow-y: auto; padding: 8px 12px;
+  background: #1a1512; border: 1px solid #8a6d4f; border-radius: 6px; font-size: 13px;
+}
+.tree { border-top: 1px solid #3a2f26; margin-top: 8px; padding-top: 6px; }
+.tree-head { display: flex; gap: 10px; align-items: baseline; font-size: 15px; }
+.branch { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 5px; }
+.node { display: flex; flex-direction: column; border: 1px solid; border-radius: 4px; padding: 4px 8px; background: #2a221c; }
+.node.locked { background: none; border-style: dashed; }
+.node.locked b, .node.locked small { opacity: 0.65; }
+.node .need { color: #ffd54f; }
+
 @media (max-width: 800px) {
   .game .hud { height: auto; flex-wrap: wrap; white-space: normal; }
   .main { flex-direction: column; align-items: center; }
   .board canvas { width: min(714px, 100vw - 12px); }
+  .research { inset: 8px; }
+  .branch { grid-template-columns: repeat(2, 1fr); }
   .side { width: min(714px, 100vw - 12px); max-height: none; }
 }
