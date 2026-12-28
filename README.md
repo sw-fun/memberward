@@ -3,6 +3,12 @@
 A simple clone of **Emberward**: rotate and drop tetromino-like pieces to build the maze,
 then place towers on your pieces to defend the Flame at the center. Built with Rust + Yew + WASM.
 
+**[▶ Play the live demo](https://sw-fun.github.io/memberward/)** in your browser. No install needed.
+
+![Rotating and placing blocks, adding towers, then starting a wave](images/demo.gif)
+
+![Wave 9 in progress: towers on a maze of blocks firing at creeps around the Flame](images/gameplay.png)
+
 ## How to play
 
 - **Flame** (center) starts at 20 HP. Creeps walk from the map edges toward it. If it hits 0, you lose.
@@ -58,5 +64,6 @@ trunk build --release --public-url "/memberward/"   # gh-pages build
 
 ## Deploy
 
-Pushing to `main` runs `.github/workflows/deploy.yml`, which builds with trunk and publishes
-`dist/` to GitHub Pages. Enable Pages (GitHub Pages → Source: GitHub Actions) on the repo.
+Pushing to `main` runs `.github/workflows/deploy.yml`, which runs the tests, builds with trunk and publishes
+`dist/` to [GitHub Pages](https://sw-fun.github.io/memberward/). A failing test stops the deploy.
+On a fork, enable Pages first (Settings → Pages → Source: GitHub Actions).
