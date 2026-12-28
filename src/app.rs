@@ -119,9 +119,8 @@ impl Component for App {
                 let x = e.offset_x() as f32;
                 let y = e.offset_y() as f32;
                 let mut g = game.borrow_mut();
-                if e.button() == 2 {
-                    g.rotate_hand();
-                } else {
+                // Right-click rotation is handled by oncontextmenu.
+                if e.button() == 0 {
                     g.click(x, y);
                 }
             })
@@ -149,7 +148,7 @@ impl Component for App {
                 <button
                     class={if selected { "btn tower sel" } else { "btn tower" }}
                     style={format!("border-color:{}", d.family.color())}
-                    disabled={g.gold < d.cost}
+                    disabled={g.gold < d.cost && !selected}
                     onclick={Callback::from(move |_| {
                         game.borrow_mut().toggle_pending_family(f);
                     })}

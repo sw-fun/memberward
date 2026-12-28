@@ -165,6 +165,8 @@ pub struct Proj {
     pub burn: bool,
     pub poison: bool,
     pub pierce: bool,
+    /// Extra gold if this shot (or a dot it applied) lands the kill.
+    pub bounty: i32,
 }
 
 impl Proj {

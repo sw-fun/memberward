@@ -12,6 +12,11 @@ pub enum Phase {
     Combat,
 }
 
+/// How long an ice hit slows a creep, in seconds.
+const ICE_SLOW_SECS: f32 = 1.5;
+/// Extra gold per kill for each gold boost under a tower.
+const GOLD_BOOST: i32 = 1;
+
 pub struct FloatText {
     pub x: f32,
     pub y: f32,
@@ -117,7 +122,6 @@ impl Game {
             return;
         }
         self.wave += 1;
-        self.gold_bonus = 0;
         self.phase = Phase::Combat;
         let hp_mult = waves::wave_hp_mult(self.wave);
         for s in waves::composition(self.wave) {
@@ -172,9 +176,10 @@ impl Game {
         self.update_towers(dt);
         self.update_projs(dt);
 
-        for slot in self.creeps.iter_mut() {
-            if slot.as_ref().map(|c| c.hp <= 0.0).unwrap_or(false) {
-                *slot = None;
+        // Burn, poison and chain damage only lower hp; pay out for those here.
+        for cid in 0..self.creeps.len() {
+            if self.creeps[cid].as_ref().map(|c| c.hp <= 0.0).unwrap_or(false) {
+                self.on_kill(cid);
             }
         }
 
@@ -183,6 +188,7 @@ impl Game {
             && self.creeps.iter().all(|c| c.is_none())
             && self.projs.is_empty()
         {
+            self.gold_bonus = 0;
             let bonus = 10 + 2 * self.wave as i32;
             self.gold += bonus;
             self.float(
@@ -229,6 +235,9 @@ impl Game {
             }
             if time < creep.poison_until {
                 creep.hp -= creep.poison_dps * dt;
+            }
+            if creep.hp <= 0.0 {
+                continue;
             }
             if creep.flash > 0.0 {
                 creep.flash -= dt;
@@ -433,6 +442,8 @@ impl Game {
                         burn: t.family == Family::Fire,
                         poison: t.family == Family::Poison,
                         pierce: t.family == Family::Arcane,
+                        bounty: GOLD_BOOST
+                            * self.tower_boosts(t).iter().filter(|b| **b == Boost::Gold).count() as i32,
                     },
                 ));
             }
@@ -445,26 +456,24 @@ impl Game {
         }
     }
 
+    /// Boosts under a tower: the map tile's and the piece cell's.
+    fn tower_boosts(&self, t: &Tower) -> Vec<Boost> {
+        let mut boosts = Vec::new();
+        if let Some(cell) = self.grid.get(t.cell.0, t.cell.1) {
+            boosts.extend(cell.boost);
+            if let (Some(pid), Some(idx)) = (cell.piece, cell.piece_cell_idx) {
+                boosts.extend(self.grid.pieces[pid].boosts[idx]);
+            }
+        }
+        boosts
+    }
+
     fn tower_stats(&self, t: &Tower) -> (f32, f32, f32) {
         let mut dmg_mult = 1.0f32;
         let mut rate_mult = 1.0f32;
         let mut range_add = 0.0f32;
         let mut family_mult = 1.0f32;
-        let (x, y) = t.cell;
-        let mut boosts: Vec<Boost> = Vec::new();
-        if let Some(cell) = self.grid.get(x, y) {
-            if let Some(b) = cell.boost {
-                boosts.push(b);
-            }
-            if let Some(pid) = cell.piece {
-                if let Some(idx) = cell.piece_cell_idx {
-                    if let Some(b) = self.grid.pieces[pid].boosts[idx] {
-                        boosts.push(b);
-                    }
-                }
-            }
-        }
-        for b in boosts {
+        for b in self.tower_boosts(t) {
             match b {
                 Boost::Range => range_add += 0.2 * tower_def(t.family).range,
                 Boost::FireRate => rate_mult *= 1.2,
@@ -550,9 +559,10 @@ impl Game {
         {
             let c = self.creeps[cid].as_mut().unwrap();
             c.hp -= dmg;
+            c.bounty = p.bounty;
             c.flash = 0.1;
             if p.slow {
-                c.slow_until = time.max(c.slow_until);
+                c.slow_until = (time + ICE_SLOW_SECS).max(c.slow_until);
                 c.slow_factor = 0.4;
             }
             if p.burn {
@@ -593,6 +603,7 @@ impl Game {
                 let odmg = p.dmg * 0.6 * omult;
                 let oc = self.creeps[oid].as_mut().unwrap();
                 oc.hp -= odmg;
+                oc.bounty = p.bounty;
                 oc.flash = 0.1;
             }
         }
@@ -602,11 +613,11 @@ impl Game {
     }
 
     fn on_kill(&mut self, cid: usize) {
-        let (kind, x, y) = {
+        let (kind, x, y, bounty) = {
             let c = self.creeps[cid].as_ref().unwrap();
-            (c.kind, c.x, c.y)
+            (c.kind, c.x, c.y, c.bounty)
         };
-        let g = creep::def(kind).gold + self.gold_bonus;
+        let g = creep::def(kind).gold + self.gold_bonus + bounty;
         self.gold += g;
         self.kills += 1;
         self.creeps[cid] = None;
@@ -620,6 +631,7 @@ impl Game {
         }
         self.gold -= cost;
         self.hand = Some(self.offer.clone());
+        self.cancel_modes();
         self.offer = crate::grid::random_piece(&mut self.rng);
     }
 
@@ -815,6 +827,18 @@ impl Game {
         self.card_targeting = None;
     }
 
+    /// A held piece goes on open ground, while towers and cards target piece
+    /// cells, so an armed tower or card never blocks placing the piece.
+    fn hand_takes_cell(&self, x: usize, y: usize) -> bool {
+        self.hand.is_some() && !self.grid.blocked(x, y)
+    }
+
+    pub fn ghost_visible(&self) -> bool {
+        let armed = self.pending_family.is_some() || self.card_targeting.is_some();
+        self.hand.is_some()
+            && self.ghost.map(|(x, y)| !armed || self.hand_takes_cell(x, y)).unwrap_or(false)
+    }
+
     pub fn ghost_valid(&self) -> bool {
         let Some((gx, gy)) = self.ghost else {
             return false;
@@ -840,6 +864,11 @@ impl Game {
             return;
         }
         let (gx, gy) = (gx as usize, gy as usize);
+
+        if self.hand_takes_cell(gx, gy) {
+            self.place_hand(gx, gy);
+            return;
+        }
 
         if let Some(card) = self.card_targeting {
             if let Some(cell) = self.grid.get(gx, gy) {
@@ -1053,5 +1082,143 @@ mod tests {
         let a = rng.next_u64();
         let b = rng.next_u64();
         assert_ne!(a, b);
+    }
+
+    fn px(c: usize) -> f32 {
+        (c as f32 + 0.5) * CELL_PX
+    }
+
+    fn dot() -> Piece {
+        Piece { cells: vec![(0, 0)], boosts: vec![None] }
+    }
+
+    fn add_creep(g: &mut Game, hp: f32) -> usize {
+        let mut c = Creep::new(Kind::Normal, 3.5, 3.5, 1.0, g.time);
+        c.hp = hp;
+        g.creeps.push(Some(c));
+        g.creeps.len() - 1
+    }
+
+    fn shot(family: Family, dmg: f32) -> Proj {
+        Proj {
+            x: 3.5,
+            y: 3.5,
+            target: 0,
+            speed: 8.0,
+            dmg,
+            family,
+            dead: false,
+            chain: if family == Family::Electric { 2 } else { 0 },
+            slow: family == Family::Ice,
+            burn: family == Family::Fire,
+            poison: family == Family::Poison,
+            pierce: family == Family::Arcane,
+            bounty: 0,
+        }
+    }
+
+    #[test]
+    fn ice_slow_lasts_then_expires() {
+        let mut g = Game::new(3);
+        let c = add_creep(&mut g, 20.0);
+        g.hit_creep(c, &shot(Family::Ice, 1.0));
+        let base = creep::def(Kind::Normal).speed;
+        let creep = g.creeps[c].as_ref().unwrap();
+        assert!(creep.effective_speed(g.time + 1.0) < base);
+        assert_eq!(creep.effective_speed(g.time + ICE_SLOW_SECS + 0.1), base);
+    }
+
+    #[test]
+    fn dot_and_chain_kills_pay_once() {
+        for family in [Family::Fire, Family::Poison, Family::Electric] {
+            let mut g = Game::new(3);
+            let gold = g.gold;
+            let main = add_creep(&mut g, if family == Family::Electric { 1000.0 } else { 1.0 });
+            if family == Family::Electric {
+                add_creep(&mut g, 1.0);
+            }
+            g.hit_creep(main, &shot(family, if family == Family::Electric { 7.0 } else { 0.0 }));
+            for _ in 0..60 {
+                g.update(0.05);
+            }
+            assert_eq!(g.kills, 1, "{family:?}");
+            assert_eq!(g.gold - gold, creep::def(Kind::Normal).gold, "{family:?}");
+        }
+    }
+
+    #[test]
+    fn gold_boost_pays_extra() {
+        let mut g = Game::new(3);
+        g.grid.get_mut(3, 4).unwrap().boost = None;
+        g.grid.place(&Piece { cells: vec![(0, 0)], boosts: vec![Some(Boost::Gold)] }, 3, 4);
+        g.buy_tower(Family::Normal, 3, 4);
+        let gold = g.gold;
+        add_creep(&mut g, 1.0);
+        for _ in 0..40 {
+            g.update(0.05);
+        }
+        assert_eq!(g.gold - gold, creep::def(Kind::Normal).gold + GOLD_BOOST);
+    }
+
+    #[test]
+    fn gold_rush_in_build_covers_next_wave_only() {
+        let mut g = Game::new(3);
+        g.play_card(Card::GoldRush, None);
+        g.next_wave();
+        assert_eq!(g.gold_bonus, 2);
+        g.spawn_queue.clear();
+        g.update(0.05);
+        assert!(g.phase == Phase::Build);
+        assert_eq!(g.gold_bonus, 0);
+    }
+
+    #[test]
+    fn destroyed_piece_leaves_no_cells() {
+        let mut g = Game::new(3);
+        let id = g.grid.place(&dot(), 5, 5);
+        g.grid.destroy_piece(id);
+        assert!(g.grid.pieces[id].cells.is_empty());
+        assert!(!g.grid.blocked(5, 5));
+        assert_ne!(g.grid.place(&dot(), 5, 5), id);
+    }
+
+    #[test]
+    fn armed_tower_or_card_does_not_block_piece() {
+        // Armed before buying the piece, then armed while holding it.
+        for arm_first in [true, false] {
+            for card in [true, false] {
+                let mut g = Game::new(3);
+                g.offer = dot();
+                let arm = |g: &mut Game| {
+                    if card {
+                        g.start_card(Card::Haste)
+                    } else {
+                        g.toggle_pending_family(Family::Normal)
+                    }
+                };
+                if arm_first {
+                    arm(&mut g);
+                    g.buy_offer();
+                } else {
+                    g.buy_offer();
+                    arm(&mut g);
+                }
+                g.hover(px(8), px(8));
+                assert!(g.ghost_visible());
+                g.click(px(8), px(8));
+                assert!(g.hand.is_none() && g.grid.blocked(8, 8));
+            }
+        }
+    }
+
+    #[test]
+    fn armed_tower_still_builds_while_holding_piece() {
+        let mut g = Game::new(3);
+        g.grid.place(&dot(), 5, 5);
+        g.buy_offer();
+        g.toggle_pending_family(Family::Normal);
+        g.click(px(5), px(5));
+        assert!(g.grid.get(5, 5).unwrap().tower.is_some());
+        assert!(g.hand.is_some());
     }
 }

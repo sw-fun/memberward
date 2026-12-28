@@ -246,10 +246,13 @@ impl Grid {
 
     pub fn destroy_piece(&mut self, id: usize) -> Vec<usize> {
         let mut lost_towers = Vec::new();
-        if let Some(p) = self.pieces.get(id) {
-            for &(x, y) in &p.cells {
+        if let Some(p) = self.pieces.get_mut(id) {
+            // Cells refer to pieces by index, so keep the slot but empty it.
+            p.boosts.clear();
+            for (x, y) in std::mem::take(&mut p.cells) {
                 let c = &mut self.cells[y * GRID_W + x];
                 c.piece = None;
+                c.piece_cell_idx = None;
                 if let Some(t) = c.tower.take() {
                     lost_towers.push(t);
                 }

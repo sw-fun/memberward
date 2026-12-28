@@ -110,6 +110,8 @@ pub struct Creep {
     pub attacking: Option<(usize, usize)>,
     pub attack_cd: f32,
     pub flash: f32,
+    /// Extra gold on death, set by the last tower to hit this creep.
+    pub bounty: i32,
 }
 
 impl Creep {
@@ -131,6 +133,7 @@ impl Creep {
             attacking: None,
             attack_cd: 0.0,
             flash: 0.0,
+            bounty: 0,
         }
     }
 

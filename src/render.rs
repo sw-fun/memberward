@@ -68,6 +68,9 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
     }
 
     for (pid, piece) in g.grid.pieces.iter().enumerate() {
+        if piece.cells.is_empty() {
+            continue; // destroyed
+        }
         for (i, &(x, y)) in piece.cells.iter().enumerate() {
             let dmg_alpha = (piece.hp / piece.max_hp).clamp(0.25, 1.0);
             ctx.set_fill_style(&format!("rgba(90,70,50,{:.2})", dmg_alpha).into());
@@ -182,7 +185,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
         text(ctx, &f.text, f.x, f.y - (1.0 - age) * 0.8, 13.0, f.color, true);
     }
 
-    if g.hand.is_some() && g.ghost.is_some() && g.pending_family.is_none() && g.card_targeting.is_none() {
+    if g.ghost_visible() {
         let (gx, gy) = g.ghost.unwrap();
         let valid = g.ghost_valid();
         let color = if valid { "rgba(102,187,106,0.45)" } else { "rgba(239,83,80,0.45)" };
