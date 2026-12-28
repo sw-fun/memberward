@@ -1,0 +1,487 @@
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use wasm_bindgen::{prelude::Closure, JsCast};
+use web_sys::{HtmlCanvasElement, KeyboardEvent, MouseEvent};
+use yew::prelude::*;
+
+use crate::game::{Game, Phase, BOMB_COST};
+use crate::grid::{Boost, Piece, ALL_BOOSTS, CANVAS_PX, GRID_H, GRID_W};
+use crate::render;
+use crate::tower::{tower_def, Path, ALL_FAMILIES};
+
+pub enum Msg {
+    Frame,
+    Key(String),
+}
+
+pub struct App {
+    link: yew::html::Scope<Self>,
+    game: Rc<RefCell<Game>>,
+    canvas: NodeRef,
+    raf: Rc<RefCell<Option<Closure<dyn FnMut()>>>>,
+    prev_time: Rc<Cell<f64>>,
+    _keys: Closure<dyn FnMut(KeyboardEvent)>,
+}
+
+fn ctx_from(canvas: &HtmlCanvasElement) -> Option<web_sys::CanvasRenderingContext2d> {
+    canvas
+        .get_context("2d")
+        .ok()
+        .flatten()
+        .map(|o| o.unchecked_into::<web_sys::CanvasRenderingContext2d>())
+}
+
+/// Mouse position in game pixels; the canvas may be scaled down by CSS.
+fn canvas_pos(e: &MouseEvent, canvas: &NodeRef) -> (f32, f32) {
+    let shown = canvas.cast::<HtmlCanvasElement>().map(|c| c.client_width()).unwrap_or(0);
+    let k = if shown > 0 { CANVAS_PX / shown as f32 } else { 1.0 };
+    (e.offset_x() as f32 * k, e.offset_y() as f32 * k)
+}
+
+/// Marker letter on its colour, as shown on the board.
+fn boost_chip(b: Boost) -> Html {
+    html! { <i class="chip" style={format!("background:{}", b.color())}>{b.letter()}</i> }
+}
+
+fn boost_tip(boosts: &[Boost]) -> Html {
+    boosts
+        .iter()
+        .map(|&b| {
+            html! {
+                <div>{boost_chip(b)}<b>{b.desc()}</b><br /><small>{b.hint()}</small></div>
+            }
+        })
+        .collect()
+}
+
+/// Drawing of a shop piece; boosted cells explain themselves on hover.
+fn piece_preview(p: &Piece) -> Html {
+    let w = p.cells.iter().map(|c| c.0).max().unwrap_or(0) + 1;
+    let h = p.cells.iter().map(|c| c.1).max().unwrap_or(0) + 1;
+    let cells = p.cells.iter().zip(&p.boosts).map(|(&(x, y), b)| {
+        html! {
+            <div class="pcell" style={format!("left:{}px;top:{}px", x * 18, y * 18)}>
+                {for b.map(|b| html! {
+                    <>
+                        <span style={format!("color:{}", b.color())}>{b.letter()}</span>
+                        <div class="tip">{boost_tip(&[b])}</div>
+                    </>
+                })}
+            </div>
+        }
+    });
+    html! {
+        <div class="piece" style={format!("width:{}px;height:{}px", w * 18, h * 18)}>{for cells}</div>
+    }
+}
+
+impl Component for App {
+    type Message = Msg;
+    type Properties = ();
+
+    fn create(ctx: &Context<Self>) -> Self {
+        let link = ctx.link().clone();
+        let game: Rc<RefCell<Game>> = Rc::new(RefCell::new(Game::new(
+            (js_sys::Date::now() as u64) | 1,
+        )));
+        let raf: Rc<RefCell<Option<Closure<dyn FnMut()>>>> = Rc::new(RefCell::new(None));
+        let prev: Rc<Cell<f64>> = Rc::new(Cell::new(0.0));
+
+        let key_link = ctx.link().clone();
+        let keys: Closure<dyn FnMut(KeyboardEvent)> = Closure::wrap(Box::new(
+            move |e: KeyboardEvent| {
+                if e.key() == " " {
+                    // Don't also scroll or press the focused button.
+                    e.prevent_default();
+                }
+                key_link.send_message(Msg::Key(e.key()));
+            },
+        ));
+        web_sys::window()
+            .unwrap()
+            .add_event_listener_with_callback("keydown", keys.as_ref().unchecked_ref())
+            .unwrap();
+
+        App {
+            link: ctx.link().clone(),
+            game,
+            canvas: NodeRef::default(),
+            raf,
+            prev_time: prev,
+            _keys: keys,
+        }
+    }
+
+    fn rendered(&mut self, _ctx: &Context<Self>, first: bool) {
+        if first {
+            let link = self.link.clone();
+            let raf = Rc::clone(&self.raf);
+            let f: Closure<dyn FnMut()> = Closure::wrap(Box::new(move || {
+                link.send_message(Msg::Frame);
+            }));
+            *raf.borrow_mut() = Some(f);
+            self.schedule();
+        }
+    }
+
+    fn update(&mut self, _ctx: &Context<Self>, msg: Msg) -> bool {
+        match msg {
+            Msg::Frame => {
+                let win = web_sys::window().unwrap();
+                let now = win.performance().unwrap().now();
+                let dt = ((now - self.prev_time.get()) / 1000.0).min(0.05) as f32;
+                self.prev_time.set(now);
+                {
+                    let mut g = self.game.borrow_mut();
+                    g.update(dt);
+                    if let Some(canvas) = self.canvas.cast::<HtmlCanvasElement>() {
+                        if let Some(ctx) = ctx_from(&canvas) {
+                            render::draw(&g, &ctx);
+                        }
+                    }
+                }
+                self.schedule();
+                true
+            }
+            Msg::Key(k) => {
+                let mut g = self.game.borrow_mut();
+                match k.as_str() {
+                    "r" | "R" => g.rotate_hand(),
+                    "Escape" => g.escape(),
+                    " " => g.next_wave(),
+                    _ => {}
+                }
+                false
+            }
+        }
+    }
+
+    fn view(&self, _ctx: &Context<Self>) -> Html {
+        let g = self.game.borrow();
+        let game = Rc::clone(&self.game);
+
+        let on_mouse_down = {
+            let game = Rc::clone(&game);
+            let canvas = self.canvas.clone();
+            Callback::from(move |e: MouseEvent| {
+                let (x, y) = canvas_pos(&e, &canvas);
+                let mut g = game.borrow_mut();
+                // Right-click rotation is handled by oncontextmenu.
+                if e.button() == 0 {
+                    g.click(x, y);
+                }
+            })
+        };
+        let on_mouse_move = {
+            let game = Rc::clone(&game);
+            let canvas = self.canvas.clone();
+            Callback::from(move |e: MouseEvent| {
+                let (x, y) = canvas_pos(&e, &canvas);
+                game.borrow_mut().hover(x, y);
+            })
+        };
+        let on_mouse_leave = {
+            let game = Rc::clone(&game);
+            Callback::from(move |_: MouseEvent| game.borrow_mut().hover(-1.0, -1.0))
+        };
+        let on_ctx = {
+            let game = Rc::clone(&game);
+            Callback::from(move |e: MouseEvent| {
+                e.prevent_default();
+                game.borrow_mut().rotate_hand();
+            })
+        };
+
+        let mut tower_buttons = Vec::new();
+        for f in ALL_FAMILIES {
+            let d = tower_def(f);
+            let game = Rc::clone(&game);
+            let selected = g.pending_family == Some(f);
+            tower_buttons.push(html! {
+                <button
+                    class={if selected { "btn tower sel" } else { "btn tower" }}
+                    style={format!("border-color:{}", d.family.color())}
+                    disabled={g.gold < d.cost}
+                    onclick={Callback::from(move |_| {
+                        game.borrow_mut().toggle_pending_family(f);
+                    })}
+                >
+                    <b>{format!("{} {} ({}g)", f.letter(), f.name(), d.cost)}</b>
+                    <small>{d.desc}</small>
+                </button>
+            });
+        }
+
+        tower_buttons.push(html! {
+            <button
+                class={if g.pending_bomb { "btn tower sel" } else { "btn tower" }}
+                style="border-color:#ff5252"
+                title="Place on a block or tower. After 3 seconds it removes that one square, even if protected. No refund."
+                disabled={g.gold < BOMB_COST}
+                onclick={Callback::from({
+                    let game = Rc::clone(&game);
+                    move |_| { game.borrow_mut().toggle_pending_bomb(); }
+                })}
+            >
+                <b>{format!("💣 Bomb ({}g)", BOMB_COST)}</b>
+                <small>{"3s fuse, clears 1 square"}</small>
+            </button>
+        });
+
+        let mut card_buttons = Vec::new();
+        for (i, card) in g.hand_cards.iter().enumerate() {
+            let game = Rc::clone(&game);
+            let c = *card;
+            let targeting = g.card_targeting == Some(c);
+            card_buttons.push(html! {
+                <button
+                    class={if targeting { "btn card sel" } else { "btn card" }}
+                    style={format!("border-color:{}", c.color())}
+                    key={i}
+                    onclick={Callback::from(move |_| {
+                        game.borrow_mut().start_card(c);
+                    })}
+                >
+                    <b>{c.name()}</b>
+                    <small>{c.desc()}</small>
+                    {if c.needs_tower() { html! { <small>{" → tower"}</small> } } else { html! {} }}
+                </button>
+            });
+        }
+
+        let tower_panel = g.selected_tower.and_then(|i| g.towers[i].clone()).map(|t| {
+            let d = tower_def(t.family);
+            let (dmg, rate, range) = g.tower_stats_ref(&t);
+            let cost = t.upgrade_cost();
+            let red_ok = (t.path == Path::None || t.path == Path::Red) && t.levels < 3;
+            let blue_ok = (t.path == Path::None || t.path == Path::Blue) && t.levels < 3;
+            let (path_name, path_color) = match t.path {
+                Path::None => ("unlocked", "#888"),
+                Path::Red => ("RED (damage)", "#e53935"),
+                Path::Blue => ("BLUE (range/rate)", "#1e88e5"),
+            };
+            html! {
+                <div class="panel">
+                    <b style={format!("color:{}", d.family.color())}>{format!("{} tower", t.family.name())}</b>
+                    <span>{format!("dmg {:.1} | {:.1}/s | range {:.1}", dmg, rate, range)}</span>
+                    <span style={format!("color:{}", path_color)}>{format!("path: {} lv{}", path_name, t.levels)}</span>
+                    <div class="row">
+                        <button class="btn red" disabled={!red_ok || g.gold < cost}
+                            onclick={Callback::from({
+                                let game = Rc::clone(&game);
+                                move |_| {
+                                    game.borrow_mut().upgrade_tower(Path::Red);
+                                }
+                            })}
+                        >{format!("▲ Red +60% dmg ({})", cost)}</button>
+                        <button class="btn blue" disabled={!blue_ok || g.gold < cost}
+                            onclick={Callback::from({
+                                let game = Rc::clone(&game);
+                                move |_| {
+                                    game.borrow_mut().upgrade_tower(Path::Blue);
+                                }
+                            })}
+                        >{format!("▲ Blue +range/rate ({})", cost)}</button>
+                        <button class="btn"
+                            onclick={Callback::from({
+                                let game = Rc::clone(&game);
+                                move |_| {
+                                    game.borrow_mut().sell_tower();
+                                }
+                            })}
+                        >{"Sell"}</button>
+                    </div>
+                </div>
+            }
+        });
+
+        let piece_in_hand = g.hand.as_ref().map(|p| {
+            let game = Rc::clone(&game);
+            let back = Rc::clone(&game);
+            let cost = p.cost();
+            html! {
+                <>
+                <button class="btn warn"
+                    onclick={Callback::from(move |_| { game.borrow_mut().rotate_hand(); })}
+                >{"⤾ Rotate [R]"}</button>
+                <button class="btn"
+                    onclick={Callback::from(move |_| { back.borrow_mut().return_hand(); })}
+                >{format!("Put back (+{}g)", cost)}</button>
+                </>
+            }
+        });
+
+        let over_btn = g.over.map(|won| {
+            let game = Rc::clone(&game);
+            html! {
+                <div class="overlay-row">
+                    <span>{if won { "You win!" } else { "You lose." }}</span>
+                    <button class="btn warn big"
+                        onclick={Callback::from(move |_| {
+                            *game.borrow_mut() = Game::new((js_sys::Date::now() as u64) | 1);
+                        })}
+                    >{"Play again"}</button>
+                </div>
+            }
+        });
+
+        let next = if g.phase == Phase::Build { g.wave + 1 } else { g.wave };
+        let wave_creeps = crate::waves::summary(next).into_iter().map(|(kind, n)| {
+            html! {
+                <span class="creep">
+                    <i style={format!("background:{}", kind.color())}></i>
+                    {format!("{} {}", n, kind.name())}
+                </span>
+            }
+        });
+        let mut offer_boosts: Vec<_> = g.offer.boosts.iter().flatten().copied().collect();
+        offer_boosts.sort();
+        offer_boosts.dedup();
+
+        // Tooltip for the tower and markers under the mouse, kept inside the board.
+        let board_tip = g.ghost.filter(|_| g.over.is_none()).and_then(|(x, y)| {
+            let boosts = g.boosts_at(x, y);
+            let slot = g.grid.get(x, y).and_then(|c| c.tower);
+            let tower = slot.and_then(|i| g.towers[i].as_ref()).map(|t| {
+                let (dmg, rate, range) = g.tower_stats_ref(t);
+                let level = match t.path {
+                    Path::None => String::new(),
+                    Path::Red => format!(" · Red lv{}", t.levels),
+                    Path::Blue => format!(" · Blue lv{}", t.levels),
+                };
+                html! {
+                    <div>
+                        <b style={format!("color:{}", t.family.color())}>
+                            {format!("{} tower{}", t.family.name(), level)}
+                        </b>
+                        <br />{tower_def(t.family).desc}
+                        <br /><small>{format!("dmg {:.1} | {:.1}/s | range {:.1}", dmg, rate, range)}</small>
+                    </div>
+                }
+            });
+            let bomb = g.bombs.iter().find(|b| b.cell == (x, y)).map(|b| {
+                let left = (b.explode_at - g.time).max(0.0);
+                html! {
+                    <div>
+                        <b style="color:#ff5252">{format!("Bomb: {:.1}s", left)}</b>
+                        <br /><small>{"Will clear this block and any tower on it"}</small>
+                    </div>
+                }
+            });
+            if boosts.is_empty() && tower.is_none() && bomb.is_none() {
+                return None;
+            }
+            let pct = |n: usize, of: usize| n as f32 * 100.0 / of as f32;
+            let h = if x < GRID_W / 2 {
+                format!("left:{}%", pct(x + 1, GRID_W))
+            } else {
+                format!("right:{}%", pct(GRID_W - x, GRID_W))
+            };
+            let v = if y < GRID_H / 2 {
+                format!("top:{}%", pct(y + 1, GRID_H))
+            } else {
+                format!("bottom:{}%", pct(GRID_H - y, GRID_H))
+            };
+            Some(html! { <div class="tip show" style={format!("{h};{v}")}>
+                {bomb.unwrap_or_default()}
+                {tower.unwrap_or_default()}
+                {boost_tip(&boosts)}
+            </div> })
+        });
+
+        html! {
+            <div class="game">
+                <div class="hud">
+                    <span class="flame">{format!("🔥 {}", g.flame_hp)}</span>
+                    <span class="gold">{format!("⛏ {}", g.gold)}</span>
+                    <span class="wave">{format!("🌊 {}/{}", g.wave.max(1), crate::waves::WIN_WAVE)}</span>
+                    <span>{format!("💀 {}", g.kills)}</span>
+                    <span>{if g.phase == Phase::Build { "BUILD" } else { "COMBAT" }}</span>
+                    <button class="btn accent" disabled={g.phase != Phase::Build || g.over.is_some()}
+                        onclick={Callback::from({
+                            let game = Rc::clone(&game);
+                            move |_| { game.borrow_mut().next_wave(); }
+                        })}
+                    >{"▶ Next wave"}</button>
+                    <button class="btn" disabled={g.gold < 40 || g.flame_hp >= 40}
+                        onclick={Callback::from({
+                            let game = Rc::clone(&game);
+                            move |_| { game.borrow_mut().repair_flame(); }
+                        })}
+                    >{"🔥 +5 (40g)"}</button>
+                </div>
+                <div class="main">
+                <div class="board">
+                <canvas
+                    ref={self.canvas.clone()}
+                    width={format!("{}", CANVAS_PX as i32)}
+                    height={format!("{}", CANVAS_PX as i32)}
+                    onmousedown={on_mouse_down}
+                    onmousemove={on_mouse_move}
+                    onmouseleave={on_mouse_leave}
+                    oncontextmenu={on_ctx}
+                ></canvas>
+                {board_tip.unwrap_or_default()}
+                {over_btn.unwrap_or_default()}
+                </div>
+                <div class="side">
+                    <div class="box">
+                        <b>{format!("{} {}", if g.phase == Phase::Build { "Next: wave" } else { "Wave" }, next)}</b>
+                        <div class="creeps">{for wave_creeps}</div>
+                    </div>
+                    <div class="box offer">
+                        <div class="preview">{piece_preview(&g.offer)}</div>
+                        <div class="offer-info">
+                            <b>{format!("Offer: {}g", g.offer.cost())}</b>
+                            <div class="actions">
+                        <button class="btn accent" disabled={g.gold < g.offer.cost() || g.hand.is_some()}
+                            onclick={Callback::from({
+                                let game = Rc::clone(&game);
+                                move |_| { game.borrow_mut().buy_offer(); }
+                            })}
+                        >{"Buy piece"}</button>
+                        <button class="btn" disabled={g.gold < 6}
+                            onclick={Callback::from({
+                                let game = Rc::clone(&game);
+                                move |_| { game.borrow_mut().reroll_offer(); }
+                            })}
+                        >{"⟳ reroll (6g)"}</button>
+                            </div>
+                            {for offer_boosts.iter().map(|b| html! {
+                                <small style={format!("color:{}", b.color())}>
+                                    {format!("{} = {}", b.letter(), b.name())}
+                                </small>
+                            })}
+                        </div>
+                    </div>
+                    {for piece_in_hand.map(|p| html! {
+                        <div class="box actions"><span>{"Holding piece"}</span>{p}</div>
+                    })}
+                    <div class="grid2">{tower_buttons}</div>
+                    {tower_panel.unwrap_or_default()}
+                    <div class="grid2">{card_buttons}</div>
+                    <details class="box legend" open=true>
+                        <summary>{"Markers (hover one for details)"}</summary>
+                        <div class="grid2">
+                            {for ALL_BOOSTS.iter().map(|&b| html! {
+                                <span title={b.hint()}>{boost_chip(b)}{b.desc()}</span>
+                            })}
+                        </div>
+                    </details>
+                    <div class="hint">{"[R] rotate · [Esc] cancel / put back · [Space] wave"}</div>
+                </div>
+                </div>
+            </div>
+        }
+    }
+}
+
+impl App {
+    fn schedule(&self) {
+        if let Some(cb) = self.raf.borrow().as_ref() {
+            let func = cb.as_ref().unchecked_ref::<js_sys::Function>();
+            web_sys::window().unwrap().request_animation_frame(func).unwrap();
+        }
+    }
+}
