@@ -106,7 +106,12 @@ fn research_view(g: &Game) -> Html {
     let cards = ALL_FAMILIES.into_iter().filter(|f| p.has_tower(*f)).map(|f| {
         let slots = [Path::Red, Path::Blue].into_iter().flat_map(|path| {
             (1..=TIERS as u8).map(move |tier| {
-                let side = if tier > 2 { "tip left" } else { "tip" };
+                // Keep tooltips inside the screen on the outer cards.
+                let side = match tier {
+                    1 => "tip",
+                    4 => "tip end",
+                    _ => "tip mid",
+                };
                 match g.research_slot(f, path, tier) {
                     Slot::Locked(lock) => html! {
                         <div class="slot locked">
