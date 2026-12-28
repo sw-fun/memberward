@@ -30,7 +30,8 @@ then place towers on your pieces to defend the Flame at the center. Built with R
   - Kills earn xp. Player levels unlock towers (Fragile 2, Fire 3, Electric 4, Poison 5, Arcane 6) and
     allow tier 3 (level 4) and tier 4 (level 7) upgrades.
   - Every tower type that hit a creep before it died gains mastery, which unlocks that type's upgrades
-    one at a time. The `Research` screen shows every tree and can reset progress.
+    one at a time. The `Research` screen has a card per tower with 8 upgrade slots. A slot stays hidden until
+    unlocked, then shows its gold price, or a green check once a tower on the board has it. Hover for details.
 - **Waves** get tougher: more hp each wave, faster creeps from wave 6, gold-ringed elites (2.2x hp, double
   gold and xp) from wave 8, and two bosses on wave 20.
 - **Bomb** (60g): click a block or tower; after a 3s fuse that one square is cleared, tower included, no

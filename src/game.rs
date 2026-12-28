@@ -17,7 +17,7 @@ pub enum Phase {
 /// Burn and poison last this long after the last hit, in seconds.
 const DOT_SECS: f32 = 3.0;
 /// Share of a hit that splash and chain targets take.
-const SPREAD: f32 = 0.6;
+pub const SPREAD: f32 = 0.6;
 /// Xp for winning a run.
 const WIN_XP: u32 = 400;
 /// First wave that also uses the side entrance.
@@ -51,7 +51,20 @@ pub enum UpgradeState {
     Maxed,
     /// The other path is at tier 3 or more.
     Blocked,
-    Locked { tier: u8, lock: Lock },
+    Locked(Lock),
+}
+
+/// One upgrade as the research screen may show it. A locked slot carries no
+/// upgrade, so what it holds stays a surprise.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Slot {
+    Locked(Lock),
+    Open {
+        cost: i32,
+        /// Towers of this family on the board that have the upgrade, and all of them.
+        owned: usize,
+        built: usize,
+    },
 }
 
 pub struct Game {
@@ -786,6 +799,18 @@ impl Game {
         self.gold -= d.cost;
     }
 
+    pub fn research_slot(&self, family: Family, path: Path, tier: u8) -> Slot {
+        if let Some(lock) = self.profile.lock(family, path, tier) {
+            return Slot::Locked(lock);
+        }
+        let built = || self.towers.iter().flatten().filter(|t| t.family == family);
+        Slot::Open {
+            cost: upgrades::cost(family, tier),
+            owned: built().filter(|t| t.tiers[path as usize] >= tier).count(),
+            built: built().count(),
+        }
+    }
+
     pub fn upgrade_state(&self, t: &Tower, path: Path) -> UpgradeState {
         let tier = t.tiers[path as usize] + 1;
         if tier as usize > TIERS {
@@ -795,7 +820,7 @@ impl Game {
             return UpgradeState::Blocked;
         }
         match self.profile.lock(t.family, path, tier) {
-            Some(lock) => UpgradeState::Locked { tier, lock },
+            Some(lock) => UpgradeState::Locked(lock),
             None => UpgradeState::Ready { tier, cost: upgrades::cost(t.family, tier) },
         }
     }
@@ -1651,5 +1676,24 @@ mod tests {
         let mut hit: Vec<usize> = g.projs.iter().map(|p| p.target).collect();
         hit.sort();
         assert_eq!(hit, [0, 1]);
+    }
+
+    #[test]
+    fn research_slots_go_from_locked_to_priced_to_owned() {
+        let mut g = with_tower(Profile::default(), Family::Normal);
+        let slot = |g: &Game| g.research_slot(Family::Normal, Path::Red, 1);
+        for path in [Path::Red, Path::Blue] {
+            for tier in 1..=TIERS as u8 {
+                assert!(matches!(g.research_slot(Family::Normal, path, tier), Slot::Locked(_)));
+            }
+        }
+        g.profile.mastery[Family::Normal as usize] = 30;
+        let cost = upgrades::cost(Family::Normal, 1);
+        assert_eq!(slot(&g), Slot::Open { cost, owned: 0, built: 1 });
+        assert!(matches!(g.research_slot(Family::Normal, Path::Blue, 1), Slot::Locked(_)));
+        g.upgrade_tower(Path::Red);
+        assert_eq!(slot(&g), Slot::Open { cost, owned: 1, built: 1 });
+        g.sell_tower();
+        assert_eq!(slot(&g), Slot::Open { cost, owned: 0, built: 0 });
     }
 }
