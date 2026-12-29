@@ -143,6 +143,8 @@ pub struct Game {
     pub goal: Option<(usize, usize)>,
     /// Waiting for a click on where the Bard should walk.
     pub pending_walk: bool,
+    /// The last wave in which a creep reached the Bard.
+    hurt_in: u32,
     /// Cells the Bard could walk to.
     walk_cells: Vec<(usize, usize)>,
     step_cd: f32,
@@ -219,6 +221,7 @@ impl Game {
             speed: 1.0,
             goal: None,
             pending_walk: false,
+            hurt_in: 0,
             walk_cells: Vec::new(),
             step_cd: 0.0,
             stride: ((0, 0), -STRIDE_SECS, false),
@@ -581,6 +584,7 @@ impl Game {
                 if self.time >= self.speech.1 {
                     self.say(Moment::Hurt(self.flame_hp));
                 }
+                self.hurt_in = self.wave;
                 self.climb();
                 continue;
             }
@@ -719,6 +723,26 @@ impl Game {
         } else {
             self.goal = None;
         }
+    }
+
+    /// Starts choosing where the Bard walks, in the view the next wave attacks.
+    pub fn choose_walk(&mut self) {
+        if self.phase != Phase::Build || self.over.is_some() {
+            return;
+        }
+        self.cancel_modes();
+        self.return_hand(); // or the next click would place it
+        if self.grid.view != self.wave_view() {
+            self.turn();
+        }
+        self.selected_tower = None;
+        self.pending_walk = true;
+        self.recompute();
+    }
+
+    /// On the move, or hit by a creep in this wave.
+    pub fn bard_troubled(&self) -> bool {
+        self.bard_moving() || (self.phase == Phase::Combat && self.hurt_in == self.wave)
     }
 
     /// Cells from the Bard to its goal, both included.
@@ -1399,15 +1423,27 @@ impl Game {
         self.hand.is_some() && !self.grid.blocked(x, y)
     }
 
+    /// Whether a click here is meant for the Bard, whatever is in hand.
+    pub fn asks_bard(&mut self, px: f32, py: f32) -> bool {
+        self.hover(px, py);
+        // Between two cells it is where it is drawn, not only where it counts.
+        let ((x, y), _) = self.bard_at();
+        let striding = self.time - self.stride.1 < STRIDE_SECS;
+        let near = (px / CELL_PX - x).hypot(py / CELL_PX - y) < 0.8;
+        self.over.is_none() && (self.ghost == Some(self.grid.bard) || (striding && near))
+    }
+
     pub fn ghost_visible(&self) -> bool {
         self.hand.is_some()
             && self.ghost.map(|(x, y)| !self.armed() || self.hand_takes_cell(x, y)).unwrap_or(false)
     }
 
     pub fn ghost_valid(&self) -> bool {
-        let Some((gx, gy)) = self.ghost else {
-            return false;
-        };
+        self.ghost.is_some_and(|(x, y)| self.hand_fits(x, y))
+    }
+
+    /// Whether the held piece can be placed with a click on this cell.
+    pub fn hand_fits(&self, gx: usize, gy: usize) -> bool {
         let Some(piece) = self.hand.as_ref() else {
             return false;
         };
@@ -1437,23 +1473,9 @@ impl Game {
         }
 
         if self.pending_walk {
-            if (gx, gy) == self.grid.bard {
-                self.goal = None; // stay put
-                self.pending_walk = false;
-            } else if self.is_target(gx, gy) {
+            if self.is_target(gx, gy) {
                 self.goal = Some((gx, gy));
                 self.pending_walk = false;
-            }
-            return;
-        }
-        if (gx, gy) == self.grid.bard && self.phase == Phase::Build && !self.armed() {
-            if self.grid.view == self.wave_view() {
-                self.selected_tower = None;
-                self.pending_walk = true;
-                self.recompute();
-            } else {
-                let text = format!("Turn back to the {} first", self.wave_view().name());
-                self.float(gx as f32 + 0.5, gy as f32, text, "#ff8a65");
             }
             return;
         }
@@ -2144,7 +2166,7 @@ mod tests {
     #[test]
     fn the_bard_walks_to_its_goal_and_creeps_follow() {
         let mut g = Game::new(3);
-        click_cell(&mut g, FLAME.0, FLAME.1);
+        g.choose_walk();
         assert!(g.pending_walk && g.is_target(12, 11) && !g.is_target(12, 12) && !g.is_target(10, 10));
         click_cell(&mut g, 12, 11);
         assert_eq!((g.goal, g.pending_walk), (Some((12, 11)), false));
@@ -2156,6 +2178,62 @@ mod tests {
         assert_eq!(g.dist[11 * crate::grid::GRID_W + 12], 0);
         assert!(!g.grid.can_place(&[(12, 11)]) && g.grid.can_place(&[FLAME]));
         assert_eq!(g.grid.other_bard, (10, 11), "same row in the other view");
+    }
+
+    #[test]
+    fn a_walk_is_chosen_in_the_view_of_the_wave_and_only_between_waves() {
+        let mut g = Game::new(3);
+        g.turn();
+        g.choose_walk();
+        assert!(g.pending_walk && g.grid.view == g.wave_view() && g.is_target(12, 11));
+        g.cancel_modes();
+        g.next_wave();
+        g.choose_walk();
+        assert!(!g.pending_walk);
+    }
+
+    #[test]
+    fn the_bard_can_be_asked_with_full_hands() {
+        let mut g = Game::new(3);
+        g.gold = 500;
+        g.offer = dot();
+        g.buy_offer();
+        let gold = g.gold;
+        g.pending_family = Some(Family::White);
+        let at = |c: usize| (c as f32 + 0.5) * CELL_PX;
+        assert!(g.asks_bard(at(FLAME.0), at(FLAME.1)));
+        assert!(!g.asks_bard(at(5), at(5)));
+        assert!(g.hand.is_some() && g.pending_family.is_some(), "asking drops nothing");
+        g.choose_walk();
+        assert!(g.hand.is_none() && g.pending_family.is_none() && g.gold == gold + dot().cost());
+        click_cell(&mut g, 12, 11);
+        assert_eq!(g.goal, Some((12, 11)));
+    }
+
+    #[test]
+    fn a_striding_bard_is_asked_where_it_is_seen() {
+        let mut g = Game::new(3);
+        let at = |c: usize| (c as f32 + 0.5) * CELL_PX;
+        g.next_wave();
+        wait(&mut g, 3.0);
+        g.step_to((11, 10), false);
+        assert!(g.asks_bard(at(10), at(10)) && g.asks_bard(at(11), at(10)));
+        wait(&mut g, STRIDE_SECS + 0.1);
+        assert!(!g.asks_bard(at(10), at(10)) && g.asks_bard(at(11), at(10)));
+    }
+
+    #[test]
+    fn a_hit_troubles_the_bard_until_the_wave_ends() {
+        let mut g = Game::new(3);
+        g.next_wave();
+        assert!(!g.bard_troubled());
+        g.creeps.push(Some(Creep::new(Kind::White, 10.5, 10.5, 1.0)));
+        g.update(0.05);
+        assert!(g.bard_troubled());
+        g.spawn_queue.clear();
+        g.creeps.clear();
+        g.update(0.05);
+        assert!(g.phase == Phase::Build && !g.bard_troubled());
     }
 
     #[test]

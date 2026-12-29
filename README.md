@@ -23,12 +23,15 @@ The Research screen, where towers you use unlock upgrades:
 ## How to play
 
 - **The Bard** starts in the center with 20 health. Hover it for its health, mood and last words. Creeps walk from the map edges toward it. If it hits 0, you lose.
-  - **Walking**: between waves, click the Bard and then a square up to 3 steps away. It walks there slowly during the
-    next wave, and creeps turn to follow. Faint dots show the way they will take once it arrives.
+  - **Click it** at any time, whatever you are holding, for a menu that pauses the game: hear a song, or choose where
+    it walks.
+  - **Walking**: between waves, choose it in the menu, then click a square up to 3 steps away. The Bard walks there
+    slowly during the next wave, and creeps turn to follow. Faint dots show the way they will take once it arrives.
   - **Climbing**: once a wave, when a creep reaches it, the Bard climbs over a nearby wall if that gets it further
     from the others. It climbs back after the wave.
-  - **Song**: click the Bard, then `♪ Song` while building; during a wave the click is enough. It plays once, with a
-    replay button. The title screen asks whether you want sound; without it the song waits until you unmute it.
+  - **Songs**: a lute song at rest, and a walking song while it is on the move or after a creep hit it in this wave.
+    Each plays once, with a replay button. The title screen asks whether you want sound; without it a song waits until
+    you unmute it.
 - **Speed**: the list beside `Next wave` runs waves at 0.5x, 1x, 2x or 4x, creeps and towers alike. Building is not affected.
   - It speaks in verse: couplets of its own that hint at the next wave and the colour to build, and lines from
     Shakespeare. The words give way when you place something or move the mouse over them.

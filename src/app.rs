@@ -35,6 +35,10 @@ struct Ui {
     research: Cell<bool>,
     /// The Bard was clicked and performs; the game is paused meanwhile.
     bard: Cell<bool>,
+    /// The Bard was clicked and asks what to do; the game is paused meanwhile.
+    menu: Cell<bool>,
+    /// It sings the walking song, not the lute song.
+    road: Cell<bool>,
     /// Past the title screen, whose click also lets the browser play sound.
     started: Cell<bool>,
     /// Sound is on. Without it the song waits instead of playing silently.
@@ -83,7 +87,8 @@ impl Ui {
         }
     }
 
-    fn open_song(&self) {
+    fn open_song(&self, road: bool) {
+        self.road.set(road);
         self.song.set(Song::Waiting);
         self.bard.set(true);
     }
@@ -454,7 +459,7 @@ impl Component for App {
                 self.prev_time.set(now);
                 {
                     let mut g = self.game.borrow_mut();
-                    if self.ui.started.get() && !self.ui.research.get() && !self.ui.bard.get() {
+                    if self.ui.started.get() && !self.ui.research.get() && !self.ui.bard.get() && !self.ui.menu.get() {
                         g.advance(dt);
                     }
                     if g.profile_dirty {
@@ -484,6 +489,9 @@ impl Component for App {
                     }
                     return false;
                 }
+                if self.ui.menu.take() && k == "Escape" {
+                    return false;
+                }
                 let mut g = self.game.borrow_mut();
                 match k.as_str() {
                     "r" | "R" => g.rotate_hand(),
@@ -510,12 +518,15 @@ impl Component for App {
                 let mut g = game.borrow_mut();
                 // Right-click rotation is handled by oncontextmenu.
                 if e.button() == 0 {
-                    let on_bard = ((x / CELL_PX) as usize, (y / CELL_PX) as usize) == g.grid.bard;
-                    // While building, a click picks where it walks.
-                    if on_bard && g.phase == Phase::Combat && !g.armed() && g.hand.is_none() && g.over.is_none() {
-                        ui.open_song();
+                    if ui.menu.take() {
+                        return; // a click beside the menu only closes it
                     }
-                    g.click(x, y);
+                    if g.asks_bard(x, y) {
+                        g.selected_tower = None;
+                        ui.menu.set(true);
+                    } else {
+                        g.click(x, y);
+                    }
                 }
             })
         };
@@ -795,7 +806,7 @@ impl Component for App {
                     </div>
                 }
             });
-            let bard = ((x, y) == g.grid.bard && !g.pending_walk).then(|| {
+            let bard = ((x, y) == g.grid.bard && !g.pending_walk && !self.ui.menu.get()).then(|| {
                 let hp = g.flame_hp.max(0);
                 html! {
                     <>
@@ -813,7 +824,7 @@ impl Component for App {
                                 _ => "Status: Standing",
                             }}
                             <br />{format!("Colour: {}, then {}", g.tune.now.name(), g.tune.next.name())}
-                            <br /><small>{if g.phase == Phase::Build { "Click to choose where it walks, or for a song" } else { "Click for a song" }}</small>
+                            <br /><small>{"Click for a song, or to choose where it walks"}</small>
                         </div>
                     </div>
                     <div class="last-words">{words(g.speech.0)}</div>
@@ -851,7 +862,7 @@ impl Component for App {
         let bubble_at = format!("left:{}%;bottom:{}%",
             (g.grid.bard.0 as f32 + 0.5) * 100.0 / GRID_W as f32,
             (GRID_H as f32 - g.grid.bard.1 as f32 + 1.4) * 100.0 / GRID_H as f32);
-        let bubble = g.bubble().filter(|_| !g.pending_walk).filter(|_| g.over.is_some() || !g.ghost.is_some_and(under));
+        let bubble = g.bubble().filter(|_| !g.pending_walk && !self.ui.menu.get()).filter(|_| g.over.is_some() || !g.ghost.is_some_and(under));
 
         // Says what the board is waiting for. It moves out of the way of the mouse.
         let mode = g.mode_text().map(|t| {
@@ -863,6 +874,7 @@ impl Component for App {
             }
         });
         let cursor = match g.ghost {
+            Some(c) if c == g.grid.bard => "cursor:pointer",
             Some((x, y)) if g.armed() && g.is_target(x, y) => "cursor:copy",
             _ if g.armed() => "cursor:crosshair",
             _ => "",
@@ -880,8 +892,7 @@ impl Component for App {
         });
 
         let walk_box = g.pending_walk.then(|| {
-            let (stay, cancel, sing) = (Rc::clone(&game), Rc::clone(&game), Rc::clone(&game));
-            let ui = Rc::clone(&self.ui);
+            let (stay, cancel) = (Rc::clone(&game), Rc::clone(&game));
             html! {
                 <div class="box pending">
                     <span>{format!("Up to {WALK_STEPS} steps. Creeps will follow it.")}</span>
@@ -889,12 +900,54 @@ impl Component for App {
                         let mut g = stay.borrow_mut();
                         g.goal = None;
                         g.cancel_modes();
-                    })}>{"Stay"}</button>
-                    <button class="btn" onclick={Callback::from(move |_| {
-                        sing.borrow_mut().cancel_modes();
-                        ui.open_song();
-                    })}>{"♪ Song"}</button>
+                    })}>{"Stay here"}</button>
                     <button class="btn" onclick={Callback::from(move |_| cancel.borrow_mut().cancel_modes())}>{"Cancel [Esc]"}</button>
+                </div>
+            }
+        });
+        // Always both choices, in the same place, whatever the Bard is doing.
+        let menu = self.ui.menu.get().then(|| {
+            let (sing, walk, close) = (Rc::clone(&self.ui), Rc::clone(&self.ui), Rc::clone(&self.ui));
+            let (game, place) = (Rc::clone(&game), Rc::clone(&game));
+            let placed = Rc::clone(&self.ui);
+            let road = g.bard_troubled();
+            let building = g.phase == Phase::Build;
+            let (bx, by) = g.grid.bard;
+            // Over or under the Bard, wherever there is more room.
+            let up = if by * 2 >= GRID_H { GRID_H as f32 - by as f32 + 0.6 } else { by as f32 + 1.6 };
+            let style = format!("left:{}%;{}:{}%",
+                ((bx as f32 + 0.5) * 100.0 / GRID_W as f32).clamp(34.0, 66.0),
+                if by * 2 >= GRID_H { "bottom" } else { "top" },
+                up * 100.0 / GRID_H as f32);
+            html! {
+                <div class="bard-menu" role="menu" aria-label="The Bard" {style}>
+                    <b>{"What wouldst thou of me?"}</b>
+                    // A piece with an empty corner can lie around the Bard.
+                    {for g.hand_fits(bx, by).then(|| html! {
+                        <button class="btn" role="menuitem" onclick={Callback::from(move |_| {
+                            placed.menu.set(false);
+                            place.borrow_mut().place_hand(bx, by);
+                        })}>{"▦ Place the shape here"}<small>{"around the Bard"}</small></button>
+                    })}
+                    <button class="btn" role="menuitem" onclick={Callback::from(move |_| {
+                        sing.menu.set(false);
+                        sing.open_song(road);
+                    })}>
+                        {"♪ Hear a song"}
+                        <small>{if road { "the walking song" } else { "the lute song" }}</small>
+                    </button>
+                    <button class="btn" role="menuitem" disabled={!building} onclick={Callback::from(move |_| {
+                        walk.menu.set(false);
+                        game.borrow_mut().choose_walk();
+                    })}>
+                        {"👣 Choose where I walk"}
+                        <small>{match g.goal {
+                            _ if !building => "only between waves",
+                            Some(_) => "change the plan for the next wave",
+                            None => "during the next wave",
+                        }}</small>
+                    </button>
+                    <button class="btn" role="menuitem" onclick={Callback::from(move |_| close.menu.set(false))}>{"Close [Esc]"}</button>
                 </div>
             }
         });
@@ -914,6 +967,11 @@ impl Component for App {
             let (close, back) = (Rc::clone(&self.ui), Rc::clone(&self.ui));
             let (playing, ended) = (Rc::clone(&self.ui), Rc::clone(&self.ui));
             let sound = self.ui.sound.get();
+            let (song, still) = if self.ui.road.get() {
+                ("art/bard-road", "art/bard-walking.webp")
+            } else {
+                ("art/bard-song", "art/bard-standing.webp")
+            };
             // Playing right in the click is what browsers want to see.
             let play = {
                 let (ui, video) = (Rc::clone(&self.ui), self.video.clone());
@@ -939,12 +997,12 @@ impl Component for App {
             html! {
                 <div class="stage" onclick={Callback::from(move |_| back.bard.set(false))}>
                     <div class="performance" onclick={Callback::from(|e: MouseEvent| e.stop_propagation())}>
-                        <video ref={self.video.clone()} width="480" height="480" poster="art/bard-standing.webp"
+                        <video ref={self.video.clone()} width="480" height="480" poster={still}
                             autoplay={sound} playsinline=true
                             onplaying={Callback::from(move |_| playing.song.set(Song::Playing))}
                             onended={Callback::from(move |_| ended.song.set(Song::Ended))}>
-                            <source src="art/bard-song.webm" type="video/webm" />
-                            <source src="art/bard-song.mp4" type="video/mp4" />
+                            <source src={format!("{song}.webm")} type="video/webm" />
+                            <source src={format!("{song}.mp4")} type="video/mp4" />
                         </video>
                         <div class="row">
                             <b>{"The Bard"}</b>
@@ -1072,6 +1130,7 @@ impl Component for App {
                     oncontextmenu={on_ctx}
                 ></canvas>
                 {mode.unwrap_or_default()}
+                {menu.unwrap_or_default()}
                 {for bubble.map(|l| html! { <div class="bubble" style={bubble_at.clone()}>{words(l)}</div> })}
                 {board_tip.unwrap_or_default()}
                 <div class="notices">{for g.notices.iter().map(|n| html! { <div>{&n.0}</div> })}</div>
