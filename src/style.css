@@ -154,6 +154,19 @@ footer .sep { opacity: 0.6; }
   position: absolute; z-index: 6; width: 340px; box-sizing: border-box; padding: 7px 9px; font-size: 13px;
   border: 1px solid #efe6d2; border-radius: 8px; background: #1c1511; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.6);
 }
+/* As far down the menu as the tower is down the board, so it never leaves it. */
+.tower-menu { --at: calc((var(--row) + 0.5) / 21 * 100%); top: var(--at); transform: translateY(calc(-1 * var(--at))); }
+.extras { margin-top: 4px; line-height: 1.35; }
+.extras small { opacity: 0.75; }
+.extras .now { color: #ffe9a8; }
+.uses { display: flex; flex-wrap: wrap; gap: 4px; }
+.uses .btn { margin-top: 4px; padding: 3px 7px; }
+.slot.has { background: #24361f; }
+.slot.off.has > span { opacity: 1; }
+.group { border: 1px solid #3a2f26; border-radius: 4px; padding: 3px 6px 6px; }
+.group h4 { margin: 0 0 3px; font-size: 12px; font-weight: normal; color: #c9b38f; }
+.group .btn { width: 100%; box-sizing: border-box; }
+.at-work { display: block; margin-top: 4px; color: #ffe9a8; }
 .tower-menu .path { display: block; margin-top: 6px; }
 .tower-menu .slots { margin-top: 2px; }
 .tower-menu .slot { width: 100%; height: 44px; }
@@ -248,13 +261,13 @@ footer .sep { opacity: 0.6; }
   .main { flex-direction: column; align-items: center; }
   .board canvas { width: min(714px, 100vw - 12px); }
   .tower-menu { max-width: 100%; }
-}
-/* No room beside a tower: the menu spans the board, still above or below it. */
-@media (max-width: 720px) {
-  .tower-menu { left: 0 !important; right: 0 !important; margin: 0 auto; }
-  .tower-menu:not(.up) { translate: 0 calc(100vw / 21 + 4px); }
-  .tower-menu.up { translate: 0 calc(-100vw / 21 - 4px); }
   .research { inset: 8px; }
   footer { height: auto; padding: 10px 12px; }
   .side { width: min(714px, 100vw - 12px); max-height: none; }
+}
+/* No room beside a tower: the menu spans the board, above or below it. */
+@media (max-width: 720px) {
+  .tower-menu { left: 0 !important; right: 0 !important; margin: 0 auto; transform: none; }
+  .tower-menu:not(.up) { top: calc((var(--row) + 1) / 21 * 100% + 4px); }
+  .tower-menu.up { top: auto; bottom: calc((21 - var(--row)) / 21 * 100% + 4px); }
 }

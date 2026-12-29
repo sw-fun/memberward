@@ -7,6 +7,7 @@ use yew::prelude::*;
 
 use crate::audio::Audio;
 use crate::creep::{self, colour_mult, Kind};
+use crate::cards::{Card, Group, ALL_CARDS};
 use crate::game::{SPEEDS, WALK_STEPS, BARD_MAX_HP, Game, Phase, Slot, BOMB_COST};
 use crate::grid::{Boost, Piece, View, SPAWNS, ALL_BOOSTS, CANVAS_PX, CELL_PX, GRID_H, GRID_W};
 use crate::profile::{unlock_level, xp_for_level, Lock, Profile};
@@ -142,9 +143,9 @@ fn upgrade_tip(f: Family, path: Path, tier: u8, price: String, click: Result<&'s
     let up = upgrades::upgrade(f, path, tier);
     let mut t = Tower::new(f, (0, 0));
     t.tiers[path as usize] = tier - 1;
-    let before = t.stats(0.0);
+    let before = t.stats();
     t.tiers[path as usize] = tier;
-    let after = t.stats(0.0);
+    let after = t.stats();
     let changes: Vec<String> = [
         ("damage", before.hit.dmg, after.hit.dmg),
         ("shots/s", before.rate, after.rate),
@@ -188,6 +189,27 @@ fn tip_side(tier: u8) -> &'static str {
     }
 }
 
+/// What a tower has: upgrades to keep, and what helps it for now.
+fn tower_extras(g: &Game, t: &Tower) -> Html {
+    let kept: Vec<&str> = [Path::Power, Path::Reach].into_iter()
+        .flat_map(|p| (1..=t.tiers[p as usize]).map(move |n| upgrades::upgrade(t.family, p, n).name))
+        .collect();
+    let mut now: Vec<String> = t.temporary.iter()
+        .map(|(c, until)| format!("{} ({}, {:.0}s left)", c.name(), c.effect(), (until - g.time).ceil())).collect();
+    if t.family == Family::Yellow && g.overcharge_until > g.time {
+        now.push(format!("Overcharge (+50% dmg, {:.0}s left)", (g.overcharge_until - g.time).ceil()));
+    }
+    if g.in_tune(t) {
+        now.push("♪ in tune with the Bard (+25% dmg and fire rate)".into());
+    }
+    html! {
+        <div class="extras">
+            <div><small>{"Upgrades: "}</small>{if kept.is_empty() { "none yet".into() } else { kept.join(", ") }}</div>
+            <div class="now"><small>{"For now: "}</small>{if now.is_empty() { "nothing".into() } else { now.join(", ") }}</div>
+        </div>
+    }
+}
+
 /// The selected tower's menu, beside it on the board: its 8 upgrades to buy
 /// or to take on the brush, and selling.
 fn tower_menu(g: &Game, t: &Tower, game: &Rc<RefCell<Game>>) -> Html {
@@ -222,7 +244,7 @@ fn tower_menu(g: &Game, t: &Tower, game: &Rc<RefCell<Game>>) -> Html {
             let (buyer, brusher) = (Rc::clone(game), Rc::clone(game));
             html! {
                 <div class="pick">
-                    <button class={if click.is_ok() { "slot" } else { "slot off" }}
+                    <button class={if tier <= have { "slot off has" } else if click.is_ok() { "slot" } else { "slot off" }}
                         aria-disabled={click.is_err().to_string()}
                         style={format!("border-color:{}", path.color())}
                         onclick={Callback::from(move |_: MouseEvent| buyer.borrow_mut().upgrade_up_to(path, tier))}
@@ -254,21 +276,37 @@ fn tower_menu(g: &Game, t: &Tower, game: &Rc<RefCell<Game>>) -> Html {
             </>
         }
     });
-    // Beside the tower, on the side with more room.
+    // Beside the tower, on the side with more room; the style sheet uses the
+    // row to keep all of it on the board.
     let pct = |n: usize, of: usize| n as f32 * 100.0 / of as f32;
     let (x, y) = t.cell;
     let h = if x < GRID_W / 2 { ("left", pct(x + 1, GRID_W)) } else { ("right", pct(GRID_W - x, GRID_W)) };
-    let v = if y < GRID_H / 2 { ("top", pct(y, GRID_H)) } else { ("bottom", pct(GRID_H - 1 - y, GRID_H)) };
+    // Cards in hand that this tower could take.
+    let cards = ALL_CARDS.into_iter()
+        .filter(|c| c.needs_tower() && g.hand_cards.contains(c))
+        .map(|c| {
+            let game = Rc::clone(game);
+            html! {
+                <button class="btn use" title={c.desc()} style={format!("border-color:{}", c.color())}
+                    onclick={Callback::from(move |_: MouseEvent| {
+                        let mut g = game.borrow_mut();
+                        let slot = g.selected_tower;
+                        g.play_card(c, slot);
+                    })}>{format!("+ {}", c.name())}</button>
+            }
+        });
     html! {
         <div class={if y < GRID_H / 2 { "tower-menu" } else { "tower-menu up" }} role="dialog"
             aria-label={format!("{} tower", f.name())}
-            style={format!("{}:calc({}% + 4px);{}:{}%", h.0, h.1, v.0, v.1)}>
+            style={format!("{}:calc({}% + 4px);--row:{y}", h.0, h.1)}>
             <div class="row">
                 {shape_icon(f, t.shade().1, 20)}
                 <b style={format!("color:{}", f.ink(t.shade().1))}>{format!("{} tower", f.name())}</b>
                 <button class="btn close" title="Close [Esc]" aria-label="Close" onclick={act(|g| g.selected_tower = None)}>{"✕"}</button>
             </div>
             <small>{format!("dmg {:.1} | {:.1}/s | range {:.1}", stats.hit.dmg, stats.rate, stats.range)}</small>
+            {tower_extras(g, t)}
+            <div class="uses">{for cards}</div>
             {for rows}
             <div class="row foot">
                 {for g.brush_choice().map(|(_, path, tier)| html! {
@@ -723,7 +761,7 @@ impl Component for App {
             });
         }
 
-        tower_buttons.push(html! {
+        let bomb_button = html! {
             <button
                 class={if g.pending_bomb { "btn tower sel" } else { "btn tower" }}
                 style="border-color:#ff5252"
@@ -735,30 +773,48 @@ impl Component for App {
                 })}
             >
                 <b>{format!("💣 Bomb ({}g)", BOMB_COST)}</b>
-                <small>{"3s fuse, clears 1 square"}</small>
+                <small>{"3s fuse, clears 1 square and any tower on it"}</small>
             </button>
-        });
+        };
 
-        let mut card_buttons = Vec::new();
-        for (i, card) in g.hand_cards.iter().enumerate() {
-            let game = Rc::clone(&game);
-            let c = *card;
-            let targeting = g.card_targeting == Some(c);
-            card_buttons.push(html! {
-                <button
-                    class={if targeting { "btn card sel" } else { "btn card" }}
-                    style={format!("border-color:{}", c.color())}
-                    key={i}
-                    onclick={Callback::from(move |_| {
-                        game.borrow_mut().start_card(c);
-                    })}
-                >
-                    <b>{c.name()}</b>
-                    <small>{c.desc()}</small>
-                    {if c.needs_tower() { html! { <small>{" → tower"}</small> } } else { html! {} }}
-                </button>
+        // Cards by what they act on, equal ones together, and what is at work.
+        let card_group = |group: Group, title: &'static str, now: Vec<String>| {
+            let cards: Vec<Card> = ALL_CARDS.into_iter().filter(|c| c.group() == group && g.hand_cards.contains(c)).collect();
+            if cards.is_empty() && now.is_empty() {
+                return Html::default();
+            }
+            let buttons = cards.into_iter().map(|c| {
+                let game = Rc::clone(&game);
+                let n = g.hand_cards.iter().filter(|h| **h == c).count();
+                html! {
+                    <button
+                        class={if g.card_targeting == Some(c) { "btn card sel" } else { "btn card" }}
+                        style={format!("border-color:{}", c.color())}
+                        key={c.name()}
+                        onclick={Callback::from(move |_| game.borrow_mut().start_card(c))}
+                    >
+                        <b>{c.name()}{if n > 1 { format!(" ×{n}") } else { String::new() }}</b>
+                        <small>{c.desc()}</small>
+                    </button>
+                }
             });
+            html! {
+                <section class="group">
+                    <h4>{title}</h4>
+                    <div class="grid2">{for buttons}</div>
+                    if !now.is_empty() { <small class="at-work">{format!("At work: {}", now.join(", "))}</small> }
+                </section>
+            }
+        };
+        let left = |name: &str, until: f32| (until > g.time).then(|| format!("{name} {:.0}s", (until - g.time).ceil()));
+        let mut all_now: Vec<String> = left("Overcharge", g.overcharge_until).into_iter().collect();
+        if g.gold_bonus > 0 {
+            all_now.push(format!("+{} gold per kill this wave", g.gold_bonus));
         }
+        let cards_all = card_group(Group::Everything, "Everything at once · temporary", all_now);
+        let cards_tower = card_group(Group::Tower, "One tower · temporary", g.towers.iter().flatten()
+            .flat_map(|t| t.temporary.iter().filter_map(|(c, until)| left(&format!("{} on {}", c.name(), t.family.name()), *until))).collect());
+        let cards_bard = card_group(Group::Bard, "The Bard", left("Lullaby", g.chill_flame_until).into_iter().collect());
 
         let tower_menu = g.selected_tower.filter(|_| g.over.is_none() && !self.ui.menu.get())
             .and_then(|i| g.towers[i].as_ref()).map(|t| tower_menu(&g, t, &game));
@@ -889,9 +945,7 @@ impl Component for App {
                         <small>{format!(" · {} shade", t.shade().0)}</small>
                         <br />{tower_def(t.family).desc}
                         <br /><small>{format!("dmg {:.1} | {:.1}/s | range {:.1}", stats.hit.dmg, stats.rate, stats.range)}</small>
-                        if g.in_tune(t) {
-                            <div class="in-tune">{"♪ In tune with the Bard: +25% damage and fire rate"}</div>
-                        }
+                        {tower_extras(&g, t)}
                         {matchups(t.shade().1, next)}
                         </div>
                     </div>
@@ -1367,10 +1421,13 @@ impl Component for App {
                     {for piece_in_hand.map(|p| html! {
                         <div class="box actions"><span>{"Holding piece"}</span>{p}</div>
                     })}
-                    <div class="grid2">{tower_buttons}</div>
+                    <section class="group"><h4>{"Towers for sale"}</h4><div class="grid2">{tower_buttons}</div></section>
                     {walk_box.unwrap_or_default()}
                     {cancel_upgrade.unwrap_or_default()}
-                    <div class="grid2">{card_buttons}</div>
+                    <section class="group"><h4>{"Clear a square"}</h4>{bomb_button}</section>
+                    {cards_all}
+                    {cards_tower}
+                    {cards_bard}
                     <details class="box legend" open=true>
                         <summary>{"Markers (hover one for details)"}</summary>
                         <div class="grid2">

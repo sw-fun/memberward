@@ -11,6 +11,16 @@ pub enum Card {
     GoldRush,
 }
 
+/// What a card acts on; the sidebar keeps these apart.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Group {
+    /// All creeps, all kills or all towers of a colour.
+    Everything,
+    /// One chosen tower, for a while.
+    Tower,
+    Bard,
+}
+
 pub const ALL_CARDS: [Card; 9] = [
     Card::Kindling,
     Card::ChillFlame,
@@ -38,22 +48,48 @@ impl Card {
         }
     }
 
-    pub fn desc(self) -> &'static str {
+    /// How long it works, in seconds; none if it is instant or lasts for the
+    /// wave. For tuning the balance: the texts follow.
+    pub fn secs(self) -> Option<f32> {
+        match self {
+            Card::ChillFlame => Some(60.0),
+            Card::Overcharge => Some(45.0),
+            Card::PowerSurge | Card::Farsight | Card::Haste => Some(20.0),
+            Card::GravityWell => Some(12.0),
+            Card::FrostNova => Some(5.0),
+            Card::Kindling | Card::GoldRush => None,
+        }
+    }
+
+    /// What it does, without how long.
+    pub fn effect(self) -> &'static str {
         match self {
             Card::Kindling => "+5 Bard health",
-            Card::ChillFlame => "Bard slows nearby creeps 60s",
-            Card::Overcharge => "yellow +50% dmg 45s",
-            Card::PowerSurge => "tower +100% dmg 20s",
-            Card::Farsight => "tower +2 range 20s",
-            Card::Haste => "tower +100% rate 20s",
-            Card::FrostNova => "slow all creeps 5s",
-            Card::GravityWell => "aura slows creeps 12s",
+            Card::ChillFlame => "Bard slows nearby creeps",
+            Card::Overcharge => "all Yellow towers +50% dmg",
+            Card::PowerSurge => "+100% dmg",
+            Card::Farsight => "+2 range",
+            Card::Haste => "+100% fire rate",
+            Card::FrostNova => "slow all creeps",
+            Card::GravityWell => "aura slows creeps",
             Card::GoldRush => "+2 gold/kill this wave",
         }
     }
 
+    pub fn desc(self) -> String {
+        self.secs().map_or(self.effect().into(), |s| format!("{} {s}s", self.effect()))
+    }
+
+    pub fn group(self) -> Group {
+        match self {
+            Card::Overcharge | Card::FrostNova | Card::GoldRush => Group::Everything,
+            Card::PowerSurge | Card::Farsight | Card::Haste | Card::GravityWell => Group::Tower,
+            Card::Kindling | Card::ChillFlame => Group::Bard,
+        }
+    }
+
     pub fn needs_tower(self) -> bool {
-        matches!(self, Card::PowerSurge | Card::Farsight | Card::Haste | Card::GravityWell)
+        self.group() == Group::Tower
     }
 
     pub fn color(self) -> &'static str {

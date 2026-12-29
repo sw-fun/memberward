@@ -1,3 +1,4 @@
+use crate::cards::Card;
 use crate::upgrades::upgrade;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -241,14 +242,6 @@ impl Stats {
 }
 
 #[derive(Clone)]
-pub struct Buff {
-    pub dmg_mult: f32,
-    pub rate_mult: f32,
-    pub add_range: f32,
-    pub until: f32,
-}
-
-#[derive(Clone)]
 pub struct Tower {
     pub family: Family,
     pub cell: (usize, usize),
@@ -257,7 +250,8 @@ pub struct Tower {
     pub tiers: [u8; 2],
     /// Gold put in, for the sale price.
     pub spent: i32,
-    pub buff: Option<Buff>,
+    /// Cards at work on it, and until when.
+    pub temporary: Vec<(Card, f32)>,
 }
 
 impl Tower {
@@ -268,7 +262,7 @@ impl Tower {
             cd_left: 0.0,
             tiers: [0, 0],
             spent: tower_def(family).cost,
-            buff: None,
+            temporary: Vec::new(),
         }
     }
 
@@ -287,7 +281,7 @@ impl Tower {
     }
 
     /// Stats from upgrades and card buffs, before boost tiles.
-    pub fn stats(&self, time: f32) -> Stats {
+    pub fn stats(&self) -> Stats {
         let mut s = Stats::base(self.family);
         s.hit.color = self.shade().1;
         for path in [Path::Power, Path::Reach] {
@@ -297,10 +291,13 @@ impl Tower {
                 }
             }
         }
-        if let Some(b) = self.buff.as_ref().filter(|b| time < b.until) {
-            s.scale_dmg(b.dmg_mult);
-            s.rate *= b.rate_mult;
-            s.range += b.add_range;
+        for (card, _) in &self.temporary {
+            match card {
+                Card::PowerSurge => s.scale_dmg(2.0),
+                Card::Haste => s.rate *= 2.0,
+                Card::Farsight => s.range += 2.0,
+                _ => {}
+            }
         }
         s
     }
