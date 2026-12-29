@@ -42,7 +42,7 @@ const fn quote(text: &'static str, play: &'static str) -> Line {
 
 const START: Line = own("Set stone by stone, and bend the road about;\nA longer path shall wear the vermin out.");
 const SIDE_GATE: Line = own("Two gates may gape where only one did yawn;\nGuard well the side, or half my bark is gone.");
-const TURNED: Line = own("The world turns sidewise, and my foes turn too;\nTurn thou the board, and see what they shall do.");
+const TURNED: Line = own("The world turns sidewise, and my foes turn too;\nMend thou the gaps before they wander through.");
 const ELITES: Line = own("Some wear a ring of gold, and slow to fall;\nTwice rich are they, and toughest of them all.");
 const BOSS_FALLS: Line = own("The queen is felled, her chambers all undone!\nCome, tune the lute, and sing of what is won.");
 
