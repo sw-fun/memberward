@@ -37,8 +37,9 @@ The title screen has a **Sound** checkbox, off until you tick it, and three ways
 **Tutorial** teaches the game, **Play** starts it.
 
 New here? The game offers to show you how during your first two waves: what to click next glows green, and you can skip
-it at any time. The last lesson sends the Bard for a walk. The first time the board turns to its side, and the first
-time it rolls, a box explains what happened; a note on the board says it every time. **Tutorial** on the title screen starts the lessons again.
+it at any time. The last lesson sends the Bard for a walk. **Tips** come up once each, the first time something new
+happens: the board turning to its side or rolling, a queen on the way, a second entrance, cards, a weak Bard. A note on
+the board says what the board did every time. The title screen has a box to turn the tips off. **Tutorial** on the title screen starts the lessons again.
 
 - **The Bard** starts in the center with 20 health. Hover it for its health, mood and last words. Creeps walk from the map edges toward it. If it hits 0, you lose.
   - **Click it** at any time, whatever you are holding, for a menu that pauses the game: hear a song, or choose where

@@ -8,6 +8,7 @@ mod creep;
 mod crescendo;
 mod game;
 mod grid;
+mod hints;
 #[cfg(test)]
 mod icons;
 mod path;
