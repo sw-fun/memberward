@@ -114,7 +114,8 @@ const BARD: [(&str, &str); 7] = [
 const BARK: [usize; 4] = [0, 1, 2, 4];
 
 fn draw_bard(g: &Game, ctx: &CanvasRenderingContext2d) {
-    let (x, y) = (FLAME.0 as f32 + 0.5, FLAME.1 as f32 + 0.5);
+    let ((x, y), height) = g.bard_at();
+    let x = x + swing(g, g.grid.other_bard.0, g.grid.bard.0);
     // A soft light underneath keeps it easy to find.
     let glow = (g.time * 2.0).sin() * 0.05 + 0.75;
     let (now, next) = (g.tune.now, g.tune.next);
@@ -136,7 +137,7 @@ fn draw_bard(g: &Game, ctx: &CanvasRenderingContext2d) {
     let bark = mix(now.color(), next.color(), g.tune.blend());
     // Sways a little; feet stay on the cell.
     let sway = (g.time * 1.3).sin() * 0.02;
-    boxed(ctx, (x + sway, y - 0.2), 1.45, 48.0, || {
+    boxed(ctx, (x + sway, y - 0.2 - height), 1.45, 48.0, || {
         for (i, (d, color)) in BARD.into_iter().enumerate() {
             // Bark takes on the colour; robe and lute don't.
             if BARK.contains(&i) {
@@ -180,14 +181,45 @@ fn turned(g: &Game) -> f32 {
 
 /// Columns a piece is away from its place while the board turns. Its depth
 /// swings round into view as if the board were a solid block.
-fn swing(g: &Game, pid: usize) -> f32 {
-    let t = turned(g);
+fn swing_piece(g: &Game, pid: usize) -> f32 {
     let p = &g.grid.pieces[pid];
-    let (true, Some(&(x, _))) = (t < 1.0, p.cells.first()) else { return 0.0 };
+    p.cells.first().map_or(0.0, |c| swing(g, (c.0 as i32 + p.shift) as usize, c.0))
+}
+
+/// The same for anything that goes from one column to another.
+fn swing(g: &Game, from: usize, to: usize) -> f32 {
+    let t = turned(g);
+    if t >= 1.0 {
+        return 0.0;
+    }
     let a = t * t * (3.0 - 2.0 * t) * std::f32::consts::FRAC_PI_2;
-    let to = x as f32 - FLAME.0 as f32;
-    let from = to + p.shift as f32;
+    let (from, to) = (from as f32 - FLAME.0 as f32, to as f32 - FLAME.0 as f32);
     from * a.cos() + to * a.sin() - to
+}
+
+/// The Bard's planned walk, and faintly the way creeps take once it is there.
+fn draw_walk(g: &Game, ctx: &CanvasRenderingContext2d) {
+    let Some(goal) = g.goal else { return };
+    let dist = path::flow_to(&g.grid, goal);
+    ctx.set_fill_style(&"rgba(255,154,60,0.4)".into());
+    for e in g.entrances() {
+        for (x, y) in path::route(&g.grid, &dist, SPAWNS[e]).unwrap_or_default() {
+            circle(ctx, x as f32 + 0.5, y as f32 + 0.5, 0.05);
+            let _ = ctx.fill();
+        }
+    }
+    ctx.set_fill_style(&"#efe6d2".into());
+    for (x, y) in g.walk_route().into_iter().skip(1) {
+        for (dx, dy) in [(0.4, 0.42), (0.6, 0.58)] {
+            circle(ctx, x as f32 + dx, y as f32 + dy, 0.09);
+            let _ = ctx.fill();
+        }
+    }
+    circle(ctx, goal.0 as f32 + 0.5, goal.1 as f32 + 0.5, 0.42);
+    ctx.set_stroke_style(&"#efe6d2".into());
+    ctx.set_line_width(2.0);
+    let _ = ctx.stroke();
+    ctx.set_line_width(1.0);
 }
 
 /// Marks where the next wave enters and the route it will walk.
@@ -284,7 +316,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
             continue; // destroyed
         }
         ctx.save();
-        let _ = ctx.translate((swing(g, pid) * CELL_PX).into(), 0.0);
+        let _ = ctx.translate((swing_piece(g, pid) * CELL_PX).into(), 0.0);
         for (i, &(x, y)) in piece.cells.iter().enumerate() {
             let dmg_alpha = (piece.hp / piece.max_hp).clamp(0.25, 1.0);
             ctx.set_fill_style(&format!("rgba(90,70,50,{:.2})", dmg_alpha).into());
@@ -313,7 +345,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
     }
 
     if g.time < g.chill_flame_until {
-        circle(ctx, FLAME.0 as f32 + 0.5, FLAME.1 as f32 + 0.5, 2.5);
+        circle(ctx, g.grid.bard.0 as f32 + 0.5, g.grid.bard.1 as f32 + 0.5, 2.5);
         ctx.set_fill_style(&"rgba(129,212,250,0.10)".into());
         let _ = ctx.fill();
     }
@@ -328,6 +360,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
     if g.phase == Phase::Build && turned(g) >= 1.0 {
         if g.grid.view == g.wave_view() {
             draw_entrances(g, ctx);
+            draw_walk(g, ctx);
         } else {
             let to = g.wave_view().name();
             let note = format!("Wave {} comes from the {to}. Press T to turn the board.", g.wave + 1);
@@ -340,7 +373,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
     for t in g.towers.iter().flatten() {
         let (x, y) = t.cell;
         ctx.save();
-        let slide = g.grid.get(x, y).and_then(|c| c.piece).map_or(0.0, |pid| swing(g, pid));
+        let slide = g.grid.get(x, y).and_then(|c| c.piece).map_or(0.0, |pid| swing_piece(g, pid));
         let _ = ctx.translate((slide * CELL_PX).into(), 0.0);
         if g.selected_tower.map(|s| g.towers[s].as_ref().map(|st| st.cell) == Some(t.cell)).unwrap_or(false) {
             let range = g.tower_stats(t).range;

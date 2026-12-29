@@ -1,4 +1,4 @@
-use crate::grid::{Grid, FLAME, GRID_H, GRID_W};
+use crate::grid::{Grid, GRID_H, GRID_W};
 
 pub const INF: u16 = u16::MAX;
 
@@ -36,14 +36,19 @@ pub fn route(grid: &Grid, dist: &[u16], start: (usize, usize)) -> Option<Vec<(us
 }
 
 pub fn flow(grid: &Grid) -> Vec<u16> {
-    flow_where(|x, y| grid.blocked(x, y))
+    flow_to(grid, grid.bard)
 }
 
-/// Steps to the flame from every cell, given which cells are blocked.
-pub fn flow_where(blocked: impl Fn(usize, usize) -> bool) -> Vec<u16> {
+/// Steps to `goal` from every cell.
+pub fn flow_to(grid: &Grid, goal: (usize, usize)) -> Vec<u16> {
+    flow_where(goal, |x, y| grid.blocked(x, y))
+}
+
+/// Steps to `goal` from every cell, given which cells are blocked.
+pub fn flow_where(goal: (usize, usize), blocked: impl Fn(usize, usize) -> bool) -> Vec<u16> {
     let mut dist = vec![INF; GRID_W * GRID_H];
     let mut queue = std::collections::VecDeque::new();
-    let (fx, fy) = FLAME;
+    let (fx, fy) = goal;
     dist[fy * GRID_W + fx] = 0;
     queue.push_back((fx, fy));
     while let Some((x, y)) = queue.pop_front() {

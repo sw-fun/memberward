@@ -83,6 +83,8 @@ footer .sep { opacity: 0.6; }
 .bubble small { opacity: 0.75; }
 .last-words { margin-top: 6px; padding-top: 5px; border-top: 1px solid #5a4632; }
 
+.speed { padding-left: 6px; padding-right: 4px; }
+.speed option { background: #14100e; }
 .tune { white-space: nowrap; }
 .tune small { opacity: 0.8; font-variant-numeric: tabular-nums; }
 .in-tune { color: #ffe9a8; }

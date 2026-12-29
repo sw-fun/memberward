@@ -21,6 +21,8 @@ pub enum Moment {
     Tune(Family),
     /// A pest reached the Bard, who has this much health left.
     Hurt(i32),
+    /// The Bard climbs over a wall to get away.
+    Climb,
     Won,
     Lost,
 }
@@ -44,6 +46,7 @@ const START: Line = own("Set stone by stone, and bend the road about;\nA longer 
 const SIDE_GATE: Line = own("Two gates may gape where only one did yawn;\nGuard well the side, or half my bark is gone.");
 const TURNED: Line = own("The world turns sidewise, and my foes turn too;\nMend thou the gaps before they wander through.");
 const ELITES: Line = own("Some wear a ring of gold, and slow to fall;\nTwice rich are they, and toughest of them all.");
+const CLIMB: Line = own("Up, roots, and over! What's a wall to me?\nThe long way round is theirs who'd gnaw a tree.");
 const BOSS_FALLS: Line = own("The queen is felled, her chambers all undone!\nCome, tune the lute, and sing of what is won.");
 
 const CALM: [Line; 9] = [
@@ -145,6 +148,7 @@ pub fn line(moment: Moment, rng: &mut Rng) -> Line {
         Moment::Tune(family) => tune(family),
         Moment::Hurt(..=5) => *rng.choose(&FAILING),
         Moment::Hurt(_) => *rng.choose(&HURT),
+        Moment::Climb => CLIMB,
         Moment::Won => *rng.choose(&WON),
         Moment::Lost => *rng.choose(&LOST),
     }

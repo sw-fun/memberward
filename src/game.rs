@@ -1,6 +1,6 @@
 use crate::cards::{Card, ALL_CARDS};
 use crate::creep::{self, Creep, Kind};
-use crate::grid::{Boost, Grid, Piece, View, CELL_PX, FLAME, SPAWNS};
+use crate::grid::{Boost, Grid, Piece, View, CELL_PX, SPAWNS};
 use crate::path;
 use crate::profile::{Lock, Profile};
 use crate::rng::Rng;
@@ -36,6 +36,19 @@ pub struct Bomb {
     pub cell: (usize, usize),
     pub explode_at: f32,
 }
+
+/// Longest time the game moves on in one go, in seconds.
+const MAX_STEP: f32 = 0.05;
+/// Speeds to choose from.
+pub const SPEEDS: [f32; 4] = [0.5, 1.0, 2.0, 4.0];
+/// Squares the Bard can walk in a wave.
+pub const WALK_STEPS: u16 = 3;
+/// Seconds between those steps, and how long each takes to show.
+const STEP_SECS: f32 = 2.5;
+const STRIDE_SECS: f32 = 1.2;
+
+/// Squares the Bard can cover in a climb, walls included.
+const CLIMB_REACH: i32 = 4;
 
 /// How long the board takes to turn, in seconds.
 pub const TURN_SECS: f32 = 0.7;
@@ -124,6 +137,19 @@ pub struct Game {
     pub floats: Vec<FloatText>,
     pub banner: Option<(String, f32)>,
     pub spawn_edges: [usize; 2],
+    /// How fast waves run.
+    pub speed: f32,
+    /// Where the Bard will walk to in the next wave, or is walking to.
+    pub goal: Option<(usize, usize)>,
+    /// Waiting for a click on where the Bard should walk.
+    pub pending_walk: bool,
+    /// Cells the Bard could walk to.
+    walk_cells: Vec<(usize, usize)>,
+    step_cd: f32,
+    /// Where the Bard's last step began, when, and whether it was a climb.
+    stride: ((usize, usize), f32, bool),
+    /// Cells, in both views, that the Bard climbed away from this wave.
+    climbed_from: Option<[(usize, usize); 2]>,
     /// When the board was last turned.
     pub turned_at: f32,
     /// The Bard's latest words and when the bubble goes away.
@@ -190,6 +216,13 @@ impl Game {
             banner: None,
             spawn_edges: [e1, e2],
             turned_at: -TURN_SECS,
+            speed: 1.0,
+            goal: None,
+            pending_walk: false,
+            walk_cells: Vec::new(),
+            step_cd: 0.0,
+            stride: ((0, 0), -STRIDE_SECS, false),
+            climbed_from: None,
         };
         game.recompute();
         game
@@ -197,6 +230,25 @@ impl Game {
 
     pub fn recompute(&mut self) {
         self.dist = path::flow(&self.grid);
+        self.walk_cells.clear();
+        if self.grid.view != self.wave_view() {
+            return; // the goal is in the view of the wave
+        }
+        if self.pending_walk {
+            for (i, &d) in self.dist.iter().enumerate() {
+                let c = (i % crate::grid::GRID_W, i / crate::grid::GRID_W);
+                if (1..=WALK_STEPS).contains(&d) && self.grid.bard_fits(c) {
+                    self.walk_cells.push(c);
+                }
+            }
+        }
+        if let Some(goal) = self.goal {
+            if self.dist[goal.1 * crate::grid::GRID_W + goal.0] > WALK_STEPS {
+                self.goal = None;
+                let (x, y) = self.grid.bard;
+                self.float(x as f32 + 0.5, y as f32, "My way is barred!".into(), "#ff8a65");
+            }
+        }
     }
 
     pub fn wave_started(&self) -> u32 {
@@ -204,7 +256,8 @@ impl Game {
     }
 
     fn say(&mut self, moment: Moment) {
-        let secs = if self.phase == Phase::Combat { COMBAT_SPEECH_SECS } else { SPEECH_SECS };
+        // At any speed there is the same time to read it.
+        let secs = if self.phase == Phase::Combat { COMBAT_SPEECH_SECS * self.speed } else { SPEECH_SECS };
         self.speech = (voice::line(moment, &mut self.voice_rng), self.time + secs);
     }
 
@@ -240,8 +293,9 @@ impl Game {
         self.wave += 1;
         self.phase = Phase::Combat;
         self.spawn_queue = waves::composition(self.wave);
-        self.banner = Some((format!("Wave {}", self.wave), self.time + 2.5));
-        self.speech.1 = self.speech.1.min(self.time + SPEECH_TAIL_SECS);
+        self.banner = Some((format!("Wave {}", self.wave), self.time + 2.5 * self.speed));
+        self.speech.1 = self.speech.1.min(self.time + SPEECH_TAIL_SECS * self.speed);
+        self.step_cd = STEP_SECS / 2.0;
     }
 
     /// The view that the wave being built for, or fought, attacks.
@@ -272,6 +326,8 @@ impl Game {
         }
         self.blasts.clear();
         self.turned_at = self.time;
+        self.pending_walk = false;
+        self.stride.1 = self.time - STRIDE_SECS; // now in the other view's cells
         self.recompute();
     }
 
@@ -315,6 +371,16 @@ impl Game {
         }
     }
 
+    /// Moves the game on by `dt` seconds of real time. Waves run at the
+    /// chosen speed, in small steps so that nothing is skipped.
+    pub fn advance(&mut self, dt: f32) {
+        let mut left = dt * if self.phase == Phase::Combat { self.speed } else { 1.0 };
+        while left > 1e-5 {
+            self.update(left.min(MAX_STEP));
+            left -= MAX_STEP;
+        }
+    }
+
     pub fn update(&mut self, dt: f32) {
         if self.over.is_some() {
             return;
@@ -355,6 +421,9 @@ impl Game {
             }
         }
 
+        if self.phase == Phase::Combat {
+            self.walk(dt);
+        }
         self.update_creeps(dt);
         self.update_towers(dt);
         self.update_projs(dt);
@@ -376,8 +445,8 @@ impl Game {
             let bonus = 25 + 10 * self.wave as i32;
             self.gold += bonus;
             self.float(
-                FLAME.0 as f32 + 0.5,
-                FLAME.1 as f32 + 0.5,
+                self.grid.bard.0 as f32 + 0.5,
+                self.grid.bard.1 as f32 + 0.5,
                 format!("+{}", bonus),
                 "#ffd54f",
             );
@@ -395,6 +464,8 @@ impl Game {
                 // Picked now so the build phase can show them.
                 self.spawn_edges =
                     [self.rng.range(0, 3) as usize, self.rng.range(0, 3) as usize];
+                self.goal = None;
+                self.come_down();
                 self.say(Moment::Before(self.wave + 1));
                 // Turn now, so that everything is built for the coming wave.
                 if self.grid.view != self.wave_view() {
@@ -495,12 +566,13 @@ impl Game {
                 creep.flash -= dt;
             }
             let (cx, cy) = (creep.x as usize, creep.y as usize);
-            if (cx, cy) == FLAME {
+            let bard = self.grid.bard;
+            if (cx, cy) == bard {
                 let d = creep::def(creep.kind).dmg;
                 self.flame_hp -= d;
                 self.float(
-                    FLAME.0 as f32 + 0.5,
-                    FLAME.1 as f32,
+                    bard.0 as f32 + 0.5,
+                    bard.1 as f32,
                     format!("-{}", d),
                     "#ff5252",
                 );
@@ -509,13 +581,14 @@ impl Game {
                 if self.time >= self.speech.1 {
                     self.say(Moment::Hurt(self.flame_hp));
                 }
+                self.climb();
                 continue;
             }
             let cur = self.dist[cy * crate::grid::GRID_W + cx];
             let mut speed = creep.effective_speed(time);
             if time < self.chill_flame_until {
-                let dx = creep.x - (FLAME.0 as f32 + 0.5);
-                let dy = creep.y - (FLAME.1 as f32 + 0.5);
+                let dx = creep.x - (bard.0 as f32 + 0.5);
+                let dy = creep.y - (bard.1 as f32 + 0.5);
                 if dx * dx + dy * dy < 2.5 * 2.5 {
                     speed *= 0.7;
                 }
@@ -622,6 +695,102 @@ impl Game {
         if need_recompute {
             self.recompute();
         }
+    }
+
+    /// Takes the Bard to a cell; creeps turn to follow.
+    fn step_to(&mut self, to: (usize, usize), climb: bool) {
+        self.stride = (self.grid.bard, self.time, climb);
+        self.grid.move_bard(to);
+        self.recompute();
+    }
+
+    /// Walks towards the goal, a step at a time.
+    fn walk(&mut self, dt: f32) {
+        self.step_cd -= dt;
+        if self.goal.is_none() || self.step_cd > 0.0 {
+            return;
+        }
+        self.step_cd = STEP_SECS;
+        if let Some(&next) = self.walk_route().get(1) {
+            if self.goal == Some(next) {
+                self.goal = None;
+            }
+            self.step_to(next, false);
+        } else {
+            self.goal = None;
+        }
+    }
+
+    /// Cells from the Bard to its goal, both included.
+    pub fn walk_route(&self) -> Vec<(usize, usize)> {
+        let Some(goal) = self.goal else { return Vec::new() };
+        let dist = path::flow_to(&self.grid, goal);
+        path::route(&self.grid, &dist, self.grid.bard).unwrap_or_default()
+    }
+
+    /// Steps the nearest creep would need to a cell, counting those yet to come.
+    fn safety(&self, cell: (usize, usize)) -> u16 {
+        let dist = path::flow_to(&self.grid, cell);
+        let at = |(x, y): (usize, usize)| dist[y * crate::grid::GRID_W + x];
+        let here = self.creeps.iter().flatten().map(|c| at((c.x as usize, c.y as usize)));
+        let coming = self.entrances().into_iter().filter(|_| !self.spawn_queue.is_empty());
+        here.chain(coming.map(|e| at(SPAWNS[e]))).min().unwrap_or(0)
+    }
+
+    /// Once a wave, a Bard under attack climbs over a wall near it, if that
+    /// takes it further from the creeps.
+    fn climb(&mut self) {
+        if self.climbed_from.is_some() || self.flame_hp <= 0 {
+            return;
+        }
+        let (x, y) = self.grid.bard;
+        let over = [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)].into_iter().filter_map(|(dx, dy)| {
+            let cell = |n: i32| ((x as i32 + n * dx) as usize, (y as i32 + n * dy) as usize);
+            let walled = |n: i32| {
+                let (x, y) = cell(n);
+                self.grid.get(x, y).is_some_and(|c| c.piece.is_some())
+            };
+            // The first wall this way, and the first cell beyond it.
+            let wall = (1..=CLIMB_REACH).find(|&n| walled(n))?;
+            let to = (wall..=CLIMB_REACH).find(|&n| !walled(n)).map(cell)?;
+            self.grid.bard_fits(to).then(|| (to, self.safety(to)))
+        });
+        let Some((to, safe)) = over.max_by_key(|c| c.1) else { return };
+        if safe > self.safety((x, y)).saturating_add(2) {
+            self.climbed_from = Some([self.grid.bard, self.grid.other_bard]);
+            self.goal = None;
+            self.step_to(to, true);
+            self.say(Moment::Climb);
+        }
+    }
+
+    /// After the wave, the Bard climbs back to where it was.
+    fn come_down(&mut self) {
+        let Some([home, other]) = self.climbed_from.take() else { return };
+        if self.grid.blocked(home.0, home.1) {
+            return;
+        }
+        self.step_to(home, true);
+        if !self.grid.other_cells().iter().any(|c| c.0 == other) {
+            self.grid.other_bard = other;
+        }
+    }
+
+    /// Where to draw the Bard, and how high it is off the ground.
+    pub fn bard_at(&self) -> ((f32, f32), f32) {
+        let (from, since, climb) = self.stride;
+        let to = self.grid.bard;
+        let t = ((self.time - since) / STRIDE_SECS).clamp(0.0, 1.0);
+        let mid = |a: usize, b: usize| a as f32 + (b as f32 - a as f32) * t + 0.5;
+        if t >= 1.0 {
+            return ((to.0 as f32 + 0.5, to.1 as f32 + 0.5), 0.0);
+        }
+        let height = if climb { (t * std::f32::consts::PI).sin() * 0.7 } else { 0.0 };
+        ((mid(from.0, to.0), mid(from.1, to.1)), height)
+    }
+
+    pub fn bard_moving(&self) -> bool {
+        self.time - self.stride.1 < STRIDE_SECS || (self.phase == Phase::Combat && self.goal.is_some())
     }
 
     fn update_towers(&mut self, dt: f32) {
@@ -1048,11 +1217,17 @@ impl Game {
         if let Some(c) = self.card_targeting {
             return Some(format!("{}: click a tower", c.name()));
         }
+        if self.pending_walk {
+            return Some("The Bard: click where it should walk in the next wave".into());
+        }
         self.pending_bomb.then(|| "Bomb: click a block or tower to clear that square".into())
     }
 
     /// Whether clicking the cell does what the current mode is waiting for.
     pub fn is_target(&self, x: usize, y: usize) -> bool {
+        if self.pending_walk {
+            return self.walk_cells.contains(&(x, y));
+        }
         let Some(cell) = self.grid.get(x, y) else { return false };
         let tower = cell.tower.and_then(|i| self.towers[i].as_ref());
         if let Some(up) = self.pending_upgrade {
@@ -1114,8 +1289,8 @@ impl Game {
         self.gold -= 40;
         self.flame_hp = (self.flame_hp + 5).min(BARD_MAX_HP);
         self.float(
-            FLAME.0 as f32 + 0.5,
-            FLAME.1 as f32 + 0.5,
+            self.grid.bard.0 as f32 + 0.5,
+            self.grid.bard.1 as f32 + 0.5,
             "+5".to_string(),
             "#ff9a3c",
         );
@@ -1157,11 +1332,13 @@ impl Game {
             || self.card_targeting.is_some()
             || self.pending_bomb
             || self.pending_upgrade.is_some()
+            || self.pending_walk
     }
 
     pub fn cancel_modes(&mut self) {
         self.pending_upgrade = None;
         self.pending_bomb = false;
+        self.pending_walk = false;
         self.card_targeting = None;
         self.pending_family = None;
     }
@@ -1170,7 +1347,7 @@ impl Game {
         match card {
             Card::Kindling => {
                 self.flame_hp = (self.flame_hp + 5).min(BARD_MAX_HP);
-                self.float(FLAME.0 as f32 + 0.5, FLAME.1 as f32 + 0.5, "+5".into(), "#ff9a3c");
+                self.float(self.grid.bard.0 as f32 + 0.5, self.grid.bard.1 as f32 + 0.5, "+5".into(), "#ff9a3c");
             }
             Card::ChillFlame => self.chill_flame_until = self.time + 60.0,
             Card::Overcharge => self.overcharge_until = self.time + 45.0,
@@ -1256,6 +1433,28 @@ impl Game {
 
         if self.hand_takes_cell(gx, gy) {
             self.place_hand(gx, gy);
+            return;
+        }
+
+        if self.pending_walk {
+            if (gx, gy) == self.grid.bard {
+                self.goal = None; // stay put
+                self.pending_walk = false;
+            } else if self.is_target(gx, gy) {
+                self.goal = Some((gx, gy));
+                self.pending_walk = false;
+            }
+            return;
+        }
+        if (gx, gy) == self.grid.bard && self.phase == Phase::Build && !self.armed() {
+            if self.grid.view == self.wave_view() {
+                self.selected_tower = None;
+                self.pending_walk = true;
+                self.recompute();
+            } else {
+                let text = format!("Turn back to the {} first", self.wave_view().name());
+                self.float(gx as f32 + 0.5, gy as f32, text, "#ff8a65");
+            }
             return;
         }
 
@@ -1933,6 +2132,108 @@ mod tests {
         wait(&mut g, TURN_SECS + 0.1);
         click_cell(&mut g, 5, 5);
         assert!(g.hand.is_none());
+    }
+
+    fn wall(g: &mut Game, cells: &[(usize, usize)]) {
+        for &(x, y) in cells {
+            g.grid.place(&dot(), x, y);
+        }
+        g.recompute();
+    }
+
+    #[test]
+    fn the_bard_walks_to_its_goal_and_creeps_follow() {
+        let mut g = Game::new(3);
+        click_cell(&mut g, FLAME.0, FLAME.1);
+        assert!(g.pending_walk && g.is_target(12, 11) && !g.is_target(12, 12) && !g.is_target(10, 10));
+        click_cell(&mut g, 12, 11);
+        assert_eq!((g.goal, g.pending_walk), (Some((12, 11)), false));
+        wait(&mut g, 5.0);
+        assert_eq!(g.grid.bard, FLAME, "walked while building");
+        g.next_wave();
+        wait(&mut g, 7.5);
+        assert_eq!((g.grid.bard, g.goal), ((12, 11), None));
+        assert_eq!(g.dist[11 * crate::grid::GRID_W + 12], 0);
+        assert!(!g.grid.can_place(&[(12, 11)]) && g.grid.can_place(&[FLAME]));
+        assert_eq!(g.grid.other_bard, (10, 11), "same row in the other view");
+    }
+
+    #[test]
+    fn a_walled_off_goal_is_dropped() {
+        let mut g = Game::new(3);
+        g.goal = Some((13, 10));
+        g.recompute();
+        assert!(g.goal.is_some());
+        wall(&mut g, &[(12, 10)]);
+        assert!(g.goal.is_none());
+    }
+
+    #[test]
+    fn a_hurt_bard_climbs_a_wall_once_and_comes_back_after_the_wave() {
+        let mut g = Game::new(3);
+        // A long wall right of the Bard; creeps come from the left.
+        wall(&mut g, &[(11, 7), (11, 8), (11, 9), (11, 10), (11, 11), (11, 12), (11, 13)]);
+        g.next_wave();
+        g.spawn_queue.clear();
+        for x in [10.5, 7.5, 6.5] {
+            g.creeps.push(Some(Creep::new(Kind::White, x, 10.5, 1000.0)));
+        }
+        g.update(0.05);
+        assert_eq!(g.grid.bard, (12, 10));
+        let hp = g.flame_hp;
+        wait(&mut g, 15.0);
+        assert!(g.flame_hp < hp);
+        assert_eq!(g.grid.bard, (if g.phase == Phase::Build { 10 } else { 12 }, 10), "climbed twice");
+        wait(&mut g, 5.0);
+        assert!(g.phase == Phase::Build);
+        assert_eq!((g.grid.bard, g.grid.other_bard), (FLAME, FLAME));
+    }
+
+    #[test]
+    fn the_bard_climbs_a_thick_wall_a_step_away_but_not_a_thicker_one() {
+        for (thick, to) in [(2, (14, 10)), (3, FLAME)] {
+            let mut g = Game::new(3);
+            for x in 12..12 + thick {
+                for y in 6..15 {
+                    wall(&mut g, &[(x, y)]);
+                }
+            }
+            g.next_wave();
+            g.spawn_queue.clear();
+            g.creeps.push(Some(Creep::new(Kind::White, 10.5, 10.5, 1.0)));
+            g.creeps.push(Some(Creep::new(Kind::White, 6.5, 10.5, 1.0)));
+            g.update(0.05);
+            assert_eq!(g.grid.bard, to, "{thick} thick");
+        }
+    }
+
+    #[test]
+    fn an_unwalled_bard_stays() {
+        let mut g = Game::new(3);
+        g.next_wave();
+        g.creeps.push(Some(Creep::new(Kind::White, 10.5, 10.5, 1.0)));
+        g.update(0.05);
+        assert_eq!(g.grid.bard, FLAME);
+    }
+
+    #[test]
+    fn speed_changes_waves_but_not_building() {
+        let run = |speed: f32, secs: f32| {
+            let mut g = Game::new(3);
+            g.speed = speed;
+            g.advance(1.0);
+            assert!((g.time - 1.0).abs() < 0.01, "building ran at {speed}");
+            g.next_wave();
+            for _ in 0..(secs / 0.016) as u32 {
+                g.advance(0.016);
+            }
+            (g.time, g.flame_hp)
+        };
+        let (time, hp) = run(1.0, 8.0);
+        for (speed, secs) in [(0.5, 16.0), (2.0, 4.0), (4.0, 2.0)] {
+            let (t, h) = run(speed, secs);
+            assert!((t - time).abs() < 0.15 && (h - hp).abs() <= 1, "x{speed}: {t} {h}, not {time} {hp}");
+        }
     }
 
     #[test]
