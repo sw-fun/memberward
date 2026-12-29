@@ -26,7 +26,7 @@ The Research screen, where towers you use unlock upgrades:
   - **Rare pieces** turn up in about 1 offer in 10: a hollow X, diagonals, a U and more. Creeps can't cut
     corners, so diagonal cells still form a wall.
 - **Towers** go only on piece cells. Click a tower family, then click a piece cell. It stays selected
-  while you can afford another. Hover a tower for its type, stats and boosts.
+  while you can afford another, until the next wave starts. Hover a tower for its type, stats and boosts.
   - Families: **Normal** (cheap dps), **Ice** (slows), **Fire** (burn), **Electric** (chains),
     **Poison** (stacking dot), **Arcane** (pierce resist, long range), **Fragile** (huge dmg, tiny range, x2 vs boss).
 - **Upgrades**: every tower has a **Red** and a **Blue** path with 4 tiers each. Taking tier 3 on one path
@@ -37,6 +37,7 @@ The Research screen, where towers you use unlock upgrades:
   - Every tower type that hit a creep before it died gains mastery, which unlocks that type's upgrades
     one at a time. The `Research` screen has a card per tower with 8 upgrade slots. A slot stays hidden until
     unlocked, then shows its gold price, or a green check once a tower on the board has it. Hover for details.
+    The `Research` button glows when something new has unlocked since you last looked.
     To buy an upgrade, click it, then click a tower blinking green on the board (`Esc` cancels). You can also
     click a tower first and use the buttons in the sidebar.
 - **Waves** get tougher: more hp each wave, faster creeps from wave 6, gold-ringed elites (2.2x hp, double

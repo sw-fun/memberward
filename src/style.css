@@ -80,6 +80,16 @@ footer .sep { opacity: 0.6; }
 .legend .grid2 { font-size: 12px; gap: 3px 8px; margin-top: 5px; }
 
 /* Upgrades and research */
+.research-btn { position: relative; }
+.research-btn .tip { top: calc(100% + 4px); right: 0; z-index: 30; }
+.research-btn:hover .tip { display: block; }
+.research-btn.news { border-color: #69f078; animation: news 3s ease-in-out infinite; }
+@keyframes news {
+  50% { background: #2f5a35; color: #d6ffdc; box-shadow: 0 0 12px 2px rgba(105, 240, 120, 0.7); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .research-btn.news { animation: none; background: #2f5a35; }
+}
 .btn.upgrade { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 5px 8px; }
 .btn.upgrade:disabled { opacity: 0.6; }
 .btn.sell { margin-left: auto; padding: 3px 8px; }
