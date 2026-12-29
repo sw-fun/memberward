@@ -11,7 +11,7 @@ This is the design outline. The [README](../README.md) has the current rules and
 
 - **Rust** + **cargo**, compiled to **wasm32-unknown-unknown**
 - **Yew** for UI/HUD, **canvas** for game rendering
-- **trunk** for building/serving; `scripts/publish-pages.sh` publishes to **GitHub Pages**; **GitHub Actions** runs the tests
+- **trunk** for building/serving; `scripts/publish-pages.sh` publishes to **GitHub Pages**; `scripts/gate.sh` runs the checks, from git hooks
 - Live demo: <https://sw-fun.github.io/the-bard-dimensional/>
 
 ## Core gameplay
@@ -105,7 +105,8 @@ the-bard-dimensional/
 ├── Trunk.toml
 ├── index.html
 ├── build.rs         # build host, commit and time for the footer
-├── .github/workflows/test.yml
+├── .githooks/        # run the gates on commit and push
+├── scripts/gate.sh
 ├── scripts/publish-pages.sh
 ├── docs/plan.md
 ├── art/             # pictures for pop-ups and docs

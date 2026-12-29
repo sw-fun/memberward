@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Quick gate for the files in this commit.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+passed="$(git rev-parse --git-path gate-quick)"
+mapfile -t files < <(git diff --cached --name-only)
+scripts/gate.sh quick "${files[@]:-none}"
+if git diff --quiet -- src Cargo.toml Cargo.lock build.rs; then
+  git write-tree >"$passed"   # so that pushing this needn't check it again
+else
+  echo "gate: note: this also checked code changes left out of the commit"
+  echo none >"$passed"
+fi
