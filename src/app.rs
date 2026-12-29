@@ -8,7 +8,7 @@ use yew::prelude::*;
 use crate::audio::Audio;
 use crate::creep::{self, colour_mult, Kind};
 use crate::cards::{Card, Group, ALL_CARDS};
-use crate::game::{SPEEDS, WALK_STEPS, BARD_MAX_HP, Game, Phase, Slot, BOMB_COST};
+use crate::game::{SPEEDS, WALK_STEPS, BARD_MAX_HP, Change, Game, Phase, Slot, BOMB_COST};
 use crate::grid::{Boost, Piece, View, SPAWNS, ALL_BOOSTS, CANVAS_PX, CELL_PX, GRID_H, GRID_W};
 use crate::profile::{unlock_level, xp_for_level, Lock, Profile};
 use crate::render;
@@ -53,6 +53,10 @@ struct Ui {
     /// The page of the story on show; the game is paused meanwhile.
     story: Cell<Option<usize>>,
     lessons: Cell<Lessons>,
+    /// Changes of the board that were explained, by `Change::key`.
+    seen: RefCell<String>,
+    /// The change being explained now.
+    telling: Cell<Option<Change>>,
     /// The step whose target was last scrolled to.
     shown: Cell<Option<tutorial::Step>>,
     /// The last touch or click was a finger's.
@@ -93,6 +97,8 @@ enum Lessons {
 const LESSONS_KEY: &str = "the-bard-dimensional-lessons";
 /// Set once the story was read or skipped.
 const STORY_KEY: &str = "the-bard-dimensional-story";
+/// What was explained once, as words with commas between.
+const SEEN_KEY: &str = "the-bard-dimensional-seen";
 const SOUND_KEY: &str = "the-bard-dimensional-sound";
 const EFFECTS_KEY: &str = "the-bard-dimensional-effects";
 const EFFECTS_VOLUME: f32 = 0.7;
@@ -188,6 +194,22 @@ impl Ui {
     /// the glow.
     fn snap(&self, g: &Game, at: (f32, f32)) -> Option<(usize, usize)> {
         (self.lessons.get() == Lessons::On).then(|| tutorial::snap(g, at)).flatten()
+    }
+
+    /// What to explain about the board now, if it is new to this player.
+    fn news(&self, g: &Game) -> Option<Change> {
+        g.changed.filter(|c| g.over.is_none() && !self.seen.borrow().split(',').any(|k| k == c.key()))
+    }
+
+    fn mark_seen(&self, change: Change) {
+        let mut seen = self.seen.borrow_mut();
+        if !seen.split(',').any(|k| k == change.key()) {
+            seen.push_str(change.key());
+            seen.push(',');
+            if let Some(s) = storage() {
+                let _ = s.set_item(SEEN_KEY, &seen);
+            }
+        }
     }
 
     fn set_lessons(&self, on: bool) {
@@ -691,6 +713,7 @@ impl Component for App {
         let ui = Rc::new(Ui::default());
         ui.sound.set(load_sound());
         ui.effects.set(load_effects());
+        *ui.seen.borrow_mut() = storage().and_then(|s| s.get_item(SEEN_KEY).ok()?).unwrap_or_default();
         let key_ui = Rc::clone(&ui);
         let key_link = ctx.link().clone();
         let keys: Closure<dyn FnMut(KeyboardEvent)> = Closure::wrap(Box::new(
@@ -755,6 +778,16 @@ impl Component for App {
             }
             if let Some(css) = step.and_then(tutorial::target) {
                 scroll_to(css);
+            }
+        }
+        // Explained once: when the wave starts, it has been.
+        let news = self.ui.news(&self.game.borrow());
+        let was = self.ui.telling.replace(news);
+        if was != news {
+            match (was, news) {
+                (Some(old), None) => self.ui.mark_seen(old),
+                (_, Some(_)) => scroll_to(".news"),
+                _ => {}
             }
         }
     }
@@ -1664,6 +1697,16 @@ impl Component for App {
                 </div>
             }
         });
+        let hint = self.ui.news(&g).filter(|_| step.is_none() && self.ui.started.get()).map(|c| {
+            let ui = Rc::clone(&self.ui);
+            html! {
+                <div class="box lesson news" role="status">
+                    <b>{format!("🧭 {}", c.title())}</b>
+                    <p>{c.text(if g.grid.upright() { "column" } else { "row" }, finger)}</p>
+                    <button class="btn accent" onclick={Callback::from(move |_| ui.mark_seen(c))}>{"Got it"}</button>
+                </div>
+            }
+        });
         let glow = step.map(|s| tutorial::squares(&g, s)).unwrap_or_default().into_iter().map(|(x, y)| {
             let pct = |n: usize, of: usize| n as f32 * 100.0 / of as f32;
             html! { <i class="glow" style={format!("left:{}%;top:{}%;width:{}%;height:{}%",
@@ -1804,6 +1847,7 @@ impl Component for App {
                 </div>
                 <div class="side">
                     {lesson.unwrap_or_default()}
+                    {hint.unwrap_or_default()}
                     <div class="box">
                         <b>{format!("{} {}", if g.phase == Phase::Build { "Next: wave" } else { "Wave" }, next)}</b>
                         <small>{format!(" · hp x{:.1}, speed x{:.2}",
