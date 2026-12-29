@@ -30,12 +30,12 @@ pub fn xp_for_level(level: u32) -> u32 {
 
 pub fn unlock_level(family: Family) -> u32 {
     match family {
-        Family::Normal | Family::Ice => 1,
-        Family::Fragile => 2,
-        Family::Fire => 3,
-        Family::Electric => 4,
-        Family::Poison => 5,
-        Family::Arcane => 6,
+        Family::Silver | Family::Blue => 1,
+        Family::Pink => 2,
+        Family::Red => 3,
+        Family::Yellow => 4,
+        Family::Green => 5,
+        Family::Purple => 6,
     }
 }
 
@@ -83,7 +83,7 @@ impl Profile {
             if unlock_level(f) > 1 && self.has_tower(f) {
                 bits |= 1 << first;
             }
-            for path in [Path::Red, Path::Blue] {
+            for path in [Path::Power, Path::Reach] {
                 for tier in 1..=TIERS as u8 {
                     if self.lock(f, path, tier).is_none() {
                         bits |= 1 << (first + path as u32 * TIERS as u32 + tier as u32);
@@ -121,7 +121,7 @@ impl Profile {
             if self.has_tower(f) && !old.has_tower(f) {
                 news.push(format!("New tower: {}", f.name()));
             }
-            for path in [Path::Red, Path::Blue] {
+            for path in [Path::Power, Path::Reach] {
                 for tier in 1..=TIERS as u8 {
                     if old.lock(f, path, tier).is_some() && self.lock(f, path, tier).is_none() {
                         news.push(format!("{} upgrade: {}", f.name(), upgrade(f, path, tier).name));
@@ -163,9 +163,9 @@ mod tests {
     fn new_player_has_two_towers_and_no_upgrades() {
         let p = Profile::default();
         let have: Vec<_> = ALL_FAMILIES.into_iter().filter(|f| p.has_tower(*f)).collect();
-        assert_eq!(have, [Family::Normal, Family::Ice]);
-        for path in [Path::Red, Path::Blue] {
-            assert!(p.lock(Family::Normal, path, 1).is_some());
+        assert_eq!(have, [Family::Silver, Family::Blue]);
+        for path in [Path::Power, Path::Reach] {
+            assert!(p.lock(Family::Silver, path, 1).is_some());
         }
     }
 
@@ -174,32 +174,32 @@ mod tests {
         let mut p = Profile { xp: xp_for_level(10), mastery: [0; 7], seen: 0 };
         let mut unlocked = 0;
         for _ in 0..4000 {
-            let news = p.gain(1, 1 << Family::Fire as u8);
+            let news = p.gain(1, 1 << Family::Red as u8);
             let ups = news.iter().filter(|n| n.contains("upgrade")).count();
             assert!(ups <= 1, "{news:?}");
             unlocked += ups;
         }
         assert_eq!(unlocked, 8);
-        assert!(p.lock(Family::Ice, Path::Red, 1).is_some(), "unused towers stay locked");
+        assert!(p.lock(Family::Blue, Path::Power, 1).is_some(), "unused towers stay locked");
     }
 
     #[test]
     fn high_tiers_also_need_player_level() {
         let mut p = Profile { xp: 0, mastery: [100_000; 7], seen: 0 };
-        assert_eq!(p.lock(Family::Normal, Path::Red, 2), None);
-        assert_eq!(p.lock(Family::Normal, Path::Red, 3), Some(Lock::Level(4)));
+        assert_eq!(p.lock(Family::Silver, Path::Power, 2), None);
+        assert_eq!(p.lock(Family::Silver, Path::Power, 3), Some(Lock::Level(4)));
         p.xp = xp_for_level(4);
-        assert_eq!(p.lock(Family::Normal, Path::Red, 3), None);
-        assert_eq!(p.lock(Family::Normal, Path::Red, 4), Some(Lock::Level(7)));
+        assert_eq!(p.lock(Family::Silver, Path::Power, 3), None);
+        assert_eq!(p.lock(Family::Silver, Path::Power, 4), Some(Lock::Level(7)));
     }
 
     #[test]
     fn unlocks_are_news_until_seen() {
         let mut p = Profile::default();
         assert_eq!(p.unseen(), 0, "starting towers are not news");
-        p.gain(29, 1 << Family::Normal as u8);
+        p.gain(29, 1 << Family::Silver as u8);
         assert_eq!(p.unseen(), 0, "xp alone is not news");
-        p.gain(1, 1 << Family::Normal as u8);
+        p.gain(1, 1 << Family::Silver as u8);
         assert_eq!(p.unseen(), 1);
         // Still news after a reload, but not once looked at.
         let mut p = Profile::from_save(&p.to_save()).unwrap();

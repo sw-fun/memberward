@@ -2,11 +2,11 @@
 
 use crate::creep::Kind;
 use crate::game::{Game, Phase, BLAST_SECS};
-use crate::grid::{CELL_PX, FLAME, GRID_H, GRID_W, SPAWNS};
+use crate::grid::{Boost, CELL_PX, FLAME, GRID_H, GRID_W, SPAWNS};
 use crate::path;
-use crate::tower::{tower_def, Path};
+use crate::tower::{tower_def, Path, Tower};
 
-use web_sys::CanvasRenderingContext2d;
+use web_sys::{CanvasRenderingContext2d, Path2d};
 
 fn cell_rect(ctx: &CanvasRenderingContext2d, x: usize, y: usize, inset: f32) {
     let p = CELL_PX;
@@ -42,6 +42,104 @@ fn text(ctx: &CanvasRenderingContext2d, s: &str, x: f32, y: f32, px: f32, color:
         ctx.set_text_align("left");
     }
     let _ = ctx.fill_text(s, (x * CELL_PX).into(), (y * CELL_PX).into());
+}
+
+/// Runs `f` with the origin at a board position and `unit` boxes to `size` cells.
+fn boxed(ctx: &CanvasRenderingContext2d, (x, y): (f32, f32), size: f32, unit: f32, f: impl FnOnce()) {
+    let k = size * CELL_PX / unit;
+    ctx.save();
+    let _ = ctx.translate(((x - size / 2.0) * CELL_PX).into(), ((y - size / 2.0) * CELL_PX).into());
+    let _ = ctx.scale(k.into(), k.into());
+    f();
+    ctx.restore();
+}
+
+fn fill_path(ctx: &CanvasRenderingContext2d, d: &str, color: &str) {
+    if let Ok(p) = Path2d::new_with_path_string(d) {
+        ctx.set_fill_style(&color.into());
+        ctx.fill_with_path_2d(&p);
+    }
+}
+
+fn stroke_path(ctx: &CanvasRenderingContext2d, d: &str, color: &str, width: f64) {
+    if let Ok(p) = Path2d::new_with_path_string(d) {
+        ctx.set_stroke_style(&color.into());
+        ctx.set_line_width(width);
+        ctx.stroke_with_path(&p);
+    }
+}
+
+/// A tower: its family's shape and texture, bigger and richer with each tier.
+/// Power tiers grow a bright core, Reach tiers a ring around it.
+fn draw_tower(ctx: &CanvasRenderingContext2d, t: &Tower) {
+    let at = (t.cell.0 as f32 + 0.5, t.cell.1 as f32 + 0.5);
+    let (color, shape) = (t.shade().1, t.family.shape());
+    let size = 0.62 + 0.06 * t.rank() as f32;
+    let [power, reach] = t.tiers;
+    if reach >= 3 {
+        for i in 3..=reach {
+            circle(ctx, at.0, at.1, 0.40 + 0.06 * (i - 3) as f32);
+            ctx.set_stroke_style(&color.into());
+            ctx.set_line_width(1.5);
+            let _ = ctx.stroke();
+        }
+        ctx.set_line_width(1.0);
+    }
+    boxed(ctx, at, size, 24.0, || {
+        fill_path(ctx, shape, color);
+        stroke_path(ctx, t.family.texture(), "rgba(20,16,14,0.65)", 1.8);
+        stroke_path(ctx, shape, if t.rank() >= 2 { "#ffffff" } else { "rgba(20,16,14,0.8)" }, 1.5);
+    });
+    if power >= 3 {
+        let core = if power >= 4 { "#ffffff" } else { "rgba(255,255,255,0.6)" };
+        boxed(ctx, at, size * 0.42, 24.0, || fill_path(ctx, shape, core));
+    }
+}
+
+/// Parts of the Bard in a 48 by 48 box: three legs, arms, trunk, crown, beard.
+const BARD: [(&str, &str); 7] = [
+    ("M19 33L11 47H17L24 35Z", "#6b5778"),
+    ("M29 33L37 47H31L24 35Z", "#6b5778"),
+    ("M21 34V48H27V34Z", "#57466a"),
+    ("M18 25L6 17L4 20L17 30ZM30 25L42 17L44 20L31 30Z", "#7d6a8c"),
+    ("M17 20H31L32 37H16Z", "#8a7699"),
+    ("M24 0L32 10H29L37 18H32L36 23Q24 26 12 23L16 18H11L19 10H16Z", "#3fae9a"),
+    ("M17 29Q24 26 31 29Q31 38 24 44Q17 38 17 29Z", "#c9ced2"),
+];
+
+fn draw_bard(g: &Game, ctx: &CanvasRenderingContext2d) {
+    let (x, y) = (FLAME.0 as f32 + 0.5, FLAME.1 as f32 + 0.5);
+    // A soft light underneath keeps it easy to find.
+    let glow = (g.time * 2.0).sin() * 0.05 + 0.75;
+    circle(ctx, x, y, glow);
+    ctx.set_fill_style(&"rgba(99,205,184,0.22)".into());
+    let _ = ctx.fill();
+    // Sways a little; feet stay on the cell.
+    let sway = (g.time * 1.3).sin() * 0.02;
+    boxed(ctx, (x + sway, y - 0.2), 1.45, 48.0, || {
+        for (d, color) in BARD {
+            fill_path(ctx, d, color);
+        }
+        for ex in [19.5, 24.0, 28.5] {
+            for (r, color) in [(2.1, "#ffe082"), (0.9, "#14100e")] {
+                let _ = ctx.begin_path();
+                let _ = ctx.arc(ex, if ex == 24.0 { 24.5 } else { 26.0 }, r, 0.0, 6.2832);
+                ctx.set_fill_style(&color.into());
+                let _ = ctx.fill();
+            }
+        }
+    });
+}
+
+/// A boost marker: its family's shape, or a letter for general boosts.
+fn boost_mark(ctx: &CanvasRenderingContext2d, b: Boost, x: usize, y: usize, color: &str) {
+    match b.family() {
+        // Hollow, so it can't be taken for a tower.
+        Some(f) => boxed(ctx, (x as f32 + 0.5, y as f32 + 0.5), 0.46, 24.0, || {
+            stroke_path(ctx, f.shape(), color, 4.0)
+        }),
+        None => boost_letter(ctx, b.letter(), x, y, color),
+    }
 }
 
 fn boost_letter(ctx: &CanvasRenderingContext2d, letter: &str, x: usize, y: usize, color: &str) {
@@ -129,7 +227,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
                 if cell.piece.is_none() {
                     ctx.set_fill_style(&b.color().into());
                     cell_rect(ctx, x, y, 5.0);
-                    boost_letter(ctx, b.letter(), x, y, "#14100e");
+                    boost_mark(ctx, b, x, y, "#14100e");
                 }
             }
         }
@@ -149,7 +247,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
             let map_boost = g.grid.get(x, y).and_then(|c| c.boost);
             let b = boost.or(map_boost);
             if let Some(b) = b {
-                boost_letter(ctx, b.letter(), x, y, b.color());
+                boost_mark(ctx, b, x, y, b.color());
             }
             if g.selected_tower.is_none() && pid == usize::MAX {
                 let _ = pid;
@@ -185,13 +283,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
         draw_entrances(g, ctx);
     }
 
-    let flick = (g.time * 6.0).sin() * 0.06 + 1.0;
-    circle(ctx, FLAME.0 as f32 + 0.5, FLAME.1 as f32 + 0.5, 0.5 * flick);
-    ctx.set_fill_style(&"#ff9a3c".into());
-    let _ = ctx.fill();
-    circle(ctx, FLAME.0 as f32 + 0.5, FLAME.1 as f32 + 0.5, 0.3 * flick);
-    ctx.set_fill_style(&"#ffe082".into());
-    let _ = ctx.fill();
+    draw_bard(g, ctx);
 
     for t in g.towers.iter().flatten() {
         let (x, y) = t.cell;
@@ -205,12 +297,9 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
             stroke_rect(ctx, x, y, 1.0);
             ctx.set_line_width(1.0);
         }
-        ctx.set_fill_style(&t.family.color().into());
-        circle(ctx, x as f32 + 0.5, y as f32 + 0.5, 0.3);
-        let _ = ctx.fill();
-        text(ctx, t.family.letter(), x as f32 + 0.5, y as f32 + 0.66, 15.0, "#14100e", true);
+        draw_tower(ctx, t);
         // Upgrade pips: red along the left edge, blue along the right.
-        for (path, px) in [(Path::Red, 0.06), (Path::Blue, 0.84)] {
+        for (path, px) in [(Path::Power, 0.06), (Path::Reach, 0.84)] {
             ctx.set_fill_style(&path.color().into());
             for i in 0..t.tiers[path as usize] {
                 let py = y as f32 + 0.78 - i as f32 * 0.21;
@@ -279,6 +368,9 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
             ctx.set_stroke_style(&"#ffffff".into());
             let _ = ctx.stroke();
         }
+        boxed(ctx, (c.x, c.y), r * 1.15, 24.0, || {
+            fill_path(ctx, c.kind.family().shape(), "rgba(20,16,14,0.6)")
+        });
         let hp_frac = (c.hp / c.max_hp).clamp(0.0, 1.0);
         let w = r * 2.2;
         ctx.set_fill_style(&"rgba(0,0,0,0.55)".into());
@@ -314,7 +406,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
             ctx.set_fill_style(&color.into());
             cell_rect(ctx, x as usize, y as usize, 1.5);
             if let Some(b) = boost {
-                boost_letter(ctx, b.letter(), x as usize, y as usize, b.color());
+                boost_mark(ctx, *b, x as usize, y as usize, b.color());
             }
         }
         text(
@@ -339,7 +431,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
     if let Some(won) = g.over {
         ctx.set_fill_style(&"rgba(10,8,6,0.75)".into());
         let _ = ctx.fill_rect(0.0, 0.0, (GRID_W as f32 * CELL_PX).into(), (GRID_H as f32 * CELL_PX).into());
-        let msg = if won { "THE FLAME SURVIVES!" } else { "THE FLAME DIED" };
+        let msg = if won { "THE BARD SINGS ON!" } else { "THE BARD FALLS SILENT" };
         text(ctx, msg, 10.5, 10.0, 36.0, if won { "#ffd54f" } else { "#ef5350" }, true);
         text(ctx, &format!("waves: {}  kills: {}", g.wave, g.kills), 10.5, 11.2, 18.0, "#e8dcc8", true);
     }

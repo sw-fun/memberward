@@ -26,6 +26,7 @@ const SIDE_ENTRANCE_WAVE: u32 = 6;
 const GOLD_BOOST: i32 = 1;
 
 pub const BOMB_COST: i32 = 60;
+pub const BARD_MAX_HP: i32 = 40;
 /// Seconds from placing a bomb to the blast.
 const BOMB_FUSE: f32 = 3.0;
 /// How long the blast is drawn.
@@ -597,17 +598,13 @@ impl Game {
                     continue;
                 }
                 Boost::Protected => continue,
-                Boost::Chill => Family::Ice,
-                Boost::Fire => Family::Fire,
-                Boost::Electric => Family::Electric,
-                Boost::Arcane => Family::Arcane,
-                Boost::Poison => Family::Poison,
+                _ => b.family(),
             };
-            if family == t.family {
+            if family == Some(t.family) {
                 s.scale_dmg(1.25);
             }
         }
-        if self.time < self.overcharge_until && t.family == Family::Electric {
+        if self.time < self.overcharge_until && t.family == Family::Yellow {
             s.scale_dmg(1.5);
         }
         s
@@ -672,7 +669,7 @@ impl Game {
         let time = self.time;
         let Some(c) = self.creeps[cid].as_mut() else { return };
         let boss = c.kind == Kind::Boss;
-        let mut mult = creep::resist_mult(c.kind, hit.family);
+        let mut mult = creep::colour_mult(c.kind, hit.color);
         if mult < 1.0 {
             mult += (1.0 - mult) * hit.ignore_resist;
         }
@@ -836,7 +833,7 @@ impl Game {
     /// Whether this tower can take this upgrade next, or why not.
     pub fn upgrade_fit(&self, t: &Tower, (family, path, tier): (Family, Path, u8)) -> Result<(), String> {
         if t.family != family {
-            return Err(format!("Needs {} {} tower", family.article(), family.name()));
+            return Err(format!("Needs a {} tower", family.name()));
         }
         let have = t.tiers[path as usize];
         if have >= tier {
@@ -860,7 +857,7 @@ impl Game {
         let mut built: Vec<&Tower> =
             self.towers.iter().flatten().filter(|t| t.family == family).collect();
         if built.is_empty() {
-            return Err(format!("Build {} {} tower first.", family.article(), family.name()));
+            return Err(format!("Build a {} tower first.", family.name()));
         }
         if !built.iter().any(|t| self.upgrade_fit(t, up).is_ok()) {
             // Explain with the tower that is closest to taking it.
@@ -965,12 +962,23 @@ impl Game {
         self.selected_tower = None;
     }
 
+    /// How the Bard feels, from its health.
+    pub fn bard_mood(&self) -> &'static str {
+        match self.flame_hp {
+            20.. => "Merry",
+            12..=19 => "Thoughtful",
+            6..=11 => "Worried",
+            1..=5 => "Despairing",
+            _ => "Silent",
+        }
+    }
+
     pub fn repair_flame(&mut self) {
-        if self.gold < 40 || self.flame_hp >= 40 {
+        if self.gold < 40 || self.flame_hp >= BARD_MAX_HP {
             return;
         }
         self.gold -= 40;
-        self.flame_hp = (self.flame_hp + 5).min(40);
+        self.flame_hp = (self.flame_hp + 5).min(BARD_MAX_HP);
         self.float(
             FLAME.0 as f32 + 0.5,
             FLAME.1 as f32 + 0.5,
@@ -980,10 +988,10 @@ impl Game {
     }
 
     pub fn draw_card(&mut self) {
-        // Overcharge is no use without electric towers.
+        // Overcharge is no use without yellow towers.
         let cards: Vec<Card> = ALL_CARDS
             .into_iter()
-            .filter(|c| *c != Card::Overcharge || self.profile.has_tower(Family::Electric))
+            .filter(|c| *c != Card::Overcharge || self.profile.has_tower(Family::Yellow))
             .collect();
         let card = *self.rng.choose(&cards);
         self.hand_cards.push(card);
@@ -1027,7 +1035,7 @@ impl Game {
     pub fn play_card(&mut self, card: Card, tower_slot: Option<usize>) {
         match card {
             Card::Kindling => {
-                self.flame_hp = (self.flame_hp + 5).min(40);
+                self.flame_hp = (self.flame_hp + 5).min(BARD_MAX_HP);
                 self.float(FLAME.0 as f32 + 0.5, FLAME.1 as f32 + 0.5, "+5".into(), "#ff9a3c");
             }
             Card::ChillFlame => self.chill_flame_until = self.time + 60.0,
@@ -1246,8 +1254,8 @@ mod tests {
         }
         g.recompute();
         for dx in 0..3 {
-            g.buy_tower(Family::Fragile, FLAME.0 - 1 + dx, FLAME.1 - 1);
-            g.buy_tower(Family::Fragile, FLAME.0 - 1 + dx, FLAME.1 + 1);
+            g.buy_tower(Family::Pink, FLAME.0 - 1 + dx, FLAME.1 - 1);
+            g.buy_tower(Family::Pink, FLAME.0 - 1 + dx, FLAME.1 + 1);
         }
         g.next_wave();
         let mut killed_any = false;
@@ -1308,8 +1316,8 @@ mod tests {
         }
         g.recompute();
         for dx in 0..4 {
-            g.buy_tower(Family::Fire, FLAME.0 - 2 + dx, FLAME.1 - 1);
-            g.buy_tower(Family::Ice, FLAME.0 - 2 + dx, FLAME.1 + 1);
+            g.buy_tower(Family::Red, FLAME.0 - 2 + dx, FLAME.1 - 1);
+            g.buy_tower(Family::Blue, FLAME.0 - 2 + dx, FLAME.1 + 1);
         }
         let mut waves_done = 0;
         for _ in 0..120000 {
@@ -1326,7 +1334,7 @@ mod tests {
                             &crate::grid::Piece { cells: vec![(0, 0)], boosts: vec![None] },
                             FLAME.0 - 2 + dx, wy,
                         );
-                        g.buy_tower(Family::Electric, FLAME.0 - 2 + dx, wy);
+                        g.buy_tower(Family::Yellow, FLAME.0 - 2 + dx, wy);
                     }
                 }
                 g.recompute();
@@ -1358,7 +1366,7 @@ mod tests {
     }
 
     fn add_creep(g: &mut Game, hp: f32) -> usize {
-        let mut c = Creep::new(Kind::Normal, 3.5, 3.5, 1.0);
+        let mut c = Creep::new(Kind::Silver, 3.5, 3.5, 1.0);
         c.hp = hp;
         g.creeps.push(Some(c));
         g.creeps.len() - 1
@@ -1372,8 +1380,8 @@ mod tests {
     fn ice_slow_lasts_then_expires() {
         let mut g = Game::new(3);
         let c = add_creep(&mut g, 20.0);
-        g.hit_creep(c, &shot(Family::Ice, 1.0));
-        let base = creep::def(Kind::Normal).speed;
+        g.hit_creep(c, &shot(Family::Blue, 1.0));
+        let base = creep::def(Kind::Silver).speed;
         let creep = g.creeps[c].as_ref().unwrap();
         assert!(creep.effective_speed(g.time + 1.0) < base);
         assert_eq!(creep.effective_speed(g.time + 1.6), base);
@@ -1381,19 +1389,19 @@ mod tests {
 
     #[test]
     fn dot_and_chain_kills_pay_once() {
-        for family in [Family::Fire, Family::Poison, Family::Electric] {
+        for family in [Family::Red, Family::Green, Family::Yellow] {
             let mut g = Game::new(3);
             let gold = g.gold;
-            let main = add_creep(&mut g, if family == Family::Electric { 1000.0 } else { 1.0 });
-            if family == Family::Electric {
+            let main = add_creep(&mut g, if family == Family::Yellow { 1000.0 } else { 1.0 });
+            if family == Family::Yellow {
                 add_creep(&mut g, 1.0);
             }
-            g.hit_creep(main, &shot(family, if family == Family::Electric { 7.0 } else { 0.0 }));
+            g.hit_creep(main, &shot(family, if family == Family::Yellow { 7.0 } else { 0.0 }));
             for _ in 0..60 {
                 g.update(0.05);
             }
             assert_eq!(g.kills, 1, "{family:?}");
-            assert_eq!(g.gold - gold, creep::def(Kind::Normal).gold, "{family:?}");
+            assert_eq!(g.gold - gold, creep::def(Kind::Silver).gold, "{family:?}");
         }
     }
 
@@ -1402,13 +1410,13 @@ mod tests {
         let mut g = Game::new(3);
         g.grid.get_mut(3, 4).unwrap().boost = None;
         g.grid.place(&Piece { cells: vec![(0, 0)], boosts: vec![Some(Boost::Gold)] }, 3, 4);
-        g.buy_tower(Family::Normal, 3, 4);
+        g.buy_tower(Family::Silver, 3, 4);
         let gold = g.gold;
         add_creep(&mut g, 1.0);
         for _ in 0..40 {
             g.update(0.05);
         }
-        assert_eq!(g.gold - gold, creep::def(Kind::Normal).gold + GOLD_BOOST);
+        assert_eq!(g.gold - gold, creep::def(Kind::Silver).gold + GOLD_BOOST);
     }
 
     #[test]
@@ -1444,7 +1452,7 @@ mod tests {
                     if card {
                         g.start_card(Card::Haste)
                     } else {
-                        g.toggle_pending_family(Family::Normal)
+                        g.toggle_pending_family(Family::Silver)
                     }
                 };
                 if arm_first {
@@ -1467,7 +1475,7 @@ mod tests {
         let mut g = Game::new(3);
         g.grid.place(&dot(), 5, 5);
         g.buy_offer();
-        g.toggle_pending_family(Family::Normal);
+        g.toggle_pending_family(Family::Silver);
         g.click(px(5), px(5));
         assert!(g.grid.get(5, 5).unwrap().tower.is_some());
         assert!(g.hand.is_some());
@@ -1482,7 +1490,7 @@ mod tests {
                 let shown: Vec<_> = g.entrances().iter().map(|e| SPAWNS[*e]).collect();
                 g.next_wave();
                 for _ in 0..40 {
-                    g.spawn_creep(Kind::Normal, false);
+                    g.spawn_creep(Kind::Silver, false);
                 }
                 for c in g.creeps.iter().flatten() {
                     assert!(shown.contains(&(c.x as usize, c.y as usize)));
@@ -1509,7 +1517,7 @@ mod tests {
         let (gold, first) = (g.gold, g.offer.cells.clone());
         g.buy_offer();
         let second = g.offer.cells.clone();
-        g.toggle_pending_family(Family::Normal);
+        g.toggle_pending_family(Family::Silver);
         g.escape();
         assert!(g.hand.is_some() && g.pending_family.is_none());
         g.escape();
@@ -1524,9 +1532,9 @@ mod tests {
         let mut g = Game::new(3);
         g.grid.place(&dot(), 5, 5);
         g.grid.place(&dot(), 6, 5);
-        let cost = tower_def(Family::Normal).cost;
+        let cost = tower_def(Family::Silver).cost;
         g.gold = 3 * cost - 1;
-        g.toggle_pending_family(Family::Normal);
+        g.toggle_pending_family(Family::Silver);
         g.click(px(5), px(5));
         g.update(0.05);
         assert!(g.pending_family.is_some(), "can still afford another");
@@ -1579,8 +1587,8 @@ mod tests {
             g.grid.get_mut(x, 5).unwrap().boost = None;
         }
         let id = g.grid.place(&bar, 5, 5);
-        g.buy_tower(Family::Normal, 5, 5);
-        g.buy_tower(Family::Normal, 7, 5);
+        g.buy_tower(Family::Silver, 5, 5);
+        g.buy_tower(Family::Silver, 7, 5);
         g.click(px(5), px(5));
         assert!(g.selected_tower.is_some());
         let gold = g.gold;
@@ -1619,7 +1627,7 @@ mod tests {
     fn bomb_mode_excludes_others_and_does_not_block_a_held_piece() {
         let mut g = Game::new(3);
         g.toggle_pending_bomb();
-        g.toggle_pending_family(Family::Normal);
+        g.toggle_pending_family(Family::Silver);
         assert!(!g.pending_bomb);
         g.toggle_pending_bomb();
         assert!(g.pending_family.is_none());
@@ -1705,8 +1713,8 @@ mod tests {
 
     #[test]
     fn third_tier_caps_the_other_path_at_two() {
-        for (main, side) in [(Path::Red, Path::Blue), (Path::Blue, Path::Red)] {
-            let mut g = with_tower(Profile::maxed(), Family::Normal);
+        for (main, side) in [(Path::Power, Path::Reach), (Path::Reach, Path::Power)] {
+            let mut g = with_tower(Profile::maxed(), Family::Silver);
             for _ in 0..2 {
                 g.upgrade_tower(side);
             }
@@ -1726,15 +1734,15 @@ mod tests {
 
     #[test]
     fn locked_towers_and_upgrades_cannot_be_bought() {
-        let mut g = with_tower(Profile::default(), Family::Arcane);
+        let mut g = with_tower(Profile::default(), Family::Purple);
         assert!(g.towers.is_empty());
-        g.buy_tower(Family::Normal, 5, 5);
+        g.buy_tower(Family::Silver, 5, 5);
         g.selected_tower = Some(0);
-        g.upgrade_tower(Path::Red);
+        g.upgrade_tower(Path::Power);
         assert_eq!(tiers(&g), [0, 0]);
-        g.profile.mastery[Family::Normal as usize] = 30;
-        g.upgrade_tower(Path::Red);
-        g.upgrade_tower(Path::Red);
+        g.profile.mastery[Family::Silver as usize] = 30;
+        g.upgrade_tower(Path::Power);
+        g.upgrade_tower(Path::Power);
         assert_eq!(tiers(&g), [1, 0]);
     }
 
@@ -1761,22 +1769,22 @@ mod tests {
     fn kills_train_every_family_that_helped() {
         let mut g = Game::with_profile(3, Profile::default());
         let c = add_creep(&mut g, 10.0);
-        g.hit_creep(c, &shot(Family::Ice, 1.0));
-        g.hit_creep(c, &shot(Family::Normal, 50.0));
+        g.hit_creep(c, &shot(Family::Blue, 1.0));
+        g.hit_creep(c, &shot(Family::Silver, 50.0));
         g.update(0.05);
-        let xp = creep::def(Kind::Normal).gold as u32;
+        let xp = creep::def(Kind::Silver).gold as u32;
         assert_eq!(g.profile.xp, xp);
-        assert_eq!(g.profile.mastery[Family::Ice as usize], xp);
-        assert_eq!(g.profile.mastery[Family::Normal as usize], xp);
-        assert_eq!(g.profile.mastery[Family::Fire as usize], 0);
+        assert_eq!(g.profile.mastery[Family::Blue as usize], xp);
+        assert_eq!(g.profile.mastery[Family::Silver as usize], xp);
+        assert_eq!(g.profile.mastery[Family::Red as usize], 0);
     }
 
     #[test]
     fn selling_returns_half_of_everything_spent() {
-        let mut g = with_tower(Profile::maxed(), Family::Normal);
-        g.upgrade_tower(Path::Red);
-        g.upgrade_tower(Path::Red);
-        let spent = 15 + upgrades::cost(Family::Normal, 1) + upgrades::cost(Family::Normal, 2);
+        let mut g = with_tower(Profile::maxed(), Family::Silver);
+        g.upgrade_tower(Path::Power);
+        g.upgrade_tower(Path::Power);
+        let spent = 15 + upgrades::cost(Family::Silver, 1) + upgrades::cost(Family::Silver, 2);
         let gold = g.gold;
         g.sell_tower();
         assert_eq!(g.gold - gold, spent / 2);
@@ -1786,10 +1794,11 @@ mod tests {
     fn double_shot_and_splash_hit_several_creeps() {
         let mut g = Game::new(3);
         let ids = [add_creep(&mut g, 1000.0), add_creep(&mut g, 1000.0)];
-        g.hit_creep(ids[0], &shot(Family::Fire, 10.0));
+        g.hit_creep(ids[0], &shot(Family::Red, 10.0));
         let hp: Vec<f32> = ids.iter().map(|i| g.creeps[*i].as_ref().unwrap().hp).collect();
-        assert_eq!(hp, [990.0, 994.0]);
-        let mut g = with_tower(Profile::maxed(), Family::Normal);
+        let hurt = 10.0 * creep::colour_mult(Kind::Silver, Family::Red.shades()[0].1);
+        assert!((hp[0] - (1000.0 - hurt)).abs() < 0.01 && (hp[1] - (1000.0 - hurt * SPREAD)).abs() < 0.01, "{hp:?}");
+        let mut g = with_tower(Profile::maxed(), Family::Silver);
         g.towers[0].as_mut().unwrap().tiers = [0, 3];
         for _ in 0..2 {
             let id = add_creep(&mut g, 1000.0);
@@ -1808,10 +1817,10 @@ mod tests {
 
     #[test]
     fn a_picked_upgrade_goes_to_the_clicked_tower() {
-        let mut g = with_tower(Profile::maxed(), Family::Normal);
+        let mut g = with_tower(Profile::maxed(), Family::Silver);
         g.grid.place(&dot(), 7, 5);
-        g.buy_tower(Family::Ice, 7, 5);
-        let up = (Family::Normal, Path::Red, 1);
+        g.buy_tower(Family::Blue, 7, 5);
+        let up = (Family::Silver, Path::Power, 1);
         assert!(g.start_upgrade(up));
         assert!(g.is_target(5, 5) && !g.is_target(7, 5) && !g.is_target(6, 5));
         let gold = g.gold;
@@ -1821,15 +1830,15 @@ mod tests {
         assert_eq!((g.gold, g.pending_upgrade), (gold, Some(up)));
         click_cell(&mut g, 5, 5);
         assert_eq!(tiers(&g), [1, 0]);
-        assert_eq!(g.gold, gold - upgrades::cost(Family::Normal, 1));
+        assert_eq!(g.gold, gold - upgrades::cost(Family::Silver, 1));
         assert!(!g.armed() && g.selected_tower == Some(0));
     }
 
     #[test]
     fn escape_drops_a_picked_upgrade() {
-        let mut g = with_tower(Profile::maxed(), Family::Normal);
+        let mut g = with_tower(Profile::maxed(), Family::Silver);
         let gold = g.gold;
-        assert!(g.start_upgrade((Family::Normal, Path::Red, 1)));
+        assert!(g.start_upgrade((Family::Silver, Path::Power, 1)));
         g.escape();
         assert!(!g.armed() && g.mode_text().is_none());
         click_cell(&mut g, 5, 5);
@@ -1838,52 +1847,52 @@ mod tests {
 
     #[test]
     fn upgrades_without_a_target_say_what_is_missing() {
-        let mut g = with_tower(Profile::maxed(), Family::Normal);
-        let why = |g: &Game, f, tier| g.upgrade_offer((f, Path::Red, tier)).unwrap_err();
-        assert_eq!(why(&g, Family::Ice, 1), "Build an Ice tower first.");
-        assert!(why(&g, Family::Normal, 2).contains("Needs Heavy shot first"));
-        assert!(!g.start_upgrade((Family::Normal, Path::Red, 2)) && !g.armed());
-        g.upgrade_tower(Path::Red);
-        assert!(why(&g, Family::Normal, 1).contains("Every Normal tower has it"));
+        let mut g = with_tower(Profile::maxed(), Family::Silver);
+        let why = |g: &Game, f, tier| g.upgrade_offer((f, Path::Power, tier)).unwrap_err();
+        assert_eq!(why(&g, Family::Blue, 1), "Build a Blue tower first.");
+        assert!(why(&g, Family::Silver, 2).contains("Needs Heavy shot first"));
+        assert!(!g.start_upgrade((Family::Silver, Path::Power, 2)) && !g.armed());
+        g.upgrade_tower(Path::Power);
+        assert!(why(&g, Family::Silver, 1).contains("Every Silver tower has it"));
         g.gold = 0;
-        assert!(why(&g, Family::Normal, 2).contains("more"));
+        assert!(why(&g, Family::Silver, 2).contains("more"));
     }
 
     #[test]
     fn starting_a_wave_disarms_the_shop() {
-        let mut g = with_tower(Profile::maxed(), Family::Normal);
+        let mut g = with_tower(Profile::maxed(), Family::Silver);
         g.grid.place(&dot(), 7, 5);
-        g.toggle_pending_family(Family::Normal);
+        g.toggle_pending_family(Family::Silver);
         assert!(g.is_target(7, 5));
         g.next_wave();
         assert!(!g.armed() && !g.is_target(7, 5));
         // Building mid-wave still works.
-        g.toggle_pending_family(Family::Normal);
+        g.toggle_pending_family(Family::Silver);
         assert!(g.is_target(7, 5));
     }
 
     #[test]
     fn clicking_a_tower_selects_it_while_the_shop_is_armed() {
-        let mut g = with_tower(Profile::maxed(), Family::Normal);
-        g.toggle_pending_family(Family::Normal);
+        let mut g = with_tower(Profile::maxed(), Family::Silver);
+        g.toggle_pending_family(Family::Silver);
         click_cell(&mut g, 5, 5);
         assert!(g.selected_tower == Some(0) && !g.armed());
     }
 
     #[test]
     fn research_slots_go_from_locked_to_priced_to_owned() {
-        let mut g = with_tower(Profile::default(), Family::Normal);
-        let slot = |g: &Game| g.research_slot(Family::Normal, Path::Red, 1);
-        for path in [Path::Red, Path::Blue] {
+        let mut g = with_tower(Profile::default(), Family::Silver);
+        let slot = |g: &Game| g.research_slot(Family::Silver, Path::Power, 1);
+        for path in [Path::Power, Path::Reach] {
             for tier in 1..=TIERS as u8 {
-                assert!(matches!(g.research_slot(Family::Normal, path, tier), Slot::Locked(_)));
+                assert!(matches!(g.research_slot(Family::Silver, path, tier), Slot::Locked(_)));
             }
         }
-        g.profile.mastery[Family::Normal as usize] = 30;
-        let cost = upgrades::cost(Family::Normal, 1);
+        g.profile.mastery[Family::Silver as usize] = 30;
+        let cost = upgrades::cost(Family::Silver, 1);
         assert_eq!(slot(&g), Slot::Open { cost, owned: 0, built: 1 });
-        assert!(matches!(g.research_slot(Family::Normal, Path::Blue, 1), Slot::Locked(_)));
-        g.upgrade_tower(Path::Red);
+        assert!(matches!(g.research_slot(Family::Silver, Path::Reach, 1), Slot::Locked(_)));
+        g.upgrade_tower(Path::Power);
         assert_eq!(slot(&g), Slot::Open { cost, owned: 1, built: 1 });
         g.sell_tower();
         assert_eq!(slot(&g), Slot::Open { cost, owned: 0, built: 0 });

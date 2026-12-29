@@ -5,8 +5,9 @@ use wasm_bindgen::{prelude::Closure, JsCast};
 use web_sys::{HtmlCanvasElement, KeyboardEvent, MouseEvent};
 use yew::prelude::*;
 
-use crate::game::{Game, Phase, Slot, UpgradeState, BOMB_COST};
-use crate::grid::{Boost, Piece, ALL_BOOSTS, CANVAS_PX, GRID_H, GRID_W};
+use crate::creep::{self, colour_mult};
+use crate::game::{BARD_MAX_HP, Game, Phase, Slot, UpgradeState, BOMB_COST};
+use crate::grid::{Boost, Piece, ALL_BOOSTS, CANVAS_PX, FLAME, GRID_H, GRID_W};
 use crate::profile::{unlock_level, xp_for_level, Lock, Profile};
 use crate::render;
 use crate::tower::{tower_def, Family, Path, Tower, ALL_FAMILIES};
@@ -95,6 +96,7 @@ fn upgrade_tip(
             <b style={format!("color:{}", f.color())}>{up.name}</b>
             <small>{format!(" · {} path, tier {tier}", path.name())}</small>
             {for up.details().into_iter().map(|d| html! { <div>{d}</div> })}
+            <div>{format!("Turns the tower {}.", f.shades()[tier as usize].0)}</div>
             if !changes.is_empty() {
                 <div><small>{changes.join(" · ")}</small></div>
             }
@@ -120,7 +122,7 @@ fn upgrade_tip(
 fn research_view(g: &Game, pick: &Callback<(Family, Path, u8)>) -> Html {
     let p = &g.profile;
     let cards = ALL_FAMILIES.into_iter().filter(|f| p.has_tower(*f)).map(|f| {
-        let slots = [Path::Red, Path::Blue].into_iter().flat_map(|path| {
+        let slots = [Path::Power, Path::Reach].into_iter().flat_map(|path| {
             (1..=TIERS as u8).map(move |tier| {
                 // Keep tooltips inside the screen on the outer cards.
                 let side = match tier {
@@ -160,7 +162,11 @@ fn research_view(g: &Game, pick: &Callback<(Family, Path, u8)>) -> Html {
         html! {
             <div class="tower-card">
                 <div class="card-head">
-                    <i class="icon" style={format!("background:{}", f.color())}>{f.letter()}</i>
+                    <span class="shades">{for f.shades().iter().enumerate().map(|(i, (name, color))| html! {
+                        <span title={if i == 0 { format!("{name}: new tower") } else { format!("{name}: tier {i}") }}>
+                            {shape_icon(f, color, 16 + 2 * i as u32)}
+                        </span>
+                    })}</span>
                     <b>{f.name()}</b>
                     <small>{format!("{} mastery", p.mastery[f as usize])}</small>
                 </div>
@@ -217,9 +223,41 @@ fn canvas_pos(e: &MouseEvent, canvas: &NodeRef) -> (f32, f32) {
     (e.offset_x() as f32 * k, e.offset_y() as f32 * k)
 }
 
-/// Marker letter on its colour, as shown on the board.
+/// A tower family's shape and texture.
+fn shape_icon(f: Family, color: &'static str, px: u32) -> Html {
+    let px = px.to_string();
+    html! {
+        <svg class="shape" viewBox="0 0 24 24" width={px.clone()} height={px}>
+            <path d={f.shape()} fill={color} stroke="#14100e" stroke-width="1" />
+            <path d={f.texture()} fill="none" stroke="#14100e" stroke-opacity="0.65" stroke-width="1.8" />
+        </svg>
+    }
+}
+
+/// A boost's hollow shape or letter, as shown on the board.
+fn boost_mark(b: Boost, color: &'static str) -> Html {
+    match b.family() {
+        Some(f) => html! {
+            <svg class="shape" viewBox="-2 -2 28 28" width="12" height="12">
+                <path d={f.shape()} fill="none" stroke={color} stroke-width="4" />
+            </svg>
+        },
+        None => html! { {b.letter()} },
+    }
+}
+
+/// How a tower shade does against each kind of creep in a wave.
+fn matchups(color: &str, wave: u32) -> Html {
+    let list: Vec<String> = crate::waves::summary(wave)
+        .into_iter()
+        .map(|(kind, _)| format!("{} x{:.1}", kind.name(), colour_mult(kind, color)))
+        .collect();
+    html! { <small>{format!("Damage this wave: {}", list.join(", "))}</small> }
+}
+
+/// Marker on its colour, as shown on the board.
 fn boost_chip(b: Boost) -> Html {
-    html! { <i class="chip" style={format!("background:{}", b.color())}>{b.letter()}</i> }
+    html! { <i class="chip" style={format!("background:{}", b.color())}>{boost_mark(b, "#14100e")}</i> }
 }
 
 fn boost_tip(boosts: &[Boost]) -> Html {
@@ -242,7 +280,7 @@ fn piece_preview(p: &Piece) -> Html {
             <div class="pcell" style={format!("left:{}px;top:{}px", x * 18, y * 18)}>
                 {for b.map(|b| html! {
                     <>
-                        <span style={format!("color:{}", b.color())}>{b.letter()}</span>
+                        <span style={format!("color:{}", b.color())}>{boost_mark(b, b.color())}</span>
                         <div class="tip">{boost_tip(&[b])}</div>
                     </>
                 })}
@@ -397,7 +435,7 @@ impl Component for App {
                     })}
                 >
                     if g.profile.has_tower(f) {
-                        <b>{format!("{} {} ({}g)", f.letter(), f.name(), d.cost)}</b>
+                        <b class="with-icon">{shape_icon(f, f.color(), 16)}{format!("{} ({}g)", f.name(), d.cost)}</b>
                         <small>{d.desc}</small>
                     } else {
                         <b>{format!("🔒 {}", f.name())}</b>
@@ -446,7 +484,7 @@ impl Component for App {
 
         let tower_panel = g.selected_tower.and_then(|i| g.towers[i].clone()).map(|t| {
             let stats = g.tower_stats(&t);
-            let paths = [Path::Red, Path::Blue].into_iter().map(|path| {
+            let paths = [Path::Power, Path::Reach].into_iter().map(|path| {
                 let have = t.tiers[path as usize];
                 let named = |tier: u8, extra: String| {
                     let up = upgrades::upgrade(t.family, path, tier);
@@ -481,7 +519,7 @@ impl Component for App {
             html! {
                 <div class="panel">
                     <div class="row">
-                        <b style={format!("color:{}", t.family.color())}>{format!("{} tower", t.family.name())}</b>
+                        <b style={format!("color:{}", t.shade().1)}>{format!("{} tower", t.family.name())}</b>
                         <small>{format!("dmg {:.1} | {:.1}/s | range {:.1}", stats.hit.dmg, stats.rate, stats.range)}</small>
                         <button class="btn sell"
                             onclick={Callback::from({
@@ -530,9 +568,14 @@ impl Component for App {
 
         let next = if g.phase == Phase::Build { g.wave + 1 } else { g.wave };
         let wave_creeps = crate::waves::summary(next).into_iter().map(|(kind, n)| {
+            let best: Vec<String> = creep::best_against(kind)
+                .into_iter()
+                .filter(|(f, _)| g.profile.has_tower(*f))
+                .map(|(f, m)| format!("{} x{m:.1}", f.name()))
+                .collect();
             html! {
-                <span class="creep">
-                    <i style={format!("background:{}", kind.color())}></i>
+                <span class="creep" title={format!("Damage from new towers, best first: {}", best.join(", "))}>
+                    <i style={format!("background:{}", kind.color())}>{shape_icon(kind.family(), kind.color(), 14)}</i>
                     {format!("{} {}", n, kind.name())}
                 </span>
             }
@@ -597,15 +640,17 @@ impl Component for App {
                 let fit = g.pending_upgrade.map(|up| g.upgrade_fit(t, up));
                 let level = match t.tiers {
                     [0, 0] => String::new(),
-                    [red, blue] => format!(" · Red {red} / Blue {blue}"),
+                    [red, blue] => format!(" · Power {red} / Reach {blue}"),
                 };
                 html! {
                     <div>
-                        <b style={format!("color:{}", t.family.color())}>
+                        <b style={format!("color:{}", t.shade().1)}>
                             {format!("{} tower{}", t.family.name(), level)}
                         </b>
+                        <small>{format!(" · {} shade", t.shade().0)}</small>
                         <br />{tower_def(t.family).desc}
                         <br /><small>{format!("dmg {:.1} | {:.1}/s | range {:.1}", stats.hit.dmg, stats.rate, stats.range)}</small>
+                        <br />{matchups(t.shade().1, next)}
                         {match fit {
                             Some(Ok(())) => html! { <div class="tip-go">{"Click to upgrade this tower"}</div> },
                             Some(Err(why)) => html! { <div class="tip-no">{why}</div> },
@@ -623,7 +668,22 @@ impl Component for App {
                     </div>
                 }
             });
-            if boosts.is_empty() && tower.is_none() && bomb.is_none() {
+            let bard = ((x, y) == FLAME).then(|| {
+                let hp = g.flame_hp.max(0);
+                html! {
+                    <div class="bard">
+                        <img src="art/bard.svg" alt="" width="96" height="96" />
+                        <div>
+                            <b>{"The Bard"}</b>
+                            <br />{format!("Health {hp} of {BARD_MAX_HP}")}
+                            <i class="bar"><i style={format!("width:{}%", hp * 100 / BARD_MAX_HP)}></i></i>
+                            {format!("Mood: {}", g.bard_mood())}
+                            <br />{"Status: Standing"}
+                        </div>
+                    </div>
+                }
+            });
+            if boosts.is_empty() && tower.is_none() && bomb.is_none() && bard.is_none() {
                 return None;
             }
             let pct = |n: usize, of: usize| n as f32 * 100.0 / of as f32;
@@ -638,6 +698,7 @@ impl Component for App {
                 format!("bottom:{}%", pct(GRID_H - y, GRID_H))
             };
             Some(html! { <div class="tip show" style={format!("{h};{v}")}>
+                {bard.unwrap_or_default()}
                 {bomb.unwrap_or_default()}
                 {tower.unwrap_or_default()}
                 {boost_tip(&boosts)}
@@ -673,7 +734,7 @@ impl Component for App {
         html! {
             <div class="game">
                 <div class="hud">
-                    <span class="flame">{format!("🔥 {}", g.flame_hp)}</span>
+                    <span class="flame" title="The Bard's health">{format!("♥ {}", g.flame_hp)}</span>
                     <span class="gold">{format!("⛏ {}", g.gold)}</span>
                     <span class="wave">{format!("🌊 {}/{}", g.wave.max(1), crate::waves::WIN_WAVE)}</span>
                     <span>{format!("💀 {}", g.kills)}</span>
@@ -684,12 +745,12 @@ impl Component for App {
                             move |_| { game.borrow_mut().next_wave(); }
                         })}
                     >{"▶ Next wave"}</button>
-                    <button class="btn" disabled={g.gold < 40 || g.flame_hp >= 40}
+                    <button class="btn" disabled={g.gold < 40 || g.flame_hp >= BARD_MAX_HP}
                         onclick={Callback::from({
                             let game = Rc::clone(&game);
                             move |_| { game.borrow_mut().repair_flame(); }
                         })}
-                    >{"🔥 +5 (40g)"}</button>
+                    >{"♥ +5 (40g)"}</button>
                     <span class="level" title="Player level, kept between games">
                         {format!("Lv {}", level)}
                         <i class="bar"><i style={format!("width:{level_pct}%")}></i></i>
@@ -769,7 +830,7 @@ impl Component for App {
                             </div>
                             {for offer_boosts.iter().map(|b| html! {
                                 <small style={format!("color:{}", b.color())}>
-                                    {format!("{} = {}", b.letter(), b.name())}
+                                    {boost_mark(*b, b.color())}{format!(" = {}", b.name())}
                                 </small>
                             })}
                         </div>

@@ -61,7 +61,7 @@ fn build(g: &mut Game, mix: &[Family], spots: &[(usize, usize)]) {
         }
         for (i, t) in g.towers.iter().enumerate() {
             let Some(t) = t else { continue };
-            for path in [Path::Red, Path::Blue] {
+            for path in [Path::Power, Path::Reach] {
                 if let UpgradeState::Ready { cost, .. } = g.upgrade_state(t, path) {
                     let mut up = t.clone();
                     up.tiers[path as usize] += 1;
@@ -159,7 +159,7 @@ fn balance_report() {
         let ups = |p: &Profile| {
             ALL_FAMILIES
                 .iter()
-                .flat_map(|f| [Path::Red, Path::Blue].map(|b| (*f, b)))
+                .flat_map(|f| [Path::Power, Path::Reach].map(|b| (*f, b)))
                 .map(|(f, b)| (1..=4).filter(|t| p.lock(f, b, *t).is_none()).count() as u32)
                 .sum::<u32>()
         };

@@ -1,7 +1,7 @@
 # The Bard Dimensional — Plan
 
 A 2D tower defense game. You build the maze itself out of rotating pieces, then place towers on those pieces
-to defend the Flame at the center of the map.
+to defend the Bard at the center of the map.
 
 Inspired by Desktop Tower Defense, Vector Tower Defense, Bloons Tower Defense, Emberward and others.
 
@@ -17,51 +17,50 @@ This is the design outline. The [README](../README.md) has the current rules and
 ## Core gameplay
 
 1. **Maze building**
-   - Grid map (~21x21), Flame at center with 20 HP.
+   - Grid map (~21x21), Bard at center with 20 HP.
    - Each build phase you buy/are dealt **pieces** (tetromino-like shapes).
    - You can **rotate** a piece, then **drop** it onto the grid. Towers go on pieces.
    - Placed pieces **block** creeps, which path around them, so your placement creates the
-     maze from the map edges to the Flame.
-   - Pathing: BFS flow-field from Flame, recomputed on every placement.
+     maze from the map edges to the Bard.
+   - Pathing: BFS flow-field from the Bard, recomputed on every placement.
 
 2. **Towers** (placed only on cells covered by placed pieces)
-   - Families: **normal, ice, fire, electric, poison, arcane, fragile**.
-   - Each family: distinct behavior (ice slows, fire AoE/burn, electric chain,
-     poison DoT, arcane pierces resistance, normal cheap jack-of-trades, fragile high
+   - Families: **silver, blue, red, yellow, green, purple, pink**.
+   - Each family: distinct behavior (blue slows, red splash and burn, yellow chains,
+     green poison, purple halves a poor colour match, silver cheap jack-of-trades, pink high
      damage/low range with a bonus vs bosses).
-   - **Red and Blue upgrade paths** with 4 tiers each per tower. As in Bloons TD, taking
+   - **Power and Reach upgrade paths** with 4 tiers each per tower. As in Bloons TD, taking
      tier 3 on one path caps the other at tier 2.
 
 3. **Creeps & bosses**
-   - Spawn at map edges, walk to the Flame, damage it on arrival.
-   - Each creep type has **resistances** (e.g. 50% dmg from fire) and possibly a
-     **weakness** (e.g. takes 150% from electric).
-   - Periodic **bosses**: big HP, resist several families, weak to one.
+   - Spawn at map edges, walk to the Bard, damage it on arrival.
+   - Damage depends on the RGB distance between the tower's shade and the creep's colour.
+   - Periodic **bosses**: big HP, and every hit does less.
 
-4. **The Flame**
+4. **The Bard**
    - 20 HP. Creeps reaching it deal damage.
    - Refill via **store purchase** or a **card**.
 
 5. **Cards**
-   - Playable effects, e.g.: convert Flame to Chill aura (slows nearby creeps),
-     boost all electric damage, target a tower to temporarily boost
+   - Playable effects, e.g.: give the Bard to a slowing aura (slows nearby creeps),
+     boost all yellow damage, target a tower to temporarily boost
      range/damage/fire-rate, slow all creeps, or slow creeps around a tower.
 
 6. **Boost tiles**
    - Some **map cells** and some **piece cells** carry boosts:
-     `range, firerate, damage, gold-per-kill, protected, chill, fire, electric, arcane, poison`.
+     `range, firerate, damage, gold-per-kill, protected, blue, red, yellow, purple, green`.
    - A tower standing on a boosted cell gets that effect. Piece-boost + map-boost can
      overlap; the tower gets both.
 
 7. **Economy & shop**
    - Gold from kills (boosted by gold-per-kill). Shop sells: pieces, towers,
-     Flame refill, piece rerolls.
+     Bard refill, piece rerolls.
    - Also sells a **bomb**: high cost, short fuse, clears one square (block and tower) so
      players can open paths and juggle creeps.
 
 8. **Waves**
    - Waves the player starts, mixed creep types, boss every 5th wave. Win = survive 20 waves
-     lose = Flame at 0.
+     lose = Bard at 0.
 
 9. **Progress between games**
    - Kills earn xp; player levels unlock towers and higher upgrade tiers.
@@ -74,10 +73,10 @@ This is the design outline. The [README](../README.md) has the current rules and
 |---|-----------|-----------|
 | 1 | Scaffold: Yew + trunk + WASM build + CI gh-pages | `trunk build` works; demo page deploys |
 | 2 | Grid + pieces: rotate & place, pathing recompute | You can build a maze; debug path renders |
-| 3 | Creeps: spawn, follow path, hit Flame, waves tick | Wave 1 leaks damage the Flame |
+| 3 | Creeps: spawn, follow path, hit Bard, waves tick | Wave 1 leaks damage the Bard |
 | 4 | Towers: place on pieces, shoot, families + resist table | Kills happen; resist/weakness visible |
 | 5 | Economy + shop: gold, buy pieces/towers/flame refill | Loop is playable start→lose/win |
-| 6 | Upgrades: red/blue paths per tower | Upgrading works, tier 3 caps the other path |
+| 6 | Upgrades: two paths per tower | Upgrading works, tier 3 caps the other path |
 | 7 | Boost tiles: map + piece boosts | Towers on boosts behave differently |
 | 8 | Cards: deck, draw/play, all effect types | Cards change the fight |
 | 9 | Bosses + wave scaling + win screen | 20 waves survivable, boss waves |
@@ -94,6 +93,7 @@ the-bard-dimensional/
 ├── .github/workflows/test.yml
 ├── scripts/publish-pages.sh
 ├── docs/plan.md
+├── art/             # pictures for pop-ups and docs
 ├── images/          # README pictures
 └── src/
     ├── main.rs      # entry point
@@ -101,7 +101,8 @@ the-bard-dimensional/
     ├── game.rs      # game state, rules, shop
     ├── grid.rs      # grid, pieces, rotation, boost tiles
     ├── path.rs      # BFS flow field
-    ├── creep.rs     # creep defs, movement, resistances
+    ├── colour.rs    # colour distance and damage multiplier
+    ├── creep.rs     # creep defs, movement
     ├── tower.rs     # tower defs, families, projectiles
     ├── upgrades.rs  # upgrade paths and effects
     ├── profile.rs   # xp, mastery, unlocks, save format

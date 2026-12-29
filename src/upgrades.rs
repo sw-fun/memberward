@@ -65,14 +65,14 @@ impl Fx {
                 if n > 1 { "s" } else { "" }
             ),
             Fx::SlowPower(m) => format!(
-                "Chilled creeps move {:.0}% slower than before. Bosses feel half.",
+                "Slowed creeps move {:.0}% slower than before. Bosses feel half.",
                 (1.0 - m) * 100.0
             ),
-            Fx::SlowSecs(t) => format!("Creeps stay chilled {t}s longer after a hit."),
+            Fx::SlowSecs(t) => format!("Creeps stay slowed {t}s longer after a hit."),
             Fx::Burn(m) => format!("Burning creeps lose {} more health per second.", pct(m)),
             Fx::Poison(m) => format!("Each hit adds {} more poison.", pct(m)),
             Fx::PoisonCap(m) => format!("Poison can stack {} higher on one creep.", pct(m)),
-            Fx::IgnoreResist => "Creeps' resistance no longer reduces its damage.".into(),
+            Fx::IgnoreResist => "A poor colour match no longer reduces its damage.".into(),
             Fx::Boss(m) => format!("Deals {} more damage to bosses.", pct(m)),
             Fx::Bounty(n) => format!("Earns {n} extra gold for each kill."),
         }
@@ -92,7 +92,7 @@ impl Fx {
             Fx::Burn(m) => format!("{} burn", pct(m)),
             Fx::Poison(m) => format!("{} poison per hit", pct(m)),
             Fx::PoisonCap(m) => format!("{} max poison", pct(m)),
-            Fx::IgnoreResist => "ignores resistance".into(),
+            Fx::IgnoreResist => "ignores colour mismatch".into(),
             Fx::Boss(m) => format!("{} vs bosses", pct(m)),
             Fx::Bounty(n) => format!("+{n} gold per kill"),
         }
@@ -131,7 +131,7 @@ macro_rules! path {
 
 use Fx::*;
 
-static NORMAL: [[Upgrade; TIERS]; 2] = [
+static SILVER: [[Upgrade; TIERS]; 2] = [
     path![
         ("Heavy shot", Dmg(1.4)),
         ("Hollow points", Dmg(1.5)),
@@ -145,77 +145,77 @@ static NORMAL: [[Upgrade; TIERS]; 2] = [
         ("Gatling", Rate(2.2)),
     ],
 ];
-static ICE: [[Upgrade; TIERS]; 2] = [
+static BLUE: [[Upgrade; TIERS]; 2] = [
     path![
-        ("Sharp ice", Dmg(1.8)),
-        ("Shatter", Splash(0.9)),
-        ("Hailstorm", Dmg(1.8), Splash(0.3)),
-        ("Glacier", Dmg(2.0), Rate(1.3)),
+        ("Keen edge", Dmg(1.8)),
+        ("Splinter", Splash(0.9)),
+        ("Downpour", Dmg(1.8), Splash(0.3)),
+        ("Breaker", Dmg(2.0), Rate(1.3)),
     ],
     path![
-        ("Lasting chill", SlowSecs(1.0)),
-        ("Cold front", Range(1.2), Splash(0.8)),
-        ("Deep freeze", SlowPower(0.8)),
-        ("Permafrost", SlowSecs(1.5), Splash(0.8), Rate(1.5)),
-    ],
-];
-static FIRE: [[Upgrade; TIERS]; 2] = [
-    path![
-        ("Hotter flames", Burn(1.5)),
-        ("Napalm", Splash(0.4), Dmg(1.3)),
-        ("Wildfire", Burn(1.8), Dmg(1.5)),
-        ("Inferno", Burn(2.5), Dmg(2.0)),
-    ],
-    path![
-        ("Stoked", Rate(1.3)),
-        ("Long flame", Range(1.25)),
-        ("Flamethrower", Rate(1.8)),
-        ("Dragon breath", Rate(1.6), Splash(0.6), Dmg(1.4)),
+        ("Linger", SlowSecs(1.0)),
+        ("Wide wash", Range(1.2), Splash(0.8)),
+        ("Undertow", SlowPower(0.8)),
+        ("Standstill", SlowSecs(1.5), Splash(0.8), Rate(1.5)),
     ],
 ];
-static ELECTRIC: [[Upgrade; TIERS]; 2] = [
+static RED: [[Upgrade; TIERS]; 2] = [
     path![
-        ("Higher voltage", Dmg(1.4)),
-        ("Capacitor", Dmg(1.5)),
+        ("Searing", Burn(1.5)),
+        ("Burst", Splash(0.4), Dmg(1.3)),
+        ("Blister", Burn(1.8), Dmg(1.5)),
+        ("Scorch", Burn(2.5), Dmg(2.0)),
+    ],
+    path![
+        ("Brisk", Rate(1.3)),
+        ("Long arm", Range(1.25)),
+        ("Rapid spray", Rate(1.8)),
+        ("Torrent", Rate(1.6), Splash(0.6), Dmg(1.4)),
+    ],
+];
+static YELLOW: [[Upgrade; TIERS]; 2] = [
+    path![
+        ("High charge", Dmg(1.4)),
+        ("Stored charge", Dmg(1.5)),
         ("Overload", Dmg(1.6), IgnoreResist),
-        ("Thunderbolt", Dmg(2.4)),
+        ("Thunderclap", Dmg(2.4)),
     ],
     path![
         ("Forked arc", Chain(1)),
         ("Conductor", Range(1.2), Rate(1.15)),
         ("Chain storm", Chain(3)),
-        ("Tesla coil", Chain(3), Rate(1.8)),
+        ("Live wire", Chain(3), Rate(1.8)),
     ],
 ];
-static POISON: [[Upgrade; TIERS]; 2] = [
+static GREEN: [[Upgrade; TIERS]; 2] = [
     path![
         ("Strong toxin", Poison(1.5), PoisonCap(1.3)),
         ("Build-up", PoisonCap(1.6)),
-        ("Neurotoxin", Poison(1.6), PoisonCap(1.6)),
-        ("Plague", Poison(2.2), PoisonCap(2.2)),
+        ("Potent mix", Poison(1.6), PoisonCap(1.6)),
+        ("Saturation", Poison(2.2), PoisonCap(2.2)),
     ],
     path![
         ("Fast drip", Rate(1.4)),
-        ("Toxic cloud", Splash(1.1)),
+        ("Spatter", Splash(1.1)),
         ("Wide spray", Range(1.25), Rate(1.4)),
-        ("Miasma", Splash(0.7), Rate(1.6), PoisonCap(1.5)),
+        ("Mist", Splash(0.7), Rate(1.6), PoisonCap(1.5)),
     ],
 ];
-static ARCANE: [[Upgrade; TIERS]; 2] = [
+static PURPLE: [[Upgrade; TIERS]; 2] = [
     path![
         ("Focus", Dmg(1.4)),
-        ("Pure magic", Dmg(1.3), IgnoreResist),
-        ("Arcane lance", Dmg(1.6)),
+        ("Clear light", Dmg(1.3), IgnoreResist),
+        ("Lance", Dmg(1.6)),
         ("Annihilator", Dmg(1.8), Boss(1.4)),
     ],
     path![
         ("Far sight", Range(1.2)),
-        ("Quick cast", Rate(1.35)),
-        ("Twin bolts", Shots(1)),
+        ("Quick pulse", Rate(1.35)),
+        ("Twin beams", Shots(1)),
         ("Barrage", Shots(1), Rate(1.3)),
     ],
 ];
-static FRAGILE: [[Upgrade; TIERS]; 2] = [
+static PINK: [[Upgrade; TIERS]; 2] = [
     path![
         ("Sharpened", Dmg(1.4)),
         ("Giant slayer", Dmg(1.2), Boss(1.5)),
@@ -233,13 +233,13 @@ static FRAGILE: [[Upgrade; TIERS]; 2] = [
 /// `tier` is 1-based.
 pub fn upgrade(family: Family, path: Path, tier: u8) -> &'static Upgrade {
     let tree = match family {
-        Family::Normal => &NORMAL,
-        Family::Ice => &ICE,
-        Family::Fire => &FIRE,
-        Family::Electric => &ELECTRIC,
-        Family::Poison => &POISON,
-        Family::Arcane => &ARCANE,
-        Family::Fragile => &FRAGILE,
+        Family::Silver => &SILVER,
+        Family::Blue => &BLUE,
+        Family::Red => &RED,
+        Family::Yellow => &YELLOW,
+        Family::Green => &GREEN,
+        Family::Purple => &PURPLE,
+        Family::Pink => &PINK,
     };
     &tree[path as usize][tier as usize - 1]
 }
