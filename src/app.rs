@@ -8,7 +8,8 @@ use yew::prelude::*;
 use crate::audio::Audio;
 use crate::creep::{self, colour_mult, Kind};
 use crate::cards::{Card, Group, ALL_CARDS};
-use crate::game::{SPEEDS, WALK_STEPS, BARD_MAX_HP, Change, Game, Phase, Slot, BOMB_COST};
+use crate::game::{SPEEDS, WALK_STEPS, BARD_MAX_HP, Game, Phase, Slot, BOMB_COST};
+use crate::hints::{self, Hint};
 use crate::grid::{Boost, Piece, View, SPAWNS, ALL_BOOSTS, CANVAS_PX, CELL_PX, GRID_H, GRID_W};
 use crate::profile::{unlock_level, xp_for_level, Lock, Profile};
 use crate::render;
@@ -56,7 +57,9 @@ struct Ui {
     /// Changes of the board that were explained, by `Change::key`.
     seen: RefCell<String>,
     /// The change being explained now.
-    telling: Cell<Option<Change>>,
+    telling: Cell<Option<Hint>>,
+    /// Hints are wanted.
+    tips: Cell<bool>,
     /// The step whose target was last scrolled to.
     shown: Cell<Option<tutorial::Step>>,
     /// The last touch or click was a finger's.
@@ -101,6 +104,7 @@ const LESSONS_KEY: &str = "the-bard-dimensional-lessons";
 const STORY_KEY: &str = "the-bard-dimensional-story";
 /// What was explained once, as words with commas between.
 const SEEN_KEY: &str = "the-bard-dimensional-seen";
+const TIPS_KEY: &str = "the-bard-dimensional-tips";
 const SOUND_KEY: &str = "the-bard-dimensional-sound";
 const EFFECTS_KEY: &str = "the-bard-dimensional-effects";
 const MUSIC_KEY: &str = "the-bard-dimensional-music";
@@ -214,14 +218,22 @@ impl Ui {
     }
 
     /// What to explain about the board now, if it is new to this player.
-    fn news(&self, g: &Game) -> Option<Change> {
-        g.changed.filter(|c| g.over.is_none() && !self.seen.borrow().split(',').any(|k| k == c.key()))
+    fn news(&self, g: &Game) -> Option<Hint> {
+        let seen = self.seen.borrow();
+        hints::now(g).into_iter().find(|h| self.tips.get() && !seen.split(',').any(|k| k == h.key()))
     }
 
-    fn mark_seen(&self, change: Change) {
+    fn set_tips(&self, on: bool) {
+        self.tips.set(on);
+        if let Some(s) = storage() {
+            let _ = s.set_item(TIPS_KEY, if on { "on" } else { "off" });
+        }
+    }
+
+    fn mark_seen(&self, hint: Hint) {
         let mut seen = self.seen.borrow_mut();
-        if !seen.split(',').any(|k| k == change.key()) {
-            seen.push_str(change.key());
+        if !seen.split(',').any(|k| k == hint.key()) {
+            seen.push_str(hint.key());
             seen.push(',');
             if let Some(s) = storage() {
                 let _ = s.set_item(SEEN_KEY, &seen);
@@ -732,6 +744,7 @@ impl Component for App {
         ui.effects.set(load_effects());
         *ui.seen.borrow_mut() = storage().and_then(|s| s.get_item(SEEN_KEY).ok()?).unwrap_or_default();
         ui.music.set(load_music());
+        ui.tips.set(storage().and_then(|s| s.get_item(TIPS_KEY).ok()?).as_deref() != Some("off"));
         let key_ui = Rc::clone(&ui);
         let key_link = ctx.link().clone();
         let keys: Closure<dyn FnMut(KeyboardEvent)> = Closure::wrap(Box::new(
@@ -798,14 +811,18 @@ impl Component for App {
                 scroll_to(css);
             }
         }
-        // Explained once: when the wave starts, it has been.
-        let news = self.ui.news(&self.game.borrow());
+        // Said once: when its moment has passed, it has been.
+        let (news, still) = {
+            let g = self.game.borrow();
+            (self.ui.news(&g), hints::now(&g))
+        };
         let was = self.ui.telling.replace(news);
         if was != news {
-            match (was, news) {
-                (Some(old), None) => self.ui.mark_seen(old),
-                (_, Some(_)) => scroll_to(".news"),
-                _ => {}
+            if let Some(old) = was.filter(|old| !still.contains(old)) {
+                self.ui.mark_seen(old);
+            }
+            if news.is_some() {
+                scroll_to(".news");
             }
         }
     }
@@ -1655,6 +1672,16 @@ impl Component for App {
                             <input type="checkbox" checked={on} onchange={toggle} />
                             {if on { "🔊 Sound: the Bard would sing for thee" } else { "🔇 Sound: the Bard would sing for thee" }}
                         </label>
+                        <label class="sound-choice">
+                            <input type="checkbox" checked={self.ui.tips.get()} onchange={Callback::from({
+                                let ui = Rc::clone(&self.ui);
+                                move |e: Event| {
+                                    let input: HtmlInputElement = e.target_unchecked_into();
+                                    ui.set_tips(input.checked());
+                                }
+                            })} />
+                            {"💡 Tips: a word of advice when something is new"}
+                        </label>
                         <div class="row">
                             <button class="btn" onclick={Callback::from({
                                 let ui = Rc::clone(&self.ui);
@@ -1740,9 +1767,15 @@ impl Component for App {
             let ui = Rc::clone(&self.ui);
             html! {
                 <div class="box lesson news" role="status">
-                    <b>{format!("🧭 {}", c.title())}</b>
-                    <p>{c.text(if g.grid.upright() { "column" } else { "row" }, finger)}</p>
-                    <button class="btn accent" onclick={Callback::from(move |_| ui.mark_seen(c))}>{"Got it"}</button>
+                    <b>{format!("{} {}", if matches!(c, Hint::Board(_)) { "🧭" } else { "💡" }, c.title())}</b>
+                    <p>{c.text(&g, finger)}</p>
+                    <div class="row">
+                        <button class="btn" title="The title screen turns them on again" onclick={Callback::from({
+                            let ui = Rc::clone(&ui);
+                            move |_| ui.set_tips(false)
+                        })}>{"No more tips"}</button>
+                        <button class="btn accent" onclick={Callback::from(move |_| ui.mark_seen(c))}>{"Got it"}</button>
+                    </div>
                 </div>
             }
         });
