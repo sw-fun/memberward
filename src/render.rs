@@ -1,8 +1,8 @@
 #![allow(deprecated)]
 
 use crate::creep::Kind;
-use crate::game::{Game, Phase, BLAST_SECS};
-use crate::grid::{Boost, CELL_PX, FLAME, GRID_H, GRID_W, SPAWNS};
+use crate::game::{Game, Phase, BLAST_SECS, TURN_SECS};
+use crate::grid::{Boost, View, CELL_PX, FLAME, GRID_H, GRID_W, SPAWNS};
 use crate::path;
 use crate::colour::mix;
 use crate::tune::TUNE_SECS;
@@ -173,6 +173,23 @@ fn boost_letter(ctx: &CanvasRenderingContext2d, letter: &str, x: usize, y: usize
     let _ = ctx.fill_text(letter, ((x as f32 + 0.5) * p).into(), ((y as f32 + 0.69) * p).into());
 }
 
+/// How far the board has turned, 0 to 1.
+fn turned(g: &Game) -> f32 {
+    ((g.time - g.turned_at) / TURN_SECS).clamp(0.0, 1.0)
+}
+
+/// Columns a piece is away from its place while the board turns. Its depth
+/// swings round into view as if the board were a solid block.
+fn swing(g: &Game, pid: usize) -> f32 {
+    let t = turned(g);
+    let p = &g.grid.pieces[pid];
+    let (true, Some(&(x, _))) = (t < 1.0, p.cells.first()) else { return 0.0 };
+    let a = t * t * (3.0 - 2.0 * t) * std::f32::consts::FRAC_PI_2;
+    let to = x as f32 - FLAME.0 as f32;
+    let from = to + p.shift as f32;
+    from * a.cos() + to * a.sin() - to
+}
+
 /// Marks where the next wave enters and the route it will walk.
 fn draw_entrances(g: &Game, ctx: &CanvasRenderingContext2d) {
     for (i, edge) in g.entrances().into_iter().enumerate() {
@@ -233,15 +250,19 @@ fn draw_targets(g: &Game, ctx: &CanvasRenderingContext2d) {
 }
 
 pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
-    ctx.set_fill_style(&"#1a1512".into());
+    let front = g.grid.view == View::Front;
+    ctx.set_fill_style(&if front { "#1a1512" } else { "#11171c" }.into());
     let _ = ctx.fill_rect(0.0, 0.0, (GRID_W as f32 * CELL_PX).into(), (GRID_H as f32 * CELL_PX).into());
 
     for y in 0..GRID_H {
         for x in 0..GRID_W {
-            ctx.set_stroke_style(&"#2a221c".into());
+            ctx.set_stroke_style(&if front { "#2a221c" } else { "#1d2932" }.into());
             stroke_rect(ctx, x, y, 0.0);
         }
     }
+    text(ctx, if front { "FRONT VIEW" } else { "SIDE VIEW" }, 19.2, 20.72, 13.0, "rgba(232,220,200,0.45)", true);
+
+    ctx.set_global_alpha(turned(g).into());
 
     for y in 0..GRID_H {
         for x in 0..GRID_W {
@@ -256,10 +277,14 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
         }
     }
 
+    ctx.set_global_alpha(1.0);
+
     for (pid, piece) in g.grid.pieces.iter().enumerate() {
         if piece.cells.is_empty() {
             continue; // destroyed
         }
+        ctx.save();
+        let _ = ctx.translate((swing(g, pid) * CELL_PX).into(), 0.0);
         for (i, &(x, y)) in piece.cells.iter().enumerate() {
             let dmg_alpha = (piece.hp / piece.max_hp).clamp(0.25, 1.0);
             ctx.set_fill_style(&format!("rgba(90,70,50,{:.2})", dmg_alpha).into());
@@ -271,9 +296,6 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
             let b = boost.or(map_boost);
             if let Some(b) = b {
                 boost_mark(ctx, b, x, y, b.color());
-            }
-            if g.selected_tower.is_none() && pid == usize::MAX {
-                let _ = pid;
             }
         }
         if piece.hp < piece.max_hp {
@@ -287,6 +309,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
                 3.0.into(),
             );
         }
+        ctx.restore();
     }
 
     if g.time < g.chill_flame_until {
@@ -302,14 +325,23 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
         }
     }
 
-    if g.phase == Phase::Build {
-        draw_entrances(g, ctx);
+    if g.phase == Phase::Build && turned(g) >= 1.0 {
+        if g.grid.view == g.wave_view() {
+            draw_entrances(g, ctx);
+        } else {
+            let to = g.wave_view().name();
+            let note = format!("Wave {} comes from the {to}. Press T to turn the board.", g.wave + 1);
+            text(ctx, &note, 10.5, 19.4, 16.0, "#ffd54f", true);
+        }
     }
 
     draw_bard(g, ctx);
 
     for t in g.towers.iter().flatten() {
         let (x, y) = t.cell;
+        ctx.save();
+        let slide = g.grid.get(x, y).and_then(|c| c.piece).map_or(0.0, |pid| swing(g, pid));
+        let _ = ctx.translate((slide * CELL_PX).into(), 0.0);
         if g.selected_tower.map(|s| g.towers[s].as_ref().map(|st| st.cell) == Some(t.cell)).unwrap_or(false) {
             let range = g.tower_stats(t).range;
             circle(ctx, x as f32 + 0.5, y as f32 + 0.5, range);
@@ -355,6 +387,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
             circle(ctx, x as f32 + 0.5, y as f32 + 0.08, 0.08);
             let _ = ctx.fill();
         }
+        ctx.restore();
     }
 
     if g.armed() {

@@ -7,7 +7,7 @@ use yew::prelude::*;
 
 use crate::creep::{self, colour_mult, Kind};
 use crate::game::{BARD_MAX_HP, Game, Phase, Slot, UpgradeState, BOMB_COST};
-use crate::grid::{Boost, Piece, ALL_BOOSTS, CANVAS_PX, CELL_PX, FLAME, GRID_H, GRID_W};
+use crate::grid::{Boost, Piece, View, SPAWNS, ALL_BOOSTS, CANVAS_PX, CELL_PX, FLAME, GRID_H, GRID_W};
 use crate::profile::{unlock_level, xp_for_level, Lock, Profile};
 use crate::render;
 use crate::tower::{tower_def, Family, Path, Tower, ALL_FAMILIES};
@@ -331,6 +331,29 @@ fn piece_preview(p: &Piece) -> Html {
     }
 }
 
+/// A small map of the view the board is turned away from. It shows where the
+/// held piece would land there, and where the next wave comes in if it
+/// attacks that side.
+fn other_view_map(g: &Game) -> Html {
+    let cell = |(x, y): (usize, usize), color: &'static str| {
+        html! { <rect x={x.to_string()} y={y.to_string()} width="1" height="1" fill={color} /> }
+    };
+    let pieces = g.grid.other_cells().into_iter().map(|(c, tower)| {
+        let t = tower.and_then(|t| g.towers[t].as_ref());
+        cell(c, t.map_or("#8a6d4f", |t| t.family.ink(t.family.color())))
+    });
+    let coming = g.phase == Phase::Build && g.wave_view() != g.grid.view;
+    let entrances = g.entrances().into_iter().filter(|_| coming).map(|e| cell(SPAWNS[e], "#ff9a3c"));
+    html! {
+        <svg viewBox="0 0 21 21" width="74" height="74">
+            {for pieces}
+            {for entrances}
+            {for g.ghost_elsewhere().into_iter().map(|c| cell(c, "#69f078"))}
+            <circle cx="10.5" cy="10.5" r="1" fill="#efe6d2" />
+        </svg>
+    }
+}
+
 impl Component for App {
     type Message = Msg;
     type Properties = ();
@@ -420,6 +443,7 @@ impl Component for App {
                 let mut g = self.game.borrow_mut();
                 match k.as_str() {
                     "r" | "R" => g.rotate_hand(),
+                    "t" | "T" => g.turn(),
                     "Escape" => g.escape(),
                     " " => g.next_wave(),
                     _ => {}
@@ -909,6 +933,9 @@ impl Component for App {
                         <b>{format!("{} {}", if g.phase == Phase::Build { "Next: wave" } else { "Wave" }, next)}</b>
                         <small>{format!(" · hp x{:.1}, speed x{:.2}",
                             crate::waves::wave_hp_mult(next), crate::waves::wave_speed_mult(next))}</small>
+                        if crate::waves::view(next) == View::Side {
+                            <b class="sideways">{" · from the side"}</b>
+                        }
                         <div class="creeps">
                             {for wave_creeps}
                             if elites > 0 {
@@ -940,6 +967,17 @@ impl Component for App {
                                 </small>
                             })}
                         </div>
+                        <button class={if g.phase == Phase::Build && g.wave_view() != g.grid.view { "btn turn news" } else { "btn turn" }}
+                            disabled={g.phase != Phase::Build || g.over.is_some()}
+                            title={format!("The {} view. Every piece has a depth, so turning the board moves it. Green shows where the piece you hold would go. Turn between waves only.", g.grid.view.other().name())}
+                            onclick={Callback::from({
+                                let game = Rc::clone(&game);
+                                move |_| { game.borrow_mut().turn(); }
+                            })}
+                        >
+                            {other_view_map(&g)}
+                            <small>{format!("⟲ {} [T]", g.grid.view.other().name())}</small>
+                        </button>
                     </div>
                     {for piece_in_hand.map(|p| html! {
                         <div class="box actions"><span>{"Holding piece"}</span>{p}</div>
@@ -958,7 +996,7 @@ impl Component for App {
                         </div>
                     </details>
                     }
-                    <div class="hint">{"[R] rotate · [Esc] cancel / put back · [Space] wave"}</div>
+                    <div class="hint">{"[R] rotate · [T] turn board · [Esc] cancel / put back · [Space] wave"}</div>
                 </div>
                 </div>
                 {footer()}

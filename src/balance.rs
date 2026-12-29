@@ -2,7 +2,7 @@
 //! `cargo test --release balance -- --ignored --nocapture`
 
 use crate::game::{Game, Phase, UpgradeState};
-use crate::grid::{Piece, FLAME};
+use crate::grid::{Piece, View, FLAME};
 use crate::profile::Profile;
 use crate::tower::{tower_def, Family, Path, Tower, ALL_FAMILIES};
 use crate::waves::WIN_WAVE;
@@ -99,6 +99,10 @@ fn play(seed: u64, profile: Profile, mix: &[Family]) -> Game {
     let mut steps = 0;
     while g.over.is_none() && steps < 200_000 {
         if g.phase == Phase::Build {
+            // Its plan is for the front.
+            if g.grid.view == View::Side {
+                g.turn();
+            }
             build(&mut g, mix, &spots);
             while g.gold >= 40 + 60 && g.flame_hp < 15 {
                 g.repair_flame();
