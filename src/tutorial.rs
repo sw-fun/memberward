@@ -58,6 +58,14 @@ impl Step {
         }
     }
 
+    /// The same for a finger.
+    pub fn touch_text(self) -> String {
+        match self {
+            Step::Place => "The dots show where the pests will walk. Drag the shape onto the glowing squares, or tap them. Then tap Place, below.".into(),
+            _ => self.text().replace("Click", "Tap").replace("click", "tap").replace("Hover over", "Tap"),
+        }
+    }
+
     /// Names what glows, for the style sheet.
     pub fn class(self) -> &'static str {
         match self {

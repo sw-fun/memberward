@@ -615,6 +615,15 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
                 boost_mark(ctx, *b, x as usize, y as usize, b.color());
             }
         }
+        if g.touch {
+            // Firm edges: this is a thing to drag, not only a hint.
+            ctx.set_stroke_style(&(if valid { "#69f078" } else { "#ef5350" }).into());
+            ctx.set_line_width(4.0);
+            for &(dx, dy) in &piece.cells {
+                stroke_rect(ctx, (gx as i32 + dx as i32) as usize, (gy as i32 + dy as i32) as usize, 2.0);
+            }
+            ctx.set_line_width(1.0);
+        } else {
         text(
             ctx,
             &format!("R/r-click rotate, click to place (-{}g)", piece.cost()),
@@ -624,6 +633,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
             "#e8dcc8",
             true,
         );
+        }
     }
 
     if g.phase == Phase::Build && g.wave == 0 {

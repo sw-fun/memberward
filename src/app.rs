@@ -15,6 +15,7 @@ use crate::render;
 use crate::crescendo;
 use crate::sound::Sound;
 use crate::story::{self, Scene};
+use crate::touch;
 use crate::tutorial;
 use crate::tower::{tower_def, Family, Path, Tower, ALL_FAMILIES};
 use crate::upgrades::{self, TIERS};
@@ -54,6 +55,13 @@ struct Ui {
     lessons: Cell<Lessons>,
     /// The step whose target was last scrolled to.
     shown: Cell<Option<tutorial::Step>>,
+    /// The last touch or click was a finger's.
+    touch: Cell<bool>,
+    /// Where a finger went down on the board, where the shape was then, and
+    /// whether it has moved since.
+    drag: Cell<Option<((f32, f32), (usize, usize), bool)>>,
+    /// Something in hand waits for the board.
+    on_board: Cell<bool>,
     /// Sound is on. Without it the song waits instead of playing silently.
     sound: Cell<bool>,
     song: Cell<Song>,
@@ -264,9 +272,9 @@ fn tower_extras(g: &Game, t: &Tower) -> Html {
         .flat_map(|p| (1..=t.tiers[p as usize]).map(move |n| upgrades::upgrade(t.family, p, n).name))
         .collect();
     let mut now: Vec<String> = t.temporary.iter()
-        .map(|(c, until)| format!("{} ({}, {:.0}s left)", c.name(), c.effect(), (until - g.time).ceil())).collect();
+        .map(|(c, until)| format!("{} ({}, {:.0}s left)", c.name(), c.effect(), secs_left(g, *until))).collect();
     if t.family == Family::Yellow && g.overcharge_until > g.time {
-        now.push(format!("Overcharge (+50% dmg, {:.0}s left)", (g.overcharge_until - g.time).ceil()));
+        now.push(format!("Overcharge (+50% dmg, {:.0}s left)", secs_left(g, g.overcharge_until)));
     }
     if g.in_tune(t) {
         now.push("♪ in tune with the Bard (+25% dmg and fire rate)".into());
@@ -506,6 +514,22 @@ fn ctx_from(canvas: &HtmlCanvasElement) -> Option<web_sys::CanvasRenderingContex
 }
 
 /// Mouse position in game pixels; the canvas may be scaled down by CSS.
+/// Whole seconds until then. Adding up frames leaves a crumb over, which is
+/// not another second.
+fn secs_left(g: &Game, until: f32) -> f32 {
+    (until - g.time - 0.05).ceil()
+}
+
+/// Brings a part of the page into sight, if it isn't.
+fn scroll_to(css: &str) {
+    let target = web_sys::window().and_then(|w| w.document()).and_then(|d| d.query_selector(css).ok()?);
+    if let Some(target) = target {
+        let how = web_sys::ScrollIntoViewOptions::new();
+        how.set_block(web_sys::ScrollLogicalPosition::Nearest);
+        target.scroll_into_view_with_scroll_into_view_options(&how);
+    }
+}
+
 fn canvas_pos(e: &MouseEvent, canvas: &NodeRef) -> (f32, f32) {
     let shown = canvas.cast::<HtmlCanvasElement>().map(|c| c.client_width()).unwrap_or(0);
     let k = if shown > 0 { CANVAS_PX / shown as f32 } else { 1.0 };
@@ -692,16 +716,20 @@ impl Component for App {
             *raf.borrow_mut() = Some(f);
             self.schedule();
         }
+        // A finger picked something from the list below: show the board again.
+        let on_board = self.ui.touch.get() && {
+            let g = self.game.borrow();
+            g.hand.is_some() || g.armed()
+        };
+        if self.ui.on_board.replace(on_board) != on_board && on_board {
+            scroll_to(".board canvas");
+        }
         // On a small screen, what the next step points at may be out of sight.
         let step = (self.ui.lessons.get() == Lessons::On && self.ui.started.get() && self.ui.story.get().is_none())
             .then(|| tutorial::step(&self.game.borrow()));
         if self.ui.shown.replace(step) != step {
-            let target = step.and_then(tutorial::target)
-                .and_then(|css| web_sys::window()?.document()?.query_selector(css).ok()?);
-            if let Some(target) = target {
-                let how = web_sys::ScrollIntoViewOptions::new();
-                how.set_block(web_sys::ScrollLogicalPosition::Nearest);
-                target.scroll_into_view_with_scroll_into_view_options(&how);
+            if let Some(css) = step.and_then(tutorial::target) {
+                scroll_to(css);
             }
         }
     }
@@ -721,6 +749,8 @@ impl Component for App {
                     if self.ui.lessons.get() == Lessons::On && g.wave >= tutorial::LAST_WAVE {
                         self.ui.set_lessons(false);
                     }
+                    g.touch = self.ui.touch.get();
+                    touch::hold(&mut g);
                     let heard = g.take_sounds();
                     if self.ui.sound.get() {
                         self.ui.audio.play(&heard);
@@ -799,6 +829,7 @@ impl Component for App {
         let g = self.game.borrow();
         let game = Rc::clone(&self.game);
 
+        let finger = self.ui.touch.get();
         let on_mouse_down = {
             let game = Rc::clone(&game);
             let canvas = self.canvas.clone();
@@ -808,11 +839,16 @@ impl Component for App {
                 let (x, y) = canvas_pos(&e, &canvas);
                 // Right-click rotation is handled by oncontextmenu.
                 if e.button() == 0 {
+                    let finger = ui.touch.get();
+                    if finger && g.hand.is_some() && !g.armed() {
+                        return; // the drag took care of it
+                    }
                     ui.sound_box.set(false);
                     ui.walk_set.set(false);
                     if ui.menu.take() {
                         return; // a click beside the menu only closes it
                     }
+                    let (x, y) = if finger { touch::aim(&g, (x, y)) } else { (x, y) };
                     if let Some((x, y)) = ui.snap(&g, (x, y)) {
                         g.place_hand(x, y);
                     } else if g.asks_bard(x, y) {
@@ -838,6 +874,66 @@ impl Component for App {
                     g.ghost = Some(spot);
                 }
             })
+        };
+        // A finger drags the held shape from anywhere on the board, so that it
+        // needn't cover it. A tap moves the shape there.
+        let on_finger_down = {
+            let (game, canvas, ui) = (Rc::clone(&game), self.canvas.clone(), Rc::clone(&self.ui));
+            Callback::from(move |e: PointerEvent| {
+                ui.touch.set(e.pointer_type() == "touch");
+                let mut g = game.borrow_mut();
+                g.touch = ui.touch.get();
+                if !g.touch || g.hand.is_none() || g.over.is_some() || !e.is_primary() {
+                    return;
+                }
+                let at = canvas_pos(&e, &canvas);
+                if g.armed() {
+                    let (x, y) = touch::aim(&g, at);
+                    if g.is_target((x / CELL_PX) as usize, (y / CELL_PX) as usize) {
+                        return;
+                    }
+                    g.cancel_modes(); // back to the shape
+                }
+                touch::hold(&mut g);
+                ui.drag.set(g.stage.map(|from| (at, from, false)));
+            })
+        };
+        let on_finger_move = {
+            let (game, canvas, ui) = (Rc::clone(&game), self.canvas.clone(), Rc::clone(&self.ui));
+            Callback::from(move |e: PointerEvent| {
+                let Some((start, from, moved)) = ui.drag.get() else { return };
+                let at = canvas_pos(&e, &canvas);
+                let by = (((at.0 - start.0) / CELL_PX).round() as i32, ((at.1 - start.1) / CELL_PX).round() as i32);
+                if moved || by != (0, 0) {
+                    ui.drag.set(Some((start, from, true)));
+                    touch::drag(&mut game.borrow_mut(), from, by);
+                }
+            })
+        };
+        let on_finger_up = {
+            let (game, ui) = (Rc::clone(&game), Rc::clone(&self.ui));
+            Callback::from(move |_: PointerEvent| {
+                let Some((at, _, false)) = ui.drag.take() else { return };
+                ui.sound_box.set(false);
+                ui.walk_set.set(false);
+                if ui.menu.take() {
+                    return; // this tap only closes the menu
+                }
+                let mut g = game.borrow_mut();
+                let cell = ((at.0 / CELL_PX) as usize, (at.1 / CELL_PX) as usize);
+                if let Some(spot) = ui.snap(&g, at) {
+                    touch::drag(&mut g, spot, (0, 0));
+                } else if cell == g.grid.bard {
+                    g.selected_tower = None;
+                    ui.menu.set(true);
+                } else {
+                    touch::centre_on(&mut g, cell);
+                }
+            })
+        };
+        let on_finger_lost = {
+            let ui = Rc::clone(&self.ui);
+            Callback::from(move |_: PointerEvent| ui.drag.set(None))
         };
         let on_mouse_leave = {
             let game = Rc::clone(&game);
@@ -938,8 +1034,8 @@ impl Component for App {
                 </section>
             }
         };
-        let left = |name: &str, until: f32| (until > g.time).then(|| format!("{name} {:.0}s", (until - g.time).ceil()));
-        let mut all_now: Vec<String> = left("Overcharge", g.overcharge_until).into_iter().collect();
+        let left = |name: &str, until: f32| (until > g.time).then(|| format!("{name} {:.0}s", secs_left(&g, until)));
+        let mut all_now: Vec<String> = left("Overcharge", g.overcharge_until).into_iter().chain(left("Frost Nova", g.frost_until)).collect();
         if g.gold_bonus > 0 {
             all_now.push(format!("+{} gold per kill this wave", g.gold_bonus));
         }
@@ -951,7 +1047,7 @@ impl Component for App {
         let tower_menu = g.selected_tower.filter(|_| g.over.is_none() && !self.ui.menu.get())
             .and_then(|i| g.towers[i].as_ref()).map(|t| tower_menu(&g, t, &game));
 
-        let piece_in_hand = g.hand.as_ref().map(|p| {
+        let piece_in_hand = g.hand.as_ref().filter(|_| !self.ui.touch.get()).map(|p| {
             let game = Rc::clone(&game);
             let back = Rc::clone(&game);
             let cost = p.cost();
@@ -1054,6 +1150,7 @@ impl Component for App {
 
         // Tooltip for the tower and markers under the mouse, kept inside the board.
         let board_tip = g.ghost
+            .filter(|_| !finger || !g.armed() && g.hand.is_none())
             .filter(|_| step != Some(tutorial::Step::Place) || !g.ghost_valid())
             .filter(|c| g.over.is_none() && g.selected_tower.and_then(|i| g.towers[i].as_ref()).map(|t| t.cell) != Some(*c)).and_then(|(x, y)| {
             let boosts = g.boosts_at(x, y);
@@ -1162,7 +1259,29 @@ impl Component for App {
         let bubble = g.bubble().filter(|_| !g.pending_walk && !self.ui.menu.get() && tower_menu.is_none()).filter(|_| g.over.is_some() || !g.ghost.is_some_and(under));
 
         // Says what the board is waiting for. It moves out of the way of the mouse.
-        let mode = g.mode_text().map(|t| {
+        // In reach of the thumb, whatever part of the page is in sight.
+        let act = |f: fn(&mut Game)| {
+            let game = Rc::clone(&game);
+            Callback::from(move |_: MouseEvent| f(&mut game.borrow_mut()))
+        };
+        let thumb_bar = (finger && g.over.is_none() && (g.armed() || g.hand.is_some())).then(|| match g.mode_text() {
+            Some(t) => html! {
+                <div class="thumb">
+                    <b>{t.replace("click", "tap")}</b>
+                    <button class="btn" onclick={act(Game::cancel_modes)}>{if g.pending_upgrade.is_some() { "✓ Done" } else { "✕ Cancel" }}</button>
+                </div>
+            },
+            None => html! {
+                <div class="thumb">
+                    <button class="btn warn" onclick={act(touch::turn)}>{"⤾ Turn"}</button>
+                    <button class="btn accent go" disabled={!g.ghost_valid()} onclick={act(touch::place)}>
+                        {if g.ghost_valid() { "✓ Place" } else { "Doesn't fit here" }}
+                    </button>
+                    <button class="btn" onclick={act(Game::return_hand)}>{"✕ Put back"}</button>
+                </div>
+            },
+        });
+        let mode = g.mode_text().filter(|_| !finger).map(|t| {
             let low = g.ghost.map(|(_, y)| y < 4).unwrap_or(false);
             html! {
                 <div class={if low { "mode low" } else { "mode" }}>
@@ -1483,7 +1602,7 @@ impl Component for App {
             html! {
                 <div class="box lesson" role="status">
                     <b>{format!("🎓 {}", s.title(&g))}</b>
-                    <p>{s.text()}</p>
+                    <p>{if finger { s.touch_text() } else { s.text().to_string() }}</p>
                     <button class={classes!("btn", done.then_some("accent"))} onclick={lessons(false)}>
                         {if done { "Play on" } else { "Skip the lessons" }}
                     </button>
@@ -1497,7 +1616,12 @@ impl Component for App {
         });
 
         html! {
-            <div class={classes!("game", step.map(|s| s.class()))}>
+            <div class={classes!("game", step.map(|s| s.class()), finger.then_some("finger"), (finger && g.hand.is_some()).then_some("holding"))}
+                onpointerdown={Callback::from({
+                    let ui = Rc::clone(&self.ui);
+                    move |e: PointerEvent| ui.touch.set(e.pointer_type() == "touch")
+                })}>
+                {thumb_bar.unwrap_or_default()}
                 {title.unwrap_or_default()}
                 {story.unwrap_or_default()}
                 {offer.unwrap_or_default()}
@@ -1589,6 +1713,10 @@ impl Component for App {
                     onmousedown={on_mouse_down}
                     onmousemove={on_mouse_move}
                     onmouseleave={on_mouse_leave}
+                    onpointerdown={on_finger_down}
+                    onpointermove={on_finger_move}
+                    onpointerup={on_finger_up}
+                    onpointercancel={on_finger_lost}
                     oncontextmenu={on_ctx}
                 ></canvas>
                 {for glow}
