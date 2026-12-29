@@ -1,46 +1,18 @@
-name: Deploy to GitHub Pages
+name: Test
 
 on:
   push:
     branches: [main]
-  workflow_dispatch:
+  pull_request:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: true
 
 jobs:
-  build:
+  test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
       - uses: swatinem/rust-cache@v2
-      - name: Test
-        run: cargo test --locked
-      - name: Install trunk
-        run: cargo install trunk --locked || trunk --version
-      - name: Build
-        run: trunk build --release --public-url "/the-bard-dimensional/"
-        env:
-          BUILD_HOST: github-actions
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist
-
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      - run: cargo test --locked
