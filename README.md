@@ -9,6 +9,10 @@ then place towers on your pieces to defend the Flame at the center. Built with R
 
 ![Wave 9 in progress: towers on a maze of blocks firing at creeps around the Flame](images/gameplay.png)
 
+The Research screen, where towers you use unlock upgrades:
+
+![Research screen: bought upgrades have a green check, available ones show a price, locked ones say "need XP"](images/research.png)
+
 ## How to play
 
 - **Flame** (center) starts at 20 HP. Creeps walk from the map edges toward it. If it hits 0, you lose.
@@ -34,9 +38,6 @@ then place towers on your pieces to defend the Flame at the center. Built with R
     unlocked, then shows its gold price, or a green check once a tower on the board has it. Hover for details.
     To buy an upgrade, click it, then click a tower blinking green on the board (`Esc` cancels). You can also
     click a tower first and use the buttons in the sidebar.
-
-    ![Research screen: bought upgrades have a green check, available ones show a price, locked ones say "need XP"](images/research.png)
-
 - **Waves** get tougher: more hp each wave, faster creeps from wave 6, gold-ringed elites (2.2x hp, double
   gold and xp) from wave 8, and two bosses on wave 20.
 - **Bomb** (60g): click a block or tower; after a 3s fuse that one square is cleared, tower included, no
