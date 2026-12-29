@@ -195,6 +195,9 @@ footer .sep { opacity: 0.6; }
 .title img { height: min(300px, 45vh); }
 .title h1 { margin: 8px 0 4px; font: italic 30px Georgia, serif; color: #efe6d2; }
 .title .row { justify-content: center; }
+.title .btn { min-width: 96px; min-height: 40px; font-size: 15px; }
+.sound-choice { display: flex; gap: 8px; align-items: center; justify-content: center; margin: 10px 0 12px; font-size: 15px; cursor: pointer; }
+.sound-choice input { width: 20px; height: 20px; margin: 0; accent-color: #ff9a3c; }
 /* The story's pages keep one size, so the buttons stay under the mouse. */
 .story .performance { box-sizing: border-box; width: min(620px, 100vw - 16px); }
 .story .scene { height: min(230px, 32vh); display: flex; flex-wrap: wrap; align-content: center; align-items: center; justify-content: center; gap: 10px 18px; }

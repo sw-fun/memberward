@@ -118,7 +118,7 @@ fn save_profile(p: &Profile) {
 
 fn load_sound() -> bool {
     let saved = storage().and_then(|s| s.get_item(SOUND_KEY).ok()?);
-    saved.as_deref() != Some("off")
+    saved.as_deref() == Some("on") // off until asked for
 }
 
 fn load_effects() -> f32 {
@@ -1524,39 +1524,39 @@ impl Component for App {
         // Asked on every visit: browsers allow sound only after a click.
         let title = (!self.ui.started.get()).then(|| {
             let new_player = g.profile.xp == 0;
-            let choice = |on: bool, text: &'static str| {
+            let on = self.ui.sound.get();
+            // Every choice stays in sight; only these three leave the screen.
+            let go = |f: fn(&Ui, bool)| {
                 let ui = Rc::clone(&self.ui);
-                let last = on == self.ui.sound.get();
-                html! {
-                    <button class={classes!("btn", last.then_some("accent"))} ref={if last { self.choice.clone() } else { NodeRef::default() }}
-                        onclick={Callback::from(move |_| {
-                            ui.set_sound(on);
-                            ui.begin(false, new_player);
-                        })}>{text}</button>
-                }
+                Callback::from(move |_: MouseEvent| {
+                    ui.set_sound(ui.sound.get()); // this click lets the browser play it
+                    f(&ui, new_player);
+                })
+            };
+            let toggle = {
+                let ui = Rc::clone(&self.ui);
+                Callback::from(move |e: Event| {
+                    let input: HtmlInputElement = e.target_unchecked_into();
+                    ui.set_sound(input.checked());
+                })
             };
             html! {
-                <div class="stage title" role="dialog" aria-label="Sound">
+                <div class="stage title" role="dialog" aria-label="The Bard Dimensional">
                     <div class="performance">
                         <img src="art/bard-standing.webp" alt="The Bard, playing a lute" />
                         <h1>{"The Bard Dimensional"}</h1>
-                        <p>{"The Bard would sing for thee. Shall there be sound?"}</p>
-                        <div class="row">
-                            {choice(true, "🔊 Play with sound")}
-                            {choice(false, "🔇 Play without sound")}
-                        </div>
+                        <label class="sound-choice">
+                            <input type="checkbox" checked={on} onchange={toggle} />
+                            {if on { "🔊 Sound: the Bard would sing for thee" } else { "🔇 Sound: the Bard would sing for thee" }}
+                        </label>
                         <div class="row">
                             <button class="btn" onclick={Callback::from({
                                 let ui = Rc::clone(&self.ui);
                                 move |_| ui.story.set(Some(0))
-                            })}>{"📖 The story"}</button>
-                            <button class="btn" onclick={Callback::from({
-                                let ui = Rc::clone(&self.ui);
-                                move |_| {
-                                    ui.set_sound(ui.sound.get()); // this click allows it
-                                    ui.begin(true, new_player);
-                                }
-                            })}>{"🎓 Learn to play"}</button>
+                            })}>{"📖 Intro"}</button>
+                            <button class="btn" onclick={go(|ui, new_player| ui.begin(true, new_player))}>{"🎓 Tutorial"}</button>
+                            <button class="btn accent" ref={self.choice.clone()}
+                                onclick={go(|ui, new_player| ui.begin(false, new_player))}>{"▶ Play"}</button>
                         </div>
                     </div>
                 </div>
