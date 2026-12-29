@@ -46,7 +46,7 @@ const START: Line = own("Set stone by stone, and bend the road about;\nA longer 
 const SIDE_GATE: Line = own("Two gates may gape where only one did yawn;\nGuard well the side, or half my bark is gone.");
 const TURNED: Line = own("The world turns sidewise, and my foes turn too;\nMend thou the gaps before they wander through.");
 const ELITES: Line = own("Some wear a ring of gold, and slow to fall;\nTwice rich are they, and toughest of them all.");
-const CLIMB: Line = own("Up, roots, and over! What's a wall to me?\nThe long way round is theirs who'd gnaw a tree.");
+const CLIMB: Line = own("Up, roots, and over! Walls are naught to bark;\nLet them that gnaw go round, and miss their mark.");
 const BOSS_FALLS: Line = own("The queen is felled, her chambers all undone!\nCome, tune the lute, and sing of what is won.");
 
 const CALM: [Line; 9] = [

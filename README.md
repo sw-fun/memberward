@@ -4,7 +4,7 @@ A 2D tower defense game. Rotate and drop pieces to build the maze, place towers 
 at the center, and unlock new towers and upgrades as you play. Built with Rust + Yew + WASM.
 
 <p>
-  <img src="art/bard-standing.webp" alt="The Bard, a pale walking tree in a ragged robe, playing a lute" height="300">
+  <img src="art/bard-standing.webp" alt="The Bard, a pale being of bark and roots in a ragged robe, playing a lute" height="300">
   <img src="art/bard-walking.webp" alt="The Bard walking, lute slung over one shoulder" height="300">
 </p>
 
@@ -19,6 +19,17 @@ Inspired by Desktop Tower Defense, Vector Tower Defense, Bloons Tower Defense, E
 The Research screen, where towers you use unlock upgrades:
 
 ![Research screen: bought upgrades have a green check, available ones show a price, locked ones say "need XP"](images/research.png)
+
+## The story
+
+Before there were colours, there was a song. Its singers had bark for skin, vines for sinew and roots for feet, and
+they walked from one dimension to the next. Now only one is left. It has forgotten its name, so we call it the Bard.
+
+Pests that plague old wood have followed it here. Each verse of its song holds one colour in the world, and when the
+song ends, the colours go with it. The Bard cannot fight, but stone remembers music, and it answers. Keep the Bard
+singing through twenty waves, and the colours will stay.
+
+The game tells this before your first game, and again from the title screen.
 
 ## How to play
 
