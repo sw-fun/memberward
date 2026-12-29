@@ -98,6 +98,11 @@ impl Audio {
         *self.out.borrow_mut() = Some(Out { ctx, effects, music: music_out });
     }
 
+    /// Whether a click or key has let it play yet.
+    pub fn awake(&self) -> bool {
+        self.out.borrow().as_ref().is_some_and(|o| o.ctx.state() == web_sys::AudioContextState::Running)
+    }
+
     pub fn set_volume(&self, volume: f32) {
         if let Some(out) = self.out.borrow().as_ref() {
             out.effects.gain().set_value(volume);
