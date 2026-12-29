@@ -80,7 +80,8 @@ This is the design outline. The [README](../README.md) has the current rules and
 9. **Progress between games**
    - Kills earn xp; player levels unlock towers and higher upgrade tiers.
    - Towers that hit creeps earn mastery, which unlocks that family's upgrades one at a time.
-   - The Research screen shows what is unlocked; pick an upgrade there, then click a tower.
+   - The Research screen shows what is unlocked; pick an upgrade there, then brush it onto towers.
+   - A tower's own menu on the board sells the same upgrades, several tiers at a time.
 
 ## Milestones
 

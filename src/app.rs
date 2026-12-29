@@ -7,7 +7,7 @@ use yew::prelude::*;
 
 use crate::audio::Audio;
 use crate::creep::{self, colour_mult, Kind};
-use crate::game::{SPEEDS, WALK_STEPS, BARD_MAX_HP, Game, Phase, Slot, UpgradeState, BOMB_COST};
+use crate::game::{SPEEDS, WALK_STEPS, BARD_MAX_HP, Game, Phase, Slot, BOMB_COST};
 use crate::grid::{Boost, Piece, View, SPAWNS, ALL_BOOSTS, CANVAS_PX, CELL_PX, GRID_H, GRID_W};
 use crate::profile::{unlock_level, xp_for_level, Lock, Profile};
 use crate::render;
@@ -39,6 +39,8 @@ struct Ui {
     bard: Cell<bool>,
     /// The Bard was clicked and asks what to do; the game is paused meanwhile.
     menu: Cell<bool>,
+    /// A walk was just chosen: offer the song too, until the next click.
+    walk_set: Cell<bool>,
     /// It sings the walking song, not the lute song.
     road: Cell<bool>,
     /// Past the title screen, whose click also lets the browser play sound.
@@ -112,6 +114,11 @@ impl Ui {
         }
     }
 
+    fn close_research(&self) {
+        self.research.set(false);
+        self.confirm_reset.set(false);
+    }
+
     fn open_song(&self, road: bool) {
         self.road.set(road);
         self.song.set(Song::Waiting);
@@ -130,15 +137,8 @@ fn lock_text(lock: Lock, family: Family) -> String {
     }
 }
 
-/// Tooltip for an unlocked upgrade.
-fn upgrade_tip(
-    f: Family,
-    path: Path,
-    tier: u8,
-    cost: i32,
-    (owned, built): (usize, usize),
-    offer: &Result<(), String>,
-) -> Html {
+/// Tooltip for an unlocked upgrade: its price, and what a click does or why not.
+fn upgrade_tip(f: Family, path: Path, tier: u8, price: String, click: Result<&'static str, String>) -> Html {
     let up = upgrades::upgrade(f, path, tier);
     let mut t = Tower::new(f, (0, 0));
     t.tiers[path as usize] = tier - 1;
@@ -170,17 +170,115 @@ fn upgrade_tip(
             if tier == 3 {
                 <div><small>{format!("Closes the {} path past tier 2.", path.other().name())}</small></div>
             }
-            <div class="tip-cost">{if owned == 0 {
-                format!("{cost}g per tower.")
-            } else {
-                format!("✓ On {owned} of {built} {} tower{}. {cost}g each.", f.name(),
-                    if built > 1 { "s" } else { "" })
-            }}</div>
-            {match offer {
-                Ok(()) => html! { <div class="tip-go">{"Click, then pick a tower on the board."}</div> },
+            <div class="tip-cost">{price}</div>
+            {match click {
+                Ok(how) => html! { <div class="tip-go">{how}</div> },
                 Err(why) => html! { <div class="tip-no">{why}</div> },
             }}
         </>
+    }
+}
+
+/// Keeps the tooltips of the outer slots in a row of four on the screen.
+fn tip_side(tier: u8) -> &'static str {
+    match tier {
+        1 => "tip",
+        3 | 4 => "tip end",
+        _ => "tip mid",
+    }
+}
+
+/// The selected tower's menu, beside it on the board: its 8 upgrades to buy
+/// or to take on the brush, and selling.
+fn tower_menu(g: &Game, t: &Tower, game: &Rc<RefCell<Game>>) -> Html {
+    let act = |f: fn(&mut Game)| {
+        let game = Rc::clone(game);
+        Callback::from(move |_: MouseEvent| f(&mut game.borrow_mut()))
+    };
+    let stats = g.tower_stats(t);
+    let f = t.family;
+    let rows = [(Path::Power, "1"), (Path::Reach, "2")].into_iter().map(|(path, key)| {
+        let slots = (1..=TIERS as u8).map(move |tier| {
+            let side = tip_side(tier);
+            if let Slot::Locked(lock) = g.research_slot(f, path, tier) {
+                return html! {
+                    <div class="slot locked"><small>{"need XP"}</small><div class={side}>{lock_text(lock, f)}</div></div>
+                };
+            }
+            let up = (f, path, tier);
+            let have = t.tiers[path as usize];
+            let total = g.cost_up_to(t, path, tier);
+            let price = match &total {
+                Ok(cost) if tier > have + 1 => format!("{cost}g for tiers {} to {tier}.", have + 1),
+                Ok(cost) => format!("{cost}g."),
+                Err(_) => format!("{}g.", upgrades::cost(f, tier)),
+            };
+            let click = match &total {
+                Ok(cost) if *cost > g.gold => Err(format!("You need {}g more.", cost - g.gold)),
+                Ok(_) => Ok("Click to buy for this tower."),
+                Err(why) => Err(format!("{why}.")),
+            };
+            let brush = g.upgrade_offer(up);
+            let (buyer, brusher) = (Rc::clone(game), Rc::clone(game));
+            html! {
+                <div class="pick">
+                    <button class={if click.is_ok() { "slot" } else { "slot off" }}
+                        aria-disabled={click.is_err().to_string()}
+                        style={format!("border-color:{}", path.color())}
+                        onclick={Callback::from(move |_: MouseEvent| buyer.borrow_mut().upgrade_up_to(path, tier))}
+                    >
+                        <span>{upgrades::upgrade(f, path, tier).name}</span>
+                        {match &total {
+                            _ if tier <= have => html! { <b class="owned">{"✓"}</b> },
+                            Ok(cost) => html! { <b class="price">{format!("{cost}g")}</b> },
+                            Err(_) => html! { <small>{"closed"}</small> },
+                        }}
+                        <div class={side}>{upgrade_tip(f, path, tier, price, click)}</div>
+                    </button>
+                    <button class="btn brush" disabled={brush.is_err()}
+                        aria-label={format!("Brush {} onto other towers", upgrades::upgrade(f, path, tier).name)}
+                        title={match &brush {
+                            Ok(()) => format!("Brush: click towers to give each {} for {}g",
+                                upgrades::upgrade(f, path, tier).name, upgrades::cost(f, tier)),
+                            Err(why) => why.clone(),
+                        }}
+                        onclick={Callback::from(move |_: MouseEvent| { brusher.borrow_mut().start_upgrade(up); })}
+                    >{"🖌"}</button>
+                </div>
+            }
+        });
+        html! {
+            <>
+                <small class="path" style={format!("color:{}", path.color())}>{format!("{} [{key}] buys the next", path.name())}</small>
+                <div class={if path == Path::Reach { "slots low" } else { "slots" }}>{for slots}</div>
+            </>
+        }
+    });
+    // Beside the tower, on the side with more room.
+    let pct = |n: usize, of: usize| n as f32 * 100.0 / of as f32;
+    let (x, y) = t.cell;
+    let h = if x < GRID_W / 2 { ("left", pct(x + 1, GRID_W)) } else { ("right", pct(GRID_W - x, GRID_W)) };
+    let v = if y < GRID_H / 2 { ("top", pct(y, GRID_H)) } else { ("bottom", pct(GRID_H - 1 - y, GRID_H)) };
+    html! {
+        <div class={if y < GRID_H / 2 { "tower-menu" } else { "tower-menu up" }} role="dialog"
+            aria-label={format!("{} tower", f.name())}
+            style={format!("{}:calc({}% + 4px);{}:{}%", h.0, h.1, v.0, v.1)}>
+            <div class="row">
+                {shape_icon(f, t.shade().1, 20)}
+                <b style={format!("color:{}", f.ink(t.shade().1))}>{format!("{} tower", f.name())}</b>
+                <button class="btn close" title="Close [Esc]" aria-label="Close" onclick={act(|g| g.selected_tower = None)}>{"✕"}</button>
+            </div>
+            <small>{format!("dmg {:.1} | {:.1}/s | range {:.1}", stats.hit.dmg, stats.rate, stats.range)}</small>
+            {for rows}
+            <div class="row foot">
+                {for g.brush_choice().map(|(_, path, tier)| html! {
+                    <button class="btn" title="Take this upgrade from tower to tower" onclick={act(Game::toggle_brush)}>
+                        {format!("🖌 Brush {} [B]", upgrades::upgrade(f, path, tier).name)}
+                    </button>
+                })}
+                <button class="btn sell" onclick={act(Game::sell_tower)}>{format!("Sell (+{}g)", t.sale_price())}</button>
+            </div>
+        </div>
     }
 }
 
@@ -191,12 +289,7 @@ fn research_view(g: &Game, pick: &Callback<(Family, Path, u8)>) -> Html {
     let cards = ALL_FAMILIES.into_iter().filter(|f| p.has_tower(*f)).map(|f| {
         let slots = [Path::Power, Path::Reach].into_iter().flat_map(|path| {
             (1..=TIERS as u8).map(move |tier| {
-                // Keep tooltips inside the screen on the outer cards.
-                let side = match tier {
-                    1 => "tip",
-                    3 | 4 => "tip end",
-                    _ => "tip mid",
-                };
+                let side = tip_side(tier);
                 match g.research_slot(f, path, tier) {
                     Slot::Locked(lock) => html! {
                         <div class="slot locked">
@@ -219,7 +312,12 @@ fn research_view(g: &Game, pick: &Callback<(Family, Path, u8)>) -> Html {
                             } else {
                                 <b class="price">{format!("{cost}g")}</b>
                             }
-                            <div class={side}>{upgrade_tip(f, path, tier, cost, (owned, built), &offer)}</div>
+                            <div class={side}>{upgrade_tip(f, path, tier, if owned == 0 {
+                                format!("{cost}g per tower.")
+                            } else {
+                                format!("✓ On {owned} of {built} {} tower{}. {cost}g each.", f.name(),
+                                    if built > 1 { "s" } else { "" })
+                            }, offer.map(|_| "Click, then click towers on the board."))}</div>
                         </button>
                         }
                     }
@@ -440,6 +538,10 @@ impl Component for App {
                     // Don't also scroll or press the focused button.
                     e.prevent_default();
                 }
+                // Holding a key must not keep spending gold.
+                if e.repeat() && matches!(e.key().as_str(), "1" | "2" | "b" | "B") {
+                    return;
+                }
                 key_link.send_message(Msg::Key(e.key()));
             },
         ));
@@ -514,15 +616,20 @@ impl Component for App {
                     return false;
                 }
                 if self.ui.research.get() {
-                    if k == "Escape" {
-                        self.ui.research.set(false);
+                    match k.as_str() {
+                        "Escape" => self.ui.close_research(),
+                        " " => {
+                            self.ui.close_research();
+                            self.game.borrow_mut().next_wave();
+                        }
+                        _ => {}
                     }
                     return false;
                 }
                 if self.ui.menu.take() && k == "Escape" {
                     return false;
                 }
-                if k == "Escape" && self.ui.sound_box.take() {
+                if k == "Escape" && (self.ui.sound_box.take() || self.ui.walk_set.take()) {
                     return false;
                 }
                 let mut g = self.game.borrow_mut();
@@ -530,6 +637,9 @@ impl Component for App {
                     "m" | "M" => self.ui.set_sound(!self.ui.sound.get()),
                     "r" | "R" => g.rotate_hand(),
                     "t" | "T" => g.turn(),
+                    "b" | "B" => g.toggle_brush(),
+                    "1" => g.upgrade_next(Path::Power),
+                    "2" => g.upgrade_next(Path::Reach),
                     "Escape" => g.escape(),
                     " " => g.next_wave(),
                     _ => {}
@@ -553,6 +663,7 @@ impl Component for App {
                 // Right-click rotation is handled by oncontextmenu.
                 if e.button() == 0 {
                     ui.sound_box.set(false);
+                    ui.walk_set.set(false);
                     if ui.menu.take() {
                         return; // a click beside the menu only closes it
                     }
@@ -560,7 +671,9 @@ impl Component for App {
                         g.selected_tower = None;
                         ui.menu.set(true);
                     } else {
+                        let choosing = g.pending_walk;
                         g.click(x, y);
+                        ui.walk_set.set(choosing && !g.pending_walk && g.goal.is_some());
                     }
                 }
             })
@@ -647,58 +760,8 @@ impl Component for App {
             });
         }
 
-        let tower_panel = g.selected_tower.and_then(|i| g.towers[i].clone()).map(|t| {
-            let stats = g.tower_stats(&t);
-            let paths = [Path::Power, Path::Reach].into_iter().map(|path| {
-                let have = t.tiers[path as usize];
-                let named = |tier: u8, extra: String| {
-                    let up = upgrades::upgrade(t.family, path, tier);
-                    (format!("{}{extra}", up.name), up.desc())
-                };
-                let (ready, (title, detail)) = match g.upgrade_state(&t, path) {
-                    UpgradeState::Ready { tier, cost } => {
-                        (g.gold >= cost, named(tier, format!(" ({cost}g)")))
-                    }
-                    UpgradeState::Locked(lock) => {
-                        (false, ("🔒 Need XP".into(), lock_text(lock, t.family)))
-                    }
-                    UpgradeState::Blocked => {
-                        (false, ("Path closed".into(), format!("{} is past tier 2", path.other().name())))
-                    }
-                    UpgradeState::Maxed => (false, ("Fully upgraded".into(), String::new())),
-                };
-                let game = Rc::clone(&game);
-                html! {
-                    <button class="btn upgrade" disabled={!ready}
-                        style={format!("border-color:{}", path.color())}
-                        onclick={Callback::from(move |_| game.borrow_mut().upgrade_tower(path))}
-                    >
-                        <span class="pips">{for (0..TIERS as u8).map(|i| html! {
-                            <i style={if i < have { format!("background:{}", path.color()) } else { String::new() }}></i>
-                        })}</span>
-                        <b>{title}</b>
-                        <small>{detail}</small>
-                    </button>
-                }
-            });
-            html! {
-                <div class="panel">
-                    <div class="row">
-                        <b style={format!("color:{}", t.family.ink(t.shade().1))}>{format!("{} tower", t.family.name())}</b>
-                        <small>{format!("dmg {:.1} | {:.1}/s | range {:.1}", stats.hit.dmg, stats.rate, stats.range)}</small>
-                        <button class="btn sell"
-                            onclick={Callback::from({
-                                let game = Rc::clone(&game);
-                                move |_| {
-                                    game.borrow_mut().sell_tower();
-                                }
-                            })}
-                        >{format!("Sell (+{}g)", t.sale_price())}</button>
-                    </div>
-                    <div class="grid2">{for paths}</div>
-                </div>
-            }
-        });
+        let tower_menu = g.selected_tower.filter(|_| g.over.is_none() && !self.ui.menu.get())
+            .and_then(|i| g.towers[i].as_ref()).map(|t| tower_menu(&g, t, &game));
 
         let piece_in_hand = g.hand.as_ref().map(|p| {
             let game = Rc::clone(&game);
@@ -789,7 +852,7 @@ impl Component for App {
                             })}
                         >{"Close"}</button>
                     </div>
-                    <div class="howto">{"To buy an upgrade: click it here, then click a tower blinking green on the board."}</div>
+                    <div class="howto">{"Click an upgrade to take it on a brush, then click every tower that should get it. For one tower, click it on the board: its menu has the same upgrades."}</div>
                     {research_view(&g, &pick)}
                 </div>
             }
@@ -799,12 +862,19 @@ impl Component for App {
         offer_boosts.dedup();
 
         // Tooltip for the tower and markers under the mouse, kept inside the board.
-        let board_tip = g.ghost.filter(|_| g.over.is_none()).and_then(|(x, y)| {
+        let board_tip = g.ghost
+            .filter(|c| g.over.is_none() && g.selected_tower.and_then(|i| g.towers[i].as_ref()).map(|t| t.cell) != Some(*c)).and_then(|(x, y)| {
             let boosts = g.boosts_at(x, y);
             let slot = g.grid.get(x, y).and_then(|c| c.tower);
             let tower = slot.and_then(|i| g.towers[i].as_ref()).map(|t| {
                 let stats = g.tower_stats(t);
-                let fit = g.pending_upgrade.map(|up| g.upgrade_fit(t, up));
+                // Short while brushing, so the towers next to it stay in view.
+                if let Some(up) = g.pending_upgrade {
+                    return match g.upgrade_fit(t, up) {
+                        Ok(()) => html! { <div class="tip-go">{"Click to give this tower the upgrade"}</div> },
+                        Err(why) => html! { <div class="tip-no">{why}</div> },
+                    };
+                }
                 let level = match t.tiers {
                     [0, 0] => String::new(),
                     [red, blue] => format!(" · Power {red} / Reach {blue}"),
@@ -823,11 +893,6 @@ impl Component for App {
                             <div class="in-tune">{"♪ In tune with the Bard: +25% damage and fire rate"}</div>
                         }
                         {matchups(t.shade().1, next)}
-                        {match fit {
-                            Some(Ok(())) => html! { <div class="tip-go">{"Click to upgrade this tower"}</div> },
-                            Some(Err(why)) => html! { <div class="tip-no">{why}</div> },
-                            None => html! {},
-                        }}
                         </div>
                     </div>
                 }
@@ -897,14 +962,14 @@ impl Component for App {
         let bubble_at = format!("left:{}%;bottom:{}%",
             (g.grid.bard.0 as f32 + 0.5) * 100.0 / GRID_W as f32,
             (GRID_H as f32 - g.grid.bard.1 as f32 + 1.4) * 100.0 / GRID_H as f32);
-        let bubble = g.bubble().filter(|_| !g.pending_walk && !self.ui.menu.get()).filter(|_| g.over.is_some() || !g.ghost.is_some_and(under));
+        let bubble = g.bubble().filter(|_| !g.pending_walk && !self.ui.menu.get() && tower_menu.is_none()).filter(|_| g.over.is_some() || !g.ghost.is_some_and(under));
 
         // Says what the board is waiting for. It moves out of the way of the mouse.
         let mode = g.mode_text().map(|t| {
             let low = g.ghost.map(|(_, y)| y < 4).unwrap_or(false);
             html! {
                 <div class={if low { "mode low" } else { "mode" }}>
-                    <b>{t}</b><small>{" · Esc cancels"}</small>
+                    <b>{t}</b><small>{if g.pending_upgrade.is_some() { " · Esc ends" } else { " · Esc cancels" }}</small>
                 </div>
             }
         });
@@ -928,6 +993,7 @@ impl Component for App {
 
         let walk_box = g.pending_walk.then(|| {
             let (stay, cancel) = (Rc::clone(&game), Rc::clone(&game));
+            let (back, menu) = (Rc::clone(&game), Rc::clone(&self.ui));
             html! {
                 <div class="box pending">
                     <span>{format!("Up to {WALK_STEPS} steps. Creeps will follow it.")}</span>
@@ -936,7 +1002,27 @@ impl Component for App {
                         g.goal = None;
                         g.cancel_modes();
                     })}>{"Stay here"}</button>
+                    <button class="btn" onclick={Callback::from(move |_| {
+                        back.borrow_mut().cancel_modes();
+                        menu.menu.set(true);
+                    })}>{"‹ Back"}</button>
                     <button class="btn" onclick={Callback::from(move |_| cancel.borrow_mut().cancel_modes())}>{"Cancel [Esc]"}</button>
+                </div>
+            }
+        });
+        // Nothing waits for this: building on or starting the wave drops it.
+        let walk_set = (self.ui.walk_set.get() && g.goal.is_some() && g.phase == Phase::Build
+            && !g.armed() && !self.ui.menu.get()).then(|| {
+            let (sing, done) = (Rc::clone(&self.ui), Rc::clone(&self.ui));
+            let road = g.bard_troubled();
+            html! {
+                <div class="mode walk-set">
+                    <span>{"The Bard will walk there."}</span>
+                    <button class="btn" onclick={Callback::from(move |_| {
+                        sing.walk_set.set(false);
+                        sing.open_song(road);
+                    })}>{"♪ Hear a song"}</button>
+                    <button class="btn" onclick={Callback::from(move |_| done.walk_set.set(false))}>{"Done"}</button>
                 </div>
             }
         });
@@ -1023,6 +1109,8 @@ impl Component for App {
 
         let performance = self.ui.bard.get().then(|| {
             let (close, back) = (Rc::clone(&self.ui), Rc::clone(&self.ui));
+            let (again, walk) = (Rc::clone(&self.ui), Rc::clone(&self.ui));
+            let walker = Rc::clone(&game);
             let (playing, ended) = (Rc::clone(&self.ui), Rc::clone(&self.ui));
             let sound = self.ui.sound.get();
             let (song, still) = if self.ui.road.get() {
@@ -1071,7 +1159,20 @@ impl Component for App {
                                 (_, Song::Playing) => html! { <button class="btn" onclick={mute}>{"🔇 Mute"}</button> },
                                 (_, Song::Ended) => html! { <button class="btn accent" onclick={play}>{"↻ Replay"}</button> },
                             }}
-                            <button class="btn" onclick={Callback::from(move |_| close.bard.set(false))}>{"Close [Esc]"}</button>
+                        </div>
+                        // On to the other choice, back to both, or back to the game.
+                        <div class="row">
+                            <button class="btn" onclick={Callback::from(move |_| {
+                                again.bard.set(false);
+                                again.menu.set(true);
+                            })}>{"‹ Back"}</button>
+                            <button class="btn" disabled={g.phase != Phase::Build}
+                                title={if g.phase == Phase::Build { "" } else { "Only between waves" }}
+                                onclick={Callback::from(move |_| {
+                                    walk.bard.set(false);
+                                    walker.borrow_mut().choose_walk();
+                                })}>{"👣 Choose where I walk"}</button>
+                            <button class="btn last" onclick={Callback::from(move |_| close.bard.set(false))}>{"Close [Esc]"}</button>
                         </div>
                     </div>
                 </div>
@@ -1126,8 +1227,11 @@ impl Component for App {
                     <span>{if g.phase == Phase::Build { "BUILD" } else { "COMBAT" }}</span>
                     <button class="btn accent" disabled={g.phase != Phase::Build || g.over.is_some()}
                         onclick={Callback::from({
-                            let game = Rc::clone(&game);
-                            move |_| { game.borrow_mut().next_wave(); }
+                            let (game, ui) = (Rc::clone(&game), Rc::clone(&self.ui));
+                            move |_| {
+                                ui.close_research();
+                                game.borrow_mut().next_wave();
+                            }
                         })}
                     >{if g.phase == Phase::Build && g.wave_view() != g.grid.view {
                         format!("⟲ Back to {}", g.wave_view().name())
@@ -1196,7 +1300,9 @@ impl Component for App {
                     oncontextmenu={on_ctx}
                 ></canvas>
                 {mode.unwrap_or_default()}
+                {walk_set.unwrap_or_default()}
                 {menu.unwrap_or_default()}
+                {tower_menu.unwrap_or_default()}
                 {for bubble.map(|l| html! { <div class="bubble" style={bubble_at.clone()}>{words(l)}</div> })}
                 {board_tip.unwrap_or_default()}
                 <div class="notices">{for g.notices.iter().map(|n| html! { <div>{&n.0}</div> })}</div>
@@ -1259,9 +1365,7 @@ impl Component for App {
                     <div class="grid2">{tower_buttons}</div>
                     {walk_box.unwrap_or_default()}
                     {cancel_upgrade.unwrap_or_default()}
-                    {tower_panel.unwrap_or_default()}
                     <div class="grid2">{card_buttons}</div>
-                    if g.selected_tower.is_none() {
                     <details class="box legend" open=true>
                         <summary>{"Markers (hover one for details)"}</summary>
                         <div class="grid2">
@@ -1270,8 +1374,7 @@ impl Component for App {
                             })}
                         </div>
                     </details>
-                    }
-                    <div class="hint">{"[R] rotate · [T] turn board · [Esc] cancel / put back · [Space] wave"}</div>
+                    <div class="hint">{"[R] rotate · [T] turn board · [Esc] cancel / put back · [Space] wave · [B] brush · [1] [2] upgrade tower"}</div>
                 </div>
                 </div>
                 {footer()}

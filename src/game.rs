@@ -123,7 +123,10 @@ pub struct Game {
     pub card_targeting: Option<Card>,
     pub pending_bomb: bool,
     /// Upgrade picked on the research screen, waiting for a tower.
+    /// The upgrade on the brush: every click on a fitting tower buys it.
     pub pending_upgrade: Option<(Family, Path, u8)>,
+    /// The last upgrade bought or brushed, for picking the brush up again.
+    last_upgrade: Option<(Family, Path, u8)>,
     pub bombs: Vec<Bomb>,
     /// Recent blasts: cell and when to stop drawing.
     pub blasts: Vec<((usize, usize), f32)>,
@@ -207,6 +210,7 @@ impl Game {
             card_targeting: None,
             pending_bomb: false,
             pending_upgrade: None,
+            last_upgrade: None,
             bombs: Vec::new(),
             blasts: Vec::new(),
             hand_cards: vec![Card::Kindling],
@@ -414,9 +418,7 @@ impl Game {
         if self.gold < BOMB_COST {
             self.pending_bomb = false;
         }
-        if self.pending_upgrade.map(|u| self.upgrade_offer(u).is_err()).unwrap_or(false) {
-            self.pending_upgrade = None;
-        }
+        self.drop_spent_brush();
 
         self.update_bombs();
 
@@ -1073,6 +1075,7 @@ impl Game {
         self.gold -= cost;
         self.hand = Some(self.offer.clone());
         self.cancel_modes();
+        self.selected_tower = None; // its menu would cover the board
         self.offer = match self.shelved_offer.take() {
             Some(p) => p,
             None => crate::grid::random_piece(&mut self.rng),
@@ -1091,7 +1094,7 @@ impl Game {
     pub fn escape(&mut self) {
         if self.armed() {
             self.cancel_modes();
-        } else {
+        } else if self.selected_tower.take().is_none() {
             self.return_hand();
         }
     }
@@ -1242,7 +1245,56 @@ impl Game {
         self.cancel_modes();
         self.selected_tower = None;
         self.pending_upgrade = Some(up);
+        self.last_upgrade = Some(up);
         true
+    }
+
+    /// What the brush key picks up: the last upgrade used, or the selected
+    /// tower's next one if that upgrade is for another kind of tower.
+    pub fn brush_choice(&self) -> Option<(Family, Path, u8)> {
+        let Some(t) = self.selected_tower.and_then(|i| self.towers[i].as_ref()) else {
+            return self.last_upgrade;
+        };
+        self.last_upgrade.filter(|up| up.0 == t.family).or_else(|| {
+            [Path::Power, Path::Reach].into_iter().find_map(|path| match self.upgrade_state(t, path) {
+                UpgradeState::Ready { tier, .. } => Some((t.family, path, tier)),
+                _ => None,
+            })
+        })
+    }
+
+    /// Picks the brush up, or puts it down.
+    pub fn toggle_brush(&mut self) {
+        if self.pending_upgrade.take().is_some() || self.over.is_some() {
+            return;
+        }
+        let why = match self.brush_choice() {
+            None => "Click a tower first to choose an upgrade for the brush.".into(),
+            Some(up) => match self.upgrade_offer(up) {
+                Ok(()) => {
+                    self.start_upgrade(up);
+                    return;
+                }
+                Err(why) => format!("{}: {why}", upgrades::upgrade(up.0, up.1, up.2).name),
+            },
+        };
+        self.notify(why);
+        self.hear(Sound::Refused);
+    }
+
+    fn notify(&mut self, text: String) {
+        self.notices.retain(|n| n.0 != text);
+        self.notices.push((text, self.time + 6.0));
+    }
+
+    /// Puts the brush down once no tower can take its upgrade or the gold is
+    /// gone, and says which.
+    fn drop_spent_brush(&mut self) {
+        let Some(up) = self.pending_upgrade else { return };
+        if let Err(why) = self.upgrade_offer(up) {
+            self.pending_upgrade = None;
+            self.notify(format!("Brush put down. {why}"));
+        }
     }
 
     /// Buys the picked upgrade for the clicked tower, or says why it can't.
@@ -1256,16 +1308,16 @@ impl Game {
         }
         self.selected_tower = Some(slot);
         self.upgrade_tower(up.1);
+        self.selected_tower = None; // its menu would be in the brush's way
         self.float(x, y, format!("{} ✓", upgrades::upgrade(up.0, up.1, up.2).name), "#66bb6a");
-        // One at a time, and the selected tower shows what it got.
-        self.pending_upgrade = None;
+        self.drop_spent_brush();
     }
 
     /// What the board is waiting for: an instruction for the player.
     pub fn mode_text(&self) -> Option<String> {
         if let Some((f, path, tier)) = self.pending_upgrade {
             let name = upgrades::upgrade(f, path, tier).name;
-            return Some(format!("{name} ({}g): click a blinking {} tower",
+            return Some(format!("🖌 {name} ({}g each): click blinking {} towers",
                 upgrades::cost(f, tier), f.name()));
         }
         if let Some(f) = self.pending_family {
@@ -1298,6 +1350,48 @@ impl Game {
         }
     }
 
+    /// Gold to bring a tower up to `tier`, with the tiers before it, or why
+    /// it can't get there.
+    pub fn cost_up_to(&self, t: &Tower, path: Path, tier: u8) -> Result<i32, String> {
+        let have = t.tiers[path as usize];
+        if have >= tier {
+            return Err(format!("Already has {}", upgrades::upgrade(t.family, path, tier).name));
+        }
+        if tier >= 3 && t.tiers[path.other() as usize] >= 3 {
+            return Err(format!("{} path is past tier 2", path.other().name()));
+        }
+        if (have + 1..=tier).any(|n| self.profile.lock(t.family, path, n).is_some()) {
+            return Err("Need XP".into());
+        }
+        Ok((have + 1..=tier).map(|n| upgrades::cost(t.family, n)).sum())
+    }
+
+    /// Buys the selected tower every tier up to this one, or nothing.
+    pub fn upgrade_up_to(&mut self, path: Path, tier: u8) {
+        let Some(t) = self.selected_tower.and_then(|i| self.towers[i].as_ref()) else { return };
+        let ((x, y), have) = (t.cell, t.tiers[path as usize]);
+        let why = match self.cost_up_to(t, path, tier) {
+            Ok(cost) if cost <= self.gold => {
+                for _ in have..tier {
+                    self.upgrade_tower(path);
+                }
+                return;
+            }
+            Ok(cost) => format!("Need {}g more", cost - self.gold),
+            Err(why) => why,
+        };
+        self.float(x as f32 + 0.5, y as f32, why, "#ff8a65");
+        self.hear(Sound::Refused);
+    }
+
+    /// Buys the selected tower's next tier on a path.
+    pub fn upgrade_next(&mut self, path: Path) {
+        let have = self.selected_tower.and_then(|i| self.towers[i].as_ref()).map(|t| t.tiers[path as usize]);
+        if let Some(have) = have {
+            self.upgrade_up_to(path, (have + 1).min(TIERS as u8));
+        }
+    }
+
     pub fn upgrade_tower(&mut self, path: Path) {
         let Some(idx) = self.selected_tower else { return };
         let Some(t) = self.towers[idx].as_ref() else { return };
@@ -1309,6 +1403,7 @@ impl Game {
         let t = self.towers[idx].as_mut().unwrap();
         t.tiers[path as usize] = tier;
         t.spent += cost;
+        self.last_upgrade = Some((t.family, path, tier));
         self.hear(Sound::TowerUpgrade);
     }
 
@@ -1372,6 +1467,7 @@ impl Game {
         }
         if card.needs_tower() {
             self.cancel_modes();
+            self.selected_tower = None;
             self.card_targeting = Some(card);
         } else {
             self.play_card(card, None);
@@ -2515,7 +2611,81 @@ mod tests {
         click_cell(&mut g, 5, 5);
         assert_eq!(tiers(&g), [1, 0]);
         assert_eq!(g.gold, gold - upgrades::cost(Family::White, 1));
-        assert!(!g.armed() && g.selected_tower == Some(0));
+        // Nothing left to brush, so it is put down and says so.
+        assert!(!g.armed() && g.selected_tower.is_none());
+        assert!(g.notices.iter().any(|n| n.0.contains("Every White tower has it")));
+    }
+
+    #[test]
+    fn the_brush_goes_from_tower_to_tower() {
+        let mut g = with_tower(Profile::maxed(), Family::White);
+        for x in [7, 9, 11] {
+            g.grid.place(&dot(), x, 5);
+            g.buy_tower(Family::White, x, 5);
+        }
+        let cost = upgrades::cost(Family::White, 1);
+        assert!(g.start_upgrade((Family::White, Path::Reach, 1)));
+        g.gold = 3 * cost + 1;
+        for x in [5, 7] {
+            click_cell(&mut g, x, 5);
+            assert!(g.armed() && g.selected_tower.is_none());
+        }
+        // A second click on a done tower costs nothing.
+        click_cell(&mut g, 7, 5);
+        assert_eq!(g.gold, cost + 1);
+        // The key puts it down and picks the same upgrade up again.
+        g.toggle_brush();
+        assert!(!g.armed());
+        g.toggle_brush();
+        click_cell(&mut g, 9, 5);
+        assert!(!g.armed() && g.gold == 1);
+        assert!(g.notices.iter().any(|n| n.0.contains("more")));
+        let done = g.towers.iter().flatten().filter(|t| t.tiers == [0, 1]).count();
+        assert_eq!(done, 3);
+        g.toggle_brush();
+        assert!(!g.armed());
+    }
+
+    #[test]
+    fn the_brush_takes_the_selected_towers_upgrade() {
+        let mut g = with_tower(Profile::maxed(), Family::White);
+        assert_eq!(g.brush_choice(), Some((Family::White, Path::Power, 1)));
+        g.upgrade_next(Path::Reach);
+        assert_eq!(g.brush_choice(), Some((Family::White, Path::Reach, 1)));
+        g.grid.place(&dot(), 7, 5);
+        g.buy_tower(Family::Blue, 7, 5);
+        click_cell(&mut g, 7, 5);
+        assert_eq!(g.brush_choice(), Some((Family::Blue, Path::Power, 1)));
+    }
+
+    #[test]
+    fn one_click_buys_all_tiers_up_to_the_chosen_one() {
+        let mut g = with_tower(Profile::maxed(), Family::White);
+        let sum = |n: u8| (1..=n).map(|i| upgrades::cost(Family::White, i)).sum::<i32>();
+        g.gold = sum(4) - 1;
+        g.upgrade_up_to(Path::Power, 4);
+        assert_eq!((g.gold, tiers(&g)), (sum(4) - 1, [0, 0])); // all or nothing
+        g.gold = sum(4) + sum(2);
+        g.upgrade_up_to(Path::Power, 4);
+        g.upgrade_up_to(Path::Reach, 3); // closed by the other path
+        g.upgrade_up_to(Path::Reach, 2);
+        assert_eq!((g.gold, tiers(&g)), (0, [4, 2]));
+        // Tiers that need XP can't be bought by jumping ahead.
+        let mut g = with_tower(Profile::default(), Family::White);
+        g.upgrade_up_to(Path::Power, 2);
+        assert_eq!(tiers(&g), [0, 0]);
+    }
+
+    #[test]
+    fn escape_closes_the_tower_menu_before_it_puts_a_piece_back() {
+        let mut g = with_tower(Profile::maxed(), Family::White);
+        g.buy_offer();
+        assert!(g.selected_tower.is_none());
+        g.selected_tower = Some(0);
+        g.escape();
+        assert!(g.selected_tower.is_none() && g.hand.is_some());
+        g.escape();
+        assert!(g.hand.is_none());
     }
 
     #[test]
