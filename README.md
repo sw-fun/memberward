@@ -100,7 +100,7 @@ The Research screen, where towers you use unlock upgrades:
 - **Upgrades**: every tower has a **Power** and a **Reach** path with 4 tiers each. Taking tier 3 on one path
   caps the other at tier 2. Selling returns half of everything spent.
   - **One tower**: click it for a menu with its 8 upgrades. Clicking a later tier also buys the ones before it, and
-    the price covers them all. `1` and `2` buy the next Power and Reach tier. The menu stays open until `Esc`.
+    the price covers them all. The menu also lists what the tower has: upgrades to keep, and help for now. `1` and `2` buy the next Power and Reach tier. The menu stays open until `Esc`.
 
     ![A tower's menu on the board, with prices for its Power and Reach upgrades](images/tower-menu.png)
 
@@ -131,7 +131,12 @@ The Research screen, where towers you use unlock upgrades:
   | <img src="images/icons/marker-g.svg" alt="G" height="20"> | +1 gold per kill | <img src="images/icons/marker-purple.svg" alt="Diamond" height="20"> | Purple tower +25% damage |
   | <img src="images/icons/marker-p.svg" alt="P" height="20"> | creeps can't break the piece while others stand (no tower needed) | <img src="images/icons/marker-orange.svg" alt="Blob" height="20"> | Orange tower +25% damage |
 
-- **Cards** are drawn each wave clear: healing the Bard, slowing creeps, global boosts, or target-a-tower power-ups.
+- **Cards**: you draw one each time you clear a wave. The sidebar groups them by what they act on:
+  - **Everything at once**: Overcharge (Yellow towers), Frost Nova (all creeps), Gold Rush (all kills).
+  - **One tower**: Power Surge, Farsight, Haste and Gravity Well last until the wave ends. Played while building, they
+    last through the next wave. A tower can hold several different ones. Its menu has buttons for the cards you hold.
+  - **The Bard**: Ballad heals it, Lullaby makes it slow the creeps near it.
+  - Timed cards only run down during waves.
 - Survive **20 waves** to win. `Space` starts the next wave, `T` turns the board, `M` mutes, `B` takes or drops the
   upgrade brush, `1` and `2` upgrade the selected tower, `Esc` cancels a selected tower, card, bomb or upgrade.
 

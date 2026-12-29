@@ -63,6 +63,8 @@ This is the design outline. The [README](../README.md) has the current rules and
    - Playable effects, e.g.: give the Bard to a slowing aura (slows nearby creeps),
      boost all yellow damage, target a tower to temporarily boost
      range/damage/fire-rate, slow all creeps, or slow creeps around a tower.
+   - Grouped in the sidebar as everything, one tower, or the Bard. Tower cards last until the wave ends;
+     timed ones only run down during waves.
 
 6. **Boost tiles**
    - Some **map cells** and some **piece cells** carry boosts:

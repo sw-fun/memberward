@@ -5,7 +5,7 @@ use crate::path;
 use crate::profile::{Lock, Profile};
 use crate::rng::Rng;
 use crate::sound::Sound;
-use crate::tower::{tower_def, Buff, Family, Hit, Path, Proj, Stats, Tower};
+use crate::tower::{tower_def, Family, Hit, Path, Proj, Stats, Tower};
 use crate::tune::{Tune, TUNE_BOOST};
 use crate::upgrades::{self, TIERS};
 use crate::voice::{self, Line, Moment};
@@ -50,6 +50,9 @@ const STRIDE_SECS: f32 = 1.2;
 
 /// Why there is no square to walk to.
 const WALLED_IN: &str = "Walled in: the Bard strides over one block, but not over two in a row.";
+
+/// How far a gravity well reaches from its tower.
+pub const WELL_RANGE: f32 = 2.5;
 
 /// How long the board takes to turn, in seconds.
 pub const TURN_SECS: f32 = 0.7;
@@ -139,7 +142,6 @@ pub struct Game {
     pub gold_bonus: i32,
     pub overcharge_until: f32,
     pub chill_flame_until: f32,
-    pub gravity: Option<((f32, f32), f32)>,
     pub floats: Vec<FloatText>,
     /// What there was to hear since the player last took it.
     sounds: Vec<Sound>,
@@ -224,7 +226,6 @@ impl Game {
             gold_bonus: 0,
             overcharge_until: 0.0,
             chill_flame_until: 0.0,
-            gravity: None,
             floats: Vec::new(),
             sounds: Vec::new(),
             banner: None,
@@ -403,10 +404,6 @@ impl Game {
         for b in self.bombs.iter_mut() {
             b.cell = to(b.cell);
         }
-        if let Some((at, _)) = self.gravity.as_mut() {
-            let (x, y) = to((at.0 as usize, at.1 as usize));
-            *at = (x as f32 + 0.5, y as f32 + 0.5);
-        }
         self.hear(Sound::BoardTurn);
         self.blasts.clear();
         self.turned_at = self.time;
@@ -475,6 +472,14 @@ impl Game {
             return;
         }
         self.time += dt;
+        // Cards don't run out while there is nothing to use them on.
+        if self.phase == Phase::Build {
+            for until in [&mut self.overcharge_until, &mut self.chill_flame_until] {
+                if *until > self.time - dt {
+                    *until += dt;
+                }
+            }
+        }
 
         // Whatever the gold went on, don't leave an unaffordable tower armed.
         if self.pending_family.map(|f| self.gold < tower_def(f).cost).unwrap_or(false) {
@@ -528,6 +533,9 @@ impl Game {
             && self.projs.is_empty()
         {
             self.gold_bonus = 0;
+            for t in self.towers.iter_mut().flatten() {
+                t.temporary.clear();
+            }
             self.profile_dirty = true;
             self.hear(Sound::WaveClear);
             let bonus = 25 + 10 * self.wave as i32;
@@ -639,6 +647,7 @@ impl Game {
     fn update_creeps(&mut self, dt: f32) {
         let time = self.time;
         let mut need_recompute = false;
+        let wells = self.wells();
         for cid in 0..self.creeps.len() {
             let Some(creep) = self.creeps[cid].as_mut() else {
                 continue;
@@ -688,14 +697,9 @@ impl Game {
                     speed *= 0.7;
                 }
             }
-            if let Some(((gx, gy), until)) = self.gravity {
-                if time < until {
-                    let dx = creep.x - gx;
-                    let dy = creep.y - gy;
-                    if dx * dx + dy * dy < 2.5 * 2.5 {
-                        speed *= 0.5;
-                    }
-                }
+            // Wells don't add up.
+            if wells.iter().any(|&(x, y)| (creep.x - x).powi(2) + (creep.y - y).powi(2) < WELL_RANGE * WELL_RANGE) {
+                speed *= 0.5;
             }
             if cur == path::INF {
                 // Protected shapes hold until there is nothing else to break,
@@ -1022,9 +1026,19 @@ impl Game {
         s
     }
 
+    /// Centers of towers with a gravity well.
+    pub fn wells(&self) -> Vec<(f32, f32)> {
+        self.towers
+            .iter()
+            .flatten()
+            .filter(|t| t.temporary.contains(&Card::GravityWell))
+            .map(|t| (t.cell.0 as f32 + 0.5, t.cell.1 as f32 + 0.5))
+            .collect()
+    }
+
     /// A tower's stats with upgrades, buffs and boost tiles.
     pub fn untuned_stats(&self, t: &Tower) -> Stats {
-        let mut s = t.stats(self.time);
+        let mut s = t.stats();
         for b in self.tower_boosts(t) {
             let family = match b {
                 Boost::Range => {
@@ -1442,8 +1456,8 @@ impl Game {
             tower.map(|t| self.upgrade_fit(t, up).is_ok()).unwrap_or(false)
         } else if self.pending_family.is_some() {
             cell.piece.is_some() && tower.is_none()
-        } else if self.card_targeting.is_some() {
-            tower.is_some()
+        } else if let Some(card) = self.card_targeting {
+            tower.is_some_and(|t| !t.temporary.contains(&card))
         } else {
             self.pending_bomb && cell.piece.is_some() && !self.bombs.iter().any(|b| b.cell == (x, y))
         }
@@ -1564,6 +1578,11 @@ impl Game {
             self.card_targeting = None;
             return;
         }
+        if card.needs_wave() && self.phase == Phase::Build {
+            self.notify(format!("{} only works on creeps: play it during a wave.", card.name()));
+            self.hear(Sound::Refused);
+            return;
+        }
         if card.needs_tower() {
             self.cancel_modes();
             self.selected_tower = None;
@@ -1612,33 +1631,17 @@ impl Game {
                 }
             }
             Card::GoldRush => self.gold_bonus += 2,
-            Card::PowerSurge => {
-                if let Some(i) = tower_slot {
-                    if let Some(t) = self.towers[i].as_mut() {
-                        t.buff = Some(Buff { dmg_mult: 2.0, rate_mult: 1.0, add_range: 0.0, until: self.time + 20.0 });
-                    }
+            Card::PowerSurge | Card::Farsight | Card::Haste | Card::GravityWell => {
+                let Some(t) = tower_slot.and_then(|i| self.towers[i].as_mut()) else { return };
+                let (x, y) = (t.cell.0 as f32 + 0.5, t.cell.1 as f32);
+                if t.temporary.contains(&card) {
+                    self.float(x, y, format!("Already has {}", card.name()), "#ff8a65");
+                    self.hear(Sound::Refused);
+                    return;
                 }
-            }
-            Card::Farsight => {
-                if let Some(i) = tower_slot {
-                    if let Some(t) = self.towers[i].as_mut() {
-                        t.buff = Some(Buff { dmg_mult: 1.0, rate_mult: 1.0, add_range: 2.0, until: self.time + 20.0 });
-                    }
-                }
-            }
-            Card::Haste => {
-                if let Some(i) = tower_slot {
-                    if let Some(t) = self.towers[i].as_mut() {
-                        t.buff = Some(Buff { dmg_mult: 1.0, rate_mult: 2.0, add_range: 0.0, until: self.time + 20.0 });
-                    }
-                }
-            }
-            Card::GravityWell => {
-                if let Some(i) = tower_slot {
-                    if let Some(t) = self.towers[i].as_ref() {
-                        self.gravity = Some(((t.cell.0 as f32 + 0.5, t.cell.1 as f32 + 0.5), self.time + 12.0));
-                    }
-                }
+                t.temporary.push(card);
+                self.float(x, y, format!("{} ✓", card.name()), "#66bb6a");
+                self.hear(Sound::TowerUpgrade);
             }
         }
         if let Some(pos) = self.hand_cards.iter().position(|c| *c == card) {
@@ -2754,9 +2757,9 @@ mod tests {
             for p in 0..2 {
                 let mut t = Tower::new(f, (0, 0));
                 for _ in 0..TIERS {
-                    let before = sum(&t.stats(0.0));
+                    let before = sum(&t.stats());
                     t.tiers[p] += 1;
-                    assert_ne!(before, sum(&t.stats(0.0)), "{f:?} {:?}", t.tiers);
+                    assert_ne!(before, sum(&t.stats()), "{f:?} {:?}", t.tiers);
                 }
             }
         }
@@ -2810,6 +2813,70 @@ mod tests {
 
     fn click_cell(g: &mut Game, x: usize, y: usize) {
         g.click((x as f32 + 0.5) * CELL_PX, (y as f32 + 0.5) * CELL_PX);
+    }
+
+    #[test]
+    fn tower_cards_last_until_the_wave_is_over() {
+        let mut g = with_tower(Profile::maxed(), Family::White);
+        g.hand_cards = vec![Card::Haste, Card::PowerSurge, Card::Haste];
+        let stats = |g: &Game| g.tower_stats(g.towers[0].as_ref().unwrap());
+        let (rate, dmg) = (stats(&g).rate, stats(&g).hit.dmg);
+        for card in [Card::Haste, Card::PowerSurge] {
+            g.start_card(card);
+            assert!(g.is_target(5, 5));
+            click_cell(&mut g, 5, 5);
+        }
+        assert!(stats(&g).rate == rate * 2.0 && stats(&g).hit.dmg == dmg * 2.0, "both count");
+        // The same card again is refused and kept.
+        g.start_card(Card::Haste);
+        assert!(!g.is_target(5, 5));
+        click_cell(&mut g, 5, 5);
+        assert_eq!(g.hand_cards, [Card::Haste]);
+        wait(&mut g, 60.0);
+        assert_eq!(stats(&g).rate, rate * 2.0, "ran out while building");
+        g.next_wave();
+        wait(&mut g, 2.0);
+        assert_eq!(stats(&g).rate, rate * 2.0);
+        g.spawn_queue.clear();
+        g.creeps.clear();
+        g.projs.clear();
+        g.update(0.05);
+        assert!(g.phase == Phase::Build && g.towers[0].as_ref().unwrap().temporary.is_empty());
+        g.tune.now = Family::Blue;
+        assert!(stats(&g).rate <= rate);
+    }
+
+    #[test]
+    fn timed_cards_wait_while_building() {
+        let mut g = Game::new(3);
+        g.play_card(Card::ChillFlame, None);
+        wait(&mut g, 100.0);
+        assert!((g.chill_flame_until - g.time - 60.0).abs() < 0.2);
+        g.next_wave();
+        wait(&mut g, 5.0);
+        assert!((g.chill_flame_until - g.time - 55.0).abs() < 0.3);
+        // Nothing to freeze yet.
+        let mut g = Game::new(3);
+        g.hand_cards = vec![Card::FrostNova];
+        g.start_card(Card::FrostNova);
+        assert_eq!(g.hand_cards.len(), 1);
+    }
+
+    #[test]
+    fn a_gravity_well_slows_creeps_near_its_tower() {
+        let far = |well: bool| {
+            let mut g = with_tower(Profile::maxed(), Family::White);
+            if well {
+                g.play_card(Card::GravityWell, Some(0));
+            }
+            g.next_wave();
+            g.spawn_queue.clear();
+            g.creeps.push(Some(Creep::new(Kind::Slate, 5.5, 6.5, 1000.0)));
+            wait(&mut g, 1.0);
+            let c = g.creeps[0].as_ref().unwrap();
+            (c.x - 5.5).abs() + (c.y - 6.5).abs()
+        };
+        assert!(far(true) < 0.6 * far(false));
     }
 
     #[test]

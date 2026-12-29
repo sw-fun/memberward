@@ -11,6 +11,16 @@ pub enum Card {
     GoldRush,
 }
 
+/// What a card acts on; the sidebar keeps these apart.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Group {
+    /// All creeps, all kills or all towers of a colour.
+    Everything,
+    /// One chosen tower, for the rest of the wave.
+    Tower,
+    Bard,
+}
+
 pub const ALL_CARDS: [Card; 9] = [
     Card::Kindling,
     Card::ChillFlame,
@@ -42,18 +52,31 @@ impl Card {
         match self {
             Card::Kindling => "+5 Bard health",
             Card::ChillFlame => "Bard slows nearby creeps 60s",
-            Card::Overcharge => "yellow +50% dmg 45s",
-            Card::PowerSurge => "tower +100% dmg 20s",
-            Card::Farsight => "tower +2 range 20s",
-            Card::Haste => "tower +100% rate 20s",
+            Card::Overcharge => "all Yellow towers +50% dmg 45s",
+            Card::PowerSurge => "+100% dmg this wave",
+            Card::Farsight => "+2 range this wave",
+            Card::Haste => "+100% fire rate this wave",
             Card::FrostNova => "slow all creeps 5s",
-            Card::GravityWell => "aura slows creeps 12s",
+            Card::GravityWell => "halves nearby creeps' speed this wave",
             Card::GoldRush => "+2 gold/kill this wave",
         }
     }
 
+    pub fn group(self) -> Group {
+        match self {
+            Card::Overcharge | Card::FrostNova | Card::GoldRush => Group::Everything,
+            Card::PowerSurge | Card::Farsight | Card::Haste | Card::GravityWell => Group::Tower,
+            Card::Kindling | Card::ChillFlame => Group::Bard,
+        }
+    }
+
     pub fn needs_tower(self) -> bool {
-        matches!(self, Card::PowerSurge | Card::Farsight | Card::Haste | Card::GravityWell)
+        self.group() == Group::Tower
+    }
+
+    /// Of no use while there are no creeps.
+    pub fn needs_wave(self) -> bool {
+        self == Card::FrostNova
     }
 
     pub fn color(self) -> &'static str {

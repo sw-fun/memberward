@@ -1,7 +1,7 @@
 #![allow(deprecated)]
 
 use crate::creep::Kind;
-use crate::game::{Game, Phase, BLAST_SECS};
+use crate::game::{Game, Phase, BLAST_SECS, WELL_RANGE};
 use crate::grid::{Boost, Roll, View, CELL_PX, FLAME, GRID_H, GRID_W, SPAWNS};
 use crate::path;
 use crate::colour::mix;
@@ -388,12 +388,10 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
         ctx.set_fill_style(&"rgba(129,212,250,0.10)".into());
         let _ = ctx.fill();
     }
-    if let Some(((gx, gy), until)) = g.gravity {
-        if g.time < until {
-            circle(ctx, gx, gy, 2.5);
-            ctx.set_fill_style(&"rgba(206,147,216,0.12)".into());
-            let _ = ctx.fill();
-        }
+    for (x, y) in g.wells() {
+        circle(ctx, x, y, WELL_RANGE);
+        ctx.set_fill_style(&"rgba(206,147,216,0.12)".into());
+        let _ = ctx.fill();
     }
 
     if g.phase == Phase::Build && g.turned() >= 1.0 {
@@ -454,7 +452,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
                 );
             }
         }
-        if t.buff.as_ref().map(|b| g.time < b.until).unwrap_or(false) {
+        if !t.temporary.is_empty() {
             ctx.set_fill_style(&"#ffd54f".into());
             circle(ctx, x as f32 + 0.5, y as f32 + 0.08, 0.08);
             let _ = ctx.fill();
