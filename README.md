@@ -33,8 +33,11 @@ The game tells this before your first game, and again from the title screen.
 
 ## How to play
 
+The title screen has a **Sound** checkbox, off until you tick it, and three ways on: **Intro** tells the story,
+**Tutorial** teaches the game, **Play** starts it.
+
 New here? The game offers to show you how during your first two waves: what to click next glows green, and you can skip
-it at any time. **Learn to play** on the title screen starts the lessons again.
+it at any time. **Tutorial** on the title screen starts the lessons again.
 
 - **The Bard** starts in the center with 20 health. Hover it for its health, mood and last words. Creeps walk from the map edges toward it. If it hits 0, you lose.
   - **Click it** at any time, whatever you are holding, for a menu that pauses the game: hear a song, or choose where
@@ -50,8 +53,7 @@ it at any time. **Learn to play** on the title screen starts the lessons again.
     it further from the others. It climbs back after the wave.
   - **Songs**: a lute song at rest, and a walking song while it is on the move or after a creep hit it in this wave.
     Each plays once, with a replay button. From the song you can go on to choose a walk, or back to the menu, and
-    after choosing a walk you can still ask for the song. The title screen asks whether you want sound; without it a song waits until
-    you unmute it.
+    after choosing a walk you can still ask for the song. Without sound, a song waits until you unmute it.
   - It speaks in verse: couplets of its own that hint at the next wave and the colour to build, and lines from
     Shakespeare. The words give way when you place something or move the mouse over them.
 - **Sound**: the speaker button in the top bar sets how loud the effects are, and `M` mutes everything. The effects are
