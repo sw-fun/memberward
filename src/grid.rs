@@ -20,7 +20,7 @@ pub enum Boost {
     Red,
     Yellow,
     Purple,
-    Green,
+    Orange,
 }
 
 pub const ALL_BOOSTS: [Boost; 10] = [
@@ -33,7 +33,7 @@ pub const ALL_BOOSTS: [Boost; 10] = [
     Boost::Red,
     Boost::Yellow,
     Boost::Purple,
-    Boost::Green,
+    Boost::Orange,
 ];
 
 impl Boost {
@@ -48,7 +48,7 @@ impl Boost {
             Boost::Red => "red dmg",
             Boost::Yellow => "yellow dmg",
             Boost::Purple => "purple dmg",
-            Boost::Green => "green dmg",
+            Boost::Orange => "orange dmg",
         }
     }
 
@@ -64,7 +64,7 @@ impl Boost {
             Boost::Red => "Red tower +25% dmg",
             Boost::Yellow => "Yellow tower +25% dmg",
             Boost::Purple => "Purple tower +25% dmg",
-            Boost::Green => "Green tower +25% dmg",
+            Boost::Orange => "Orange tower +25% dmg",
         }
     }
 
@@ -83,7 +83,7 @@ impl Boost {
             Boost::Red => Family::Red,
             Boost::Yellow => Family::Yellow,
             Boost::Purple => Family::Purple,
-            Boost::Green => Family::Green,
+            Boost::Orange => Family::Orange,
             _ => return None,
         })
     }
@@ -99,7 +99,7 @@ impl Boost {
             Boost::Red => "red",
             Boost::Yellow => "yellow",
             Boost::Purple => "purple",
-            Boost::Green => "green",
+            Boost::Orange => "orange",
         }
     }
 
@@ -114,7 +114,7 @@ impl Boost {
             Boost::Red => "#ff6248",
             Boost::Yellow => "#ffe83c",
             Boost::Purple => "#bf80e3",
-            Boost::Green => "#86dc78",
+            Boost::Orange => "#ff9040",
         }
     }
 }

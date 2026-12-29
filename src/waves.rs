@@ -38,10 +38,10 @@ pub fn composition(wave: u32) -> Vec<Spawn> {
         }
     };
     match wave {
-        1 => push(&[Silver], 8, 0.8),
-        2 => push(&[Silver], 12, 0.8),
+        1 => push(&[White], 8, 0.8),
+        2 => push(&[White], 12, 0.8),
         3 => {
-            push(&[Silver], 8, 0.8);
+            push(&[White], 8, 0.8);
             push(&[Red], 6, 0.8);
         }
         4 => {
@@ -49,15 +49,15 @@ pub fn composition(wave: u32) -> Vec<Spawn> {
             push(&[Yellow], 6, 0.8);
         }
         5 => {
-            push(&[Silver], 6, 0.8);
+            push(&[White], 6, 0.8);
             push(&[Boss], 1, 1.0);
-            push(&[Green], 4, 0.8);
+            push(&[Orange], 4, 0.8);
         }
         n => {
             let pool: &[Kind] = match n {
-                16.. => &[Red, Yellow, Blue, Green, Purple],
-                _ if n % 2 == 0 => &[Silver, Red, Blue],
-                _ => &[Yellow, Green, Purple],
+                16.. => &[Red, Yellow, Blue, Orange, Purple],
+                _ if n % 2 == 0 => &[White, Red, Blue],
+                _ => &[Yellow, Orange, Purple],
             };
             // Bigger and tighter packs as waves go on.
             let gap = (0.75 - 0.015 * n as f32).max(0.45);

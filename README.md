@@ -14,7 +14,7 @@ Inspired by Desktop Tower Defense, Vector Tower Defense, Bloons Tower Defense, E
 
 ![Rotating and placing blocks, adding towers, then starting a wave](images/demo.gif)
 
-![Wave 9 in progress: towers on a maze of blocks firing at creeps around the center](images/gameplay.png)
+![Wave 10 in progress: towers on blocks around the Bard as a boss closes in](images/gameplay.png)
 
 The Research screen, where towers you use unlock upgrades:
 
@@ -35,15 +35,15 @@ The Research screen, where towers you use unlock upgrades:
   while you can afford another, until the next wave starts. Hover a tower for its type, stats and boosts.
   - Each family has its own colour, shape and texture:
 
-    | Family | Shape | Attack |
-    |---|---|---|
-    | **Silver** | square | cheap, steady damage |
-    | **Blue** | hexagon | slows |
-    | **Red** | teardrop | splash and burn |
-    | **Yellow** | jagged star | chains to nearby creeps |
-    | **Green** | blob | poison that stacks |
-    | **Purple** | diamond | long range, halves a poor colour match |
-    | **Pink** | shard | big hits, short range, x2 vs boss |
+    | | Family | Shape | Attack |
+    |---|---|---|---|
+    | <img src="art/tower-white.webp" alt="White tower" width="90"> | **White** | square | cheap, steady damage |
+    | <img src="art/tower-blue.webp" alt="Blue tower" width="90"> | **Blue** | hexagon | slows |
+    | <img src="art/tower-red.webp" alt="Red tower" width="90"> | **Red** | teardrop | splash and burn |
+    | <img src="art/tower-yellow.webp" alt="Yellow tower" width="90"> | **Yellow** | jagged star | chains to nearby creeps |
+    | <img src="art/tower-orange.webp" alt="Orange tower" width="90"> | **Orange** | blob | poison that stacks |
+    | <img src="art/tower-purple.webp" alt="Purple tower" width="90"> | **Purple** | diamond | long range, halves a poor colour match |
+    | <img src="art/tower-black.webp" alt="Black tower" width="90"> | **Black** | shard | big hits, short range, x2 vs boss |
 
 - **Colours decide damage.** The closer a tower's colour is to the creep's (by RGB distance), the harder it hits:
   from 1.5x for a match down to 0.5x. Hover a tower to see how it does against the wave, or a creep in the wave
@@ -51,8 +51,8 @@ The Research screen, where towers you use unlock upgrades:
 - **Upgrades**: every tower has a **Power** and a **Reach** path with 4 tiers each. Taking tier 3 on one path
   caps the other at tier 2. Selling returns half of everything spent.
   Each tier also deepens the tower's shade and makes it bigger, which shifts what it is best against.
-- **Progress** is kept between games in the browser. You start with Silver and Blue towers.
-  - Kills earn xp. Player levels unlock towers (Pink 2, Red 3, Yellow 4, Green 5, Purple 6) and
+- **Progress** is kept between games in the browser. You start with White and Blue towers.
+  - Kills earn xp. Player levels unlock towers (Black 2, Red 3, Yellow 4, Orange 5, Purple 6) and
     allow tier 3 (level 4) and tier 4 (level 7) upgrades.
   - Every tower type that hit a creep before it died gains mastery, which unlocks that type's upgrades
     one at a time. The `Research` screen has a card per tower with 8 upgrade slots. A slot stays hidden until
@@ -74,7 +74,7 @@ The Research screen, where towers you use unlock upgrades:
   | `F` | +20% fire rate | teardrop | Red tower +25% damage |
   | `D` | +20% damage | star | Yellow tower +25% damage |
   | `G` | +1 gold per kill | diamond | Purple tower +25% damage |
-  | `P` | creeps can't break the piece (no tower needed) | blob | Green tower +25% damage |
+  | `P` | creeps can't break the piece (no tower needed) | blob | Orange tower +25% damage |
 
 - **Cards** are drawn each wave clear: healing the Bard, slowing creeps, global boosts, or target-a-tower power-ups.
 - Survive **20 waves** to win. `Space` starts the next wave, `Esc` cancels a selected tower, card, bomb or upgrade.
