@@ -16,6 +16,7 @@ mod render;
 mod rng;
 mod sound;
 mod story;
+mod tutorial;
 mod tower;
 mod tune;
 mod upgrades;

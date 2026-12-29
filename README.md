@@ -33,6 +33,9 @@ The game tells this before your first game, and again from the title screen.
 
 ## How to play
 
+New here? The game offers to show you how during your first two waves: what to click next glows green, and you can skip
+it at any time. **Learn to play** on the title screen starts the lessons again.
+
 - **The Bard** starts in the center with 20 health. Hover it for its health, mood and last words. Creeps walk from the map edges toward it. If it hits 0, you lose.
   - **Click it** at any time, whatever you are holding, for a menu that pauses the game: hear a song, or choose where
     it walks.

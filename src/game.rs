@@ -664,7 +664,7 @@ impl Game {
     }
 
     /// A block with nothing on it.
-    fn free_block(&self, x: usize, y: usize) -> bool {
+    pub fn free_block(&self, x: usize, y: usize) -> bool {
         self.grid.get(x, y).is_some_and(|c| c.piece.is_some() && c.tower.is_none())
             && !self.crescendo.as_ref().is_some_and(|c| c.cell == (x, y))
     }

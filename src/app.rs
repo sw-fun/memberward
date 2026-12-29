@@ -15,6 +15,7 @@ use crate::render;
 use crate::crescendo;
 use crate::sound::Sound;
 use crate::story::{self, Scene};
+use crate::tutorial;
 use crate::tower::{tower_def, Family, Path, Tower, ALL_FAMILIES};
 use crate::upgrades::{self, TIERS};
 use crate::voice::Line;
@@ -50,6 +51,9 @@ struct Ui {
     started: Cell<bool>,
     /// The page of the story on show; the game is paused meanwhile.
     story: Cell<Option<usize>>,
+    lessons: Cell<Lessons>,
+    /// The step whose target was last scrolled to.
+    shown: Cell<Option<tutorial::Step>>,
     /// Sound is on. Without it the song waits instead of playing silently.
     sound: Cell<bool>,
     song: Cell<Song>,
@@ -62,6 +66,18 @@ struct Ui {
     confirm_reset: Cell<bool>,
 }
 
+/// The lessons of the first waves.
+#[derive(Clone, Copy, PartialEq, Default)]
+enum Lessons {
+    #[default]
+    Off,
+    /// Asking whether to have them; the game is paused meanwhile.
+    Offered,
+    On,
+}
+
+/// Set once the lessons were taken or turned down.
+const LESSONS_KEY: &str = "the-bard-dimensional-lessons";
 /// Set once the story was read or skipped.
 const STORY_KEY: &str = "the-bard-dimensional-story";
 const SOUND_KEY: &str = "the-bard-dimensional-sound";
@@ -121,9 +137,16 @@ impl Ui {
         }
     }
 
-    /// Before the first game the story comes by itself.
-    fn begin(&self) {
+    /// Before the first game the story comes by itself, and new players are
+    /// asked about the lessons, unless they chose them already.
+    fn begin(&self, learn: bool, new_player: bool) {
         self.started.set(true);
+        let asked = storage().and_then(|s| s.get_item(LESSONS_KEY).ok().flatten()).is_some();
+        if learn {
+            self.set_lessons(true);
+        } else if new_player && !asked {
+            self.lessons.set(Lessons::Offered);
+        }
         let told = storage().and_then(|s| s.get_item(STORY_KEY).ok().flatten()).is_some();
         if !told {
             self.story.set(Some(0));
@@ -145,6 +168,19 @@ impl Ui {
         self.story.set(None);
         if let Some(s) = storage() {
             let _ = s.set_item(STORY_KEY, "told");
+        }
+    }
+
+    /// Where a click during the lessons places the held shape, if it's on
+    /// the glow.
+    fn snap(&self, g: &Game, at: (f32, f32)) -> Option<(usize, usize)> {
+        (self.lessons.get() == Lessons::On).then(|| tutorial::snap(g, at)).flatten()
+    }
+
+    fn set_lessons(&self, on: bool) {
+        self.lessons.set(if on { Lessons::On } else { Lessons::Off });
+        if let Some(s) = storage() {
+            let _ = s.set_item(LESSONS_KEY, "asked");
         }
     }
 
@@ -656,6 +692,18 @@ impl Component for App {
             *raf.borrow_mut() = Some(f);
             self.schedule();
         }
+        // On a small screen, what the next step points at may be out of sight.
+        let step = (self.ui.lessons.get() == Lessons::On && self.ui.started.get() && self.ui.story.get().is_none())
+            .then(|| tutorial::step(&self.game.borrow()));
+        if self.ui.shown.replace(step) != step {
+            let target = step.and_then(tutorial::target)
+                .and_then(|css| web_sys::window()?.document()?.query_selector(css).ok()?);
+            if let Some(target) = target {
+                let how = web_sys::ScrollIntoViewOptions::new();
+                how.set_block(web_sys::ScrollLogicalPosition::Nearest);
+                target.scroll_into_view_with_scroll_into_view_options(&how);
+            }
+        }
     }
 
     fn update(&mut self, _ctx: &Context<Self>, msg: Msg) -> bool {
@@ -667,8 +715,11 @@ impl Component for App {
                 self.prev_time.set(now);
                 {
                     let mut g = self.game.borrow_mut();
-                    if self.ui.started.get() && self.ui.story.get().is_none() && !self.ui.research.get() && !self.ui.bard.get() && !self.ui.menu.get() {
+                    if self.ui.started.get() && self.ui.story.get().is_none() && self.ui.lessons.get() != Lessons::Offered && !self.ui.research.get() && !self.ui.bard.get() && !self.ui.menu.get() {
                         g.advance(dt);
+                    }
+                    if self.ui.lessons.get() == Lessons::On && g.wave >= tutorial::LAST_WAVE {
+                        self.ui.set_lessons(false);
                     }
                     let heard = g.take_sounds();
                     if self.ui.sound.get() {
@@ -697,6 +748,12 @@ impl Component for App {
                 false
             }
             Msg::Key(_) if !self.ui.started.get() => false,
+            Msg::Key(k) if self.ui.lessons.get() == Lessons::Offered => {
+                if k == "Escape" {
+                    self.ui.set_lessons(false);
+                }
+                false
+            }
             Msg::Key(k) => {
                 if self.ui.bard.get() {
                     if k == "Escape" {
@@ -747,8 +804,8 @@ impl Component for App {
             let canvas = self.canvas.clone();
             let ui = Rc::clone(&self.ui);
             Callback::from(move |e: MouseEvent| {
-                let (x, y) = canvas_pos(&e, &canvas);
                 let mut g = game.borrow_mut();
+                let (x, y) = canvas_pos(&e, &canvas);
                 // Right-click rotation is handled by oncontextmenu.
                 if e.button() == 0 {
                     ui.sound_box.set(false);
@@ -756,7 +813,9 @@ impl Component for App {
                     if ui.menu.take() {
                         return; // a click beside the menu only closes it
                     }
-                    if g.asks_bard(x, y) {
+                    if let Some((x, y)) = ui.snap(&g, (x, y)) {
+                        g.place_hand(x, y);
+                    } else if g.asks_bard(x, y) {
                         g.selected_tower = None;
                         ui.menu.set(true);
                     } else {
@@ -770,9 +829,14 @@ impl Component for App {
         let on_mouse_move = {
             let game = Rc::clone(&game);
             let canvas = self.canvas.clone();
+            let ui = Rc::clone(&self.ui);
             Callback::from(move |e: MouseEvent| {
-                let (x, y) = canvas_pos(&e, &canvas);
-                game.borrow_mut().hover(x, y);
+                let mut g = game.borrow_mut();
+                let at = canvas_pos(&e, &canvas);
+                g.hover(at.0, at.1);
+                if let Some(spot) = ui.snap(&g, at) {
+                    g.ghost = Some(spot);
+                }
             })
         };
         let on_mouse_leave = {
@@ -985,8 +1049,12 @@ impl Component for App {
         offer_boosts.sort();
         offer_boosts.dedup();
 
+        let step = (self.ui.started.get() && self.ui.story.get().is_none() && self.ui.lessons.get() == Lessons::On && g.over.is_none())
+            .then(|| tutorial::step(&g));
+
         // Tooltip for the tower and markers under the mouse, kept inside the board.
         let board_tip = g.ghost
+            .filter(|_| step != Some(tutorial::Step::Place) || !g.ghost_valid())
             .filter(|c| g.over.is_none() && g.selected_tower.and_then(|i| g.towers[i].as_ref()).map(|t| t.cell) != Some(*c)).and_then(|(x, y)| {
             let boosts = g.boosts_at(x, y);
             let slot = g.grid.get(x, y).and_then(|c| c.tower);
@@ -1315,6 +1383,7 @@ impl Component for App {
 
         // Asked on every visit: browsers allow sound only after a click.
         let title = (!self.ui.started.get()).then(|| {
+            let new_player = g.profile.xp == 0;
             let choice = |on: bool, text: &'static str| {
                 let ui = Rc::clone(&self.ui);
                 let last = on == self.ui.sound.get();
@@ -1322,7 +1391,7 @@ impl Component for App {
                     <button class={classes!("btn", last.then_some("accent"))} ref={if last { self.choice.clone() } else { NodeRef::default() }}
                         onclick={Callback::from(move |_| {
                             ui.set_sound(on);
-                            ui.begin();
+                            ui.begin(false, new_player);
                         })}>{text}</button>
                 }
             };
@@ -1341,6 +1410,13 @@ impl Component for App {
                                 let ui = Rc::clone(&self.ui);
                                 move |_| ui.story.set(Some(0))
                             })}>{"📖 The story"}</button>
+                            <button class="btn" onclick={Callback::from({
+                                let ui = Rc::clone(&self.ui);
+                                move |_| {
+                                    ui.set_sound(ui.sound.get()); // this click allows it
+                                    ui.begin(true, new_player);
+                                }
+                            })}>{"🎓 Learn to play"}</button>
                         </div>
                     </div>
                 </div>
@@ -1385,10 +1461,46 @@ impl Component for App {
             }
         });
 
+        let lessons = |on: bool| {
+            let ui = Rc::clone(&self.ui);
+            Callback::from(move |_: MouseEvent| ui.set_lessons(on))
+        };
+        let offer = (self.ui.started.get() && story.is_none() && self.ui.lessons.get() == Lessons::Offered).then(|| html! {
+            <div class="stage title" role="dialog" aria-label="Lessons">
+                <div class="performance">
+                    <img src="art/bard-standing.webp" alt="The Bard, playing a lute" />
+                    <h1>{"Shall I show thee how?"}</h1>
+                    <p>{"You learn it while playing the first two waves."}</p>
+                    <div class="row">
+                        <button class="btn accent" onclick={lessons(true)}>{"🎓 Show me how"}</button>
+                        <button class="btn" onclick={lessons(false)}>{"I'll find my own way [Esc]"}</button>
+                    </div>
+                </div>
+            </div>
+        });
+        let lesson = step.map(|s| {
+            let done = s == tutorial::Step::Done;
+            html! {
+                <div class="box lesson" role="status">
+                    <b>{format!("🎓 {}", s.title(&g))}</b>
+                    <p>{s.text()}</p>
+                    <button class={classes!("btn", done.then_some("accent"))} onclick={lessons(false)}>
+                        {if done { "Play on" } else { "Skip the lessons" }}
+                    </button>
+                </div>
+            }
+        });
+        let glow = step.map(|s| tutorial::squares(&g, s)).unwrap_or_default().into_iter().map(|(x, y)| {
+            let pct = |n: usize, of: usize| n as f32 * 100.0 / of as f32;
+            html! { <i class="glow" style={format!("left:{}%;top:{}%;width:{}%;height:{}%",
+                pct(x, GRID_W), pct(y, GRID_H), pct(1, GRID_W), pct(1, GRID_H))}></i> }
+        });
+
         html! {
-            <div class="game">
+            <div class={classes!("game", step.map(|s| s.class()))}>
                 {title.unwrap_or_default()}
                 {story.unwrap_or_default()}
+                {offer.unwrap_or_default()}
                 {performance.unwrap_or_default()}
                 <div class="hud">
                     <span class="flame" title="The Bard's health">{format!("♥ {}", g.flame_hp)}</span>
@@ -1479,6 +1591,7 @@ impl Component for App {
                     onmouseleave={on_mouse_leave}
                     oncontextmenu={on_ctx}
                 ></canvas>
+                {for glow}
                 {mode.unwrap_or_default()}
                 {walk_set.unwrap_or_default()}
                 {menu.unwrap_or_default()}
@@ -1489,6 +1602,7 @@ impl Component for App {
                 {over_btn.unwrap_or_default()}
                 </div>
                 <div class="side">
+                    {lesson.unwrap_or_default()}
                     <div class="box">
                         <b>{format!("{} {}", if g.phase == Phase::Build { "Next: wave" } else { "Wave" }, next)}</b>
                         <small>{format!(" · hp x{:.1}, speed x{:.2}",
@@ -1542,7 +1656,7 @@ impl Component for App {
                     {for piece_in_hand.map(|p| html! {
                         <div class="box actions"><span>{"Holding piece"}</span>{p}</div>
                     })}
-                    <section class="group"><h4>{"Towers for sale"}</h4><div class="grid2">{tower_buttons}</div></section>
+                    <section class="group shop"><h4>{"Towers for sale"}</h4><div class="grid2">{tower_buttons}</div></section>
                     {walk_box.unwrap_or_default()}
                     {cancel_upgrade.unwrap_or_default()}
                     <section class="group"><h4>{"Clear a square"}</h4>{bomb_button}</section>
