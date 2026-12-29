@@ -7,7 +7,10 @@ pub const GRID_H: usize = 21;
 pub const CELL_PX: f32 = 34.0;
 pub const CANVAS_PX: f32 = GRID_W as f32 * CELL_PX;
 
+/// Where the Bard starts.
 pub const FLAME: (usize, usize) = (10, 10);
+/// The Bard keeps to this many rows and columns around its start.
+const GROVE: usize = 6;
 pub const SPAWNS: [(usize, usize); 4] = [(10, 0), (10, 20), (0, 10), (20, 10)];
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -250,6 +253,9 @@ pub struct Grid {
     pub cells: Vec<Cell>,
     pub pieces: Vec<PlacedPiece>,
     pub view: View,
+    /// The Bard's cell in this view and in the other one.
+    pub bard: (usize, usize),
+    pub other_bard: (usize, usize),
     /// Map markers of the other view.
     other_boosts: Vec<Option<Boost>>,
 }
@@ -303,6 +309,8 @@ impl Grid {
             cells,
             pieces: Vec::new(),
             view: View::Front,
+            bard: FLAME,
+            other_bard: FLAME,
             other_boosts,
         }
     }
@@ -330,7 +338,7 @@ impl Grid {
     /// Shifts at which a piece on `cells` has room in the other view.
     fn free_shifts(&self, cells: &[(usize, usize)]) -> Vec<i32> {
         let blocked = self.other_blocked();
-        let free = |c| !reserved(c) && !blocked[c.1 * GRID_W + c.0];
+        let free = |c| !SPAWNS.contains(&c) && c != self.other_bard && !blocked[c.1 * GRID_W + c.0];
         let w = GRID_W as i32;
         (1 - w..w).filter(|&s| cells.iter().all(|&c| along(c, s).is_some_and(free))).collect()
     }
@@ -344,12 +352,12 @@ impl Grid {
     /// walks as long as in this view and towers as near to the Bard.
     pub fn depth_for(&self, cells: &[(usize, usize)]) -> Option<i32> {
         let blocked = self.other_blocked();
-        let here = walk(&path::flow_where(|x, y| self.blocked(x, y) || cells.contains(&(x, y))));
+        let here = walk(&path::flow_where(self.bard, |x, y| self.blocked(x, y) || cells.contains(&(x, y))));
         let mid = cells.iter().map(|c| c.0 as f32).sum::<f32>() / cells.len() as f32;
-        let off = |x: f32| (x - FLAME.0 as f32).abs();
+        let off = |x: f32, bard: (usize, usize)| (x - bard.0 as f32).abs();
         let cost = |s: i32| {
             let put: Vec<_> = cells.iter().filter_map(|&c| along(c, s)).collect();
-            let there = walk(&path::flow_where(|x, y| blocked[y * GRID_W + x] || put.contains(&(x, y))));
+            let there = walk(&path::flow_where(self.other_bard, |x, y| blocked[y * GRID_W + x] || put.contains(&(x, y))));
             let uneven = match (here, there) {
                 (_, None) => 1000.0,
                 (None, Some(_)) => 0.0,
@@ -358,7 +366,7 @@ impl Grid {
             // Staying put would make both views look the same.
             let dull = if s.abs() < 2 { 3.0 } else { 0.0 };
             let vary = ((self.pieces.len() as i32 * 7 + s * 13).rem_euclid(10)) as f32 * 0.1;
-            uneven + dull + vary + (off(mid + s as f32) - off(mid)).abs()
+            uneven + dull + vary + (off(mid + s as f32, self.other_bard) - off(mid, self.bard)).abs()
         };
         self.free_shifts(cells)
             .into_iter()
@@ -389,10 +397,29 @@ impl Grid {
         self.other_boosts = self.cells.iter().map(|c| c.boost).collect();
         self.cells = cells;
         self.view = self.view.other();
+        std::mem::swap(&mut self.bard, &mut self.other_bard);
         for id in 0..self.pieces.len() {
             self.pieces[id].protected = self.shielded(id);
         }
         moves
+    }
+
+    /// Whether the Bard may stand on a cell: open, and not out by the edge.
+    pub fn bard_fits(&self, c: (usize, usize)) -> bool {
+        c.0.abs_diff(FLAME.0) <= GROVE && c.1.abs_diff(FLAME.1) <= GROVE && !self.blocked(c.0, c.1)
+    }
+
+    /// Moves the Bard. In the other view it goes to the same row, or as near
+    /// to it as there is room.
+    pub fn move_bard(&mut self, to: (usize, usize)) {
+        self.bard = to;
+        let blocked = self.other_blocked();
+        let (ox, oy) = (self.other_bard.0, to.1);
+        self.other_bard = (0..GRID_W * GRID_H)
+            .map(|i| (i % GRID_W, i / GRID_W))
+            .filter(|&c| !blocked[c.1 * GRID_W + c.0] && !SPAWNS.contains(&c))
+            .min_by_key(|c| c.0.abs_diff(ox) + 3 * c.1.abs_diff(oy))
+            .unwrap_or(self.other_bard);
     }
 
     /// Whether a protection marker is on or under a piece.
@@ -400,11 +427,6 @@ impl Grid {
         let p = &self.pieces[id];
         p.boosts.contains(&Some(Boost::Protected))
             || p.cells.iter().any(|&(x, y)| self.get(x, y).and_then(|c| c.boost) == Some(Boost::Protected))
-    }
-
-    /// Map markers of the other view, for sliding them in.
-    pub fn other_marker(&self, x: usize, y: usize) -> Option<Boost> {
-        self.other_boosts[y * GRID_W + x]
     }
 
     pub fn get(&self, x: usize, y: usize) -> Option<&Cell> {
@@ -432,7 +454,7 @@ impl Grid {
             if x >= GRID_W || y >= GRID_H {
                 return false;
             }
-            if SPAWNS.contains(&(x, y)) || (x, y) == FLAME {
+            if SPAWNS.contains(&(x, y)) || (x, y) == self.bard {
                 return false;
             }
             let c = &self.cells[y * GRID_W + x];
@@ -522,7 +544,7 @@ mod tests {
             let p = random_piece(&mut rng);
             let (ox, oy) = (rng.range(3, 14) as usize, rng.range(3, 14) as usize);
             let cells: Vec<_> = p.cells.iter().map(|c| (ox + c.0 as usize, oy + c.1 as usize)).collect();
-            let open = walk(&path::flow_where(|x, y| g.blocked(x, y) || cells.contains(&(x, y)))).is_some();
+            let open = walk(&path::flow_where(g.bard, |x, y| g.blocked(x, y) || cells.contains(&(x, y)))).is_some();
             if open && g.can_place(&cells) && g.has_depth(&cells) {
                 g.place(&p, ox, oy);
                 placed += 1;

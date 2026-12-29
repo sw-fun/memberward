@@ -14,7 +14,7 @@ Inspired by Desktop Tower Defense, Vector Tower Defense, Bloons Tower Defense, E
 
 ![Rotating and placing blocks, adding towers, turning the board, then starting a wave](images/demo.gif)
 
-![Wave 7 attacks the side view: blue towers glow in tune while the Bard shifts from blue to red](images/gameplay.png)
+![Wave 7 attacks the side view from two sides while the Bard and its red towers glow in tune](images/gameplay.png)
 
 The Research screen, where towers you use unlock upgrades:
 
@@ -22,7 +22,13 @@ The Research screen, where towers you use unlock upgrades:
 
 ## How to play
 
-- **The Bard** (center) starts at 20 health. Hover it for its health, mood and last words, or click it for a song. Creeps walk from the map edges toward it. If it hits 0, you lose.
+- **The Bard** starts in the center with 20 health. Hover it for its health, mood and last words. Creeps walk from the map edges toward it. If it hits 0, you lose.
+  - **Walking**: between waves, click the Bard and then a square up to 3 steps away. It walks there slowly during the
+    next wave, and creeps turn to follow. Faint dots show the way they will take once it arrives.
+  - **Climbing**: once a wave, when a creep reaches it, the Bard climbs over a nearby wall if that gets it further
+    from the others. It climbs back after the wave.
+  - The Bard's pop-up while building, or a click on it during a wave, plays a song.
+- **Speed**: the list beside `Next wave` runs waves at 0.5x, 1x, 2x or 4x, creeps and towers alike. Building is not affected.
   - It speaks in verse: couplets of its own that hint at the next wave and the colour to build, and lines from
     Shakespeare. The words give way when you place something or move the mouse over them.
 - **Next wave**: while you build, `IN` markers and moving dots show where creeps will enter and the

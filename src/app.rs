@@ -2,12 +2,12 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use wasm_bindgen::{prelude::Closure, JsCast};
-use web_sys::{HtmlCanvasElement, KeyboardEvent, MouseEvent};
+use web_sys::{HtmlCanvasElement, HtmlSelectElement, KeyboardEvent, MouseEvent};
 use yew::prelude::*;
 
 use crate::creep::{self, colour_mult, Kind};
-use crate::game::{BARD_MAX_HP, Game, Phase, Slot, UpgradeState, BOMB_COST};
-use crate::grid::{Boost, Piece, View, SPAWNS, ALL_BOOSTS, CANVAS_PX, CELL_PX, FLAME, GRID_H, GRID_W};
+use crate::game::{SPEEDS, WALK_STEPS, BARD_MAX_HP, Game, Phase, Slot, UpgradeState, BOMB_COST};
+use crate::grid::{Boost, Piece, View, SPAWNS, ALL_BOOSTS, CANVAS_PX, CELL_PX, GRID_H, GRID_W};
 use crate::profile::{unlock_level, xp_for_level, Lock, Profile};
 use crate::render;
 use crate::tower::{tower_def, Family, Path, Tower, ALL_FAMILIES};
@@ -349,7 +349,7 @@ fn other_view_map(g: &Game) -> Html {
             {for pieces}
             {for entrances}
             {for g.ghost_elsewhere().into_iter().map(|c| cell(c, "#69f078"))}
-            <circle cx="10.5" cy="10.5" r="1" fill="#efe6d2" />
+            <circle cx={format!("{}.5", g.grid.other_bard.0)} cy={format!("{}.5", g.grid.other_bard.1)} r="1" fill="#efe6d2" />
         </svg>
     }
 }
@@ -412,7 +412,7 @@ impl Component for App {
                 {
                     let mut g = self.game.borrow_mut();
                     if !self.ui.research.get() && !self.ui.bard.get() {
-                        g.update(dt);
+                        g.advance(dt);
                     }
                     if g.profile_dirty {
                         g.profile_dirty = false;
@@ -466,8 +466,9 @@ impl Component for App {
                 let mut g = game.borrow_mut();
                 // Right-click rotation is handled by oncontextmenu.
                 if e.button() == 0 {
-                    let on_bard = ((x / CELL_PX) as usize, (y / CELL_PX) as usize) == FLAME;
-                    if on_bard && !g.armed() && g.hand.is_none() && g.over.is_none() {
+                    let on_bard = ((x / CELL_PX) as usize, (y / CELL_PX) as usize) == g.grid.bard;
+                    // While building, a click picks where it walks.
+                    if on_bard && g.phase == Phase::Combat && !g.armed() && g.hand.is_none() && g.over.is_none() {
                         ui.bard_sound.set(false);
                         ui.bard.set(true);
                     }
@@ -634,7 +635,9 @@ impl Component for App {
                     <button class="btn warn big"
                         onclick={Callback::from(move |_| {
                             let mut g = game.borrow_mut();
+                            let speed = g.speed;
                             *g = new_game(g.profile.clone());
+                            g.speed = speed;
                         })}
                     >{"Play again"}</button>
                 </div>
@@ -749,21 +752,25 @@ impl Component for App {
                     </div>
                 }
             });
-            let bard = ((x, y) == FLAME).then(|| {
+            let bard = ((x, y) == g.grid.bard && !g.pending_walk).then(|| {
                 let hp = g.flame_hp.max(0);
                 html! {
                     <>
                     <div class="bard">
-                        <img src="art/bard-standing.webp" alt="" height="150"
+                        <img src={if g.bard_moving() { "art/bard-walking.webp" } else { "art/bard-standing.webp" }} alt="" height="150"
                             style={format!("filter:drop-shadow(0 0 7px {})", g.tune.now.ink(g.tune.now.color()))} />
                         <div>
                             <b>{"The Bard"}</b>
                             <br />{format!("Health {hp} of {BARD_MAX_HP}")}
                             <i class="bar"><i style={format!("width:{}%", hp * 100 / BARD_MAX_HP)}></i></i>
                             {format!("Mood: {}", g.bard_mood())}
-                            <br />{"Status: Standing"}
+                            <br />{match (g.bard_moving(), g.goal) {
+                                (true, _) => "Status: Moving",
+                                (_, Some(_)) => "Status: Will walk in the next wave",
+                                _ => "Status: Standing",
+                            }}
                             <br />{format!("Colour: {}, then {}", g.tune.now.name(), g.tune.next.name())}
-                            <br /><small>{"Click for a song"}</small>
+                            <br /><small>{if g.phase == Phase::Build { "Click to choose where it walks, or for a song" } else { "Click for a song" }}</small>
                         </div>
                     </div>
                     <div class="last-words">{words(g.speech.0)}</div>
@@ -795,9 +802,13 @@ impl Component for App {
         // The bubble gives way to the mouse, so the cells under it stay usable.
         // Hovering the Bard shows its last words in the tooltip instead.
         let under = |(x, y): (usize, usize)| {
-            (x, y) == FLAME || (y + 6 >= FLAME.1 && y < FLAME.1 && x.abs_diff(FLAME.0) <= 7)
+            let (bx, by) = g.grid.bard;
+            (x, y) == (bx, by) || (y + 6 >= by && y < by && x.abs_diff(bx) <= 7)
         };
-        let bubble = g.bubble().filter(|_| g.over.is_some() || !g.ghost.is_some_and(under));
+        let bubble_at = format!("left:{}%;bottom:{}%",
+            (g.grid.bard.0 as f32 + 0.5) * 100.0 / GRID_W as f32,
+            (GRID_H as f32 - g.grid.bard.1 as f32 + 1.4) * 100.0 / GRID_H as f32);
+        let bubble = g.bubble().filter(|_| !g.pending_walk).filter(|_| g.over.is_some() || !g.ghost.is_some_and(under));
 
         // Says what the board is waiting for. It moves out of the way of the mouse.
         let mode = g.mode_text().map(|t| {
@@ -824,6 +835,38 @@ impl Component for App {
                 </div>
             }
         });
+
+        let walk_box = g.pending_walk.then(|| {
+            let (stay, cancel, sing) = (Rc::clone(&game), Rc::clone(&game), Rc::clone(&game));
+            let ui = Rc::clone(&self.ui);
+            html! {
+                <div class="box pending">
+                    <span>{format!("Up to {WALK_STEPS} steps. Creeps will follow it.")}</span>
+                    <button class="btn" onclick={Callback::from(move |_| {
+                        let mut g = stay.borrow_mut();
+                        g.goal = None;
+                        g.cancel_modes();
+                    })}>{"Stay"}</button>
+                    <button class="btn" onclick={Callback::from(move |_| {
+                        sing.borrow_mut().cancel_modes();
+                        ui.bard_sound.set(false);
+                        ui.bard.set(true);
+                    })}>{"♪ Song"}</button>
+                    <button class="btn" onclick={Callback::from(move |_| cancel.borrow_mut().cancel_modes())}>{"Cancel [Esc]"}</button>
+                </div>
+            }
+        });
+        let on_speed = {
+            let game = Rc::clone(&game);
+            Callback::from(move |e: Event| {
+                let list: HtmlSelectElement = e.target_unchecked_into();
+                if let Some(&s) = SPEEDS.get(list.selected_index() as usize) {
+                    game.borrow_mut().speed = s;
+                }
+                // Give the keys back to the game.
+                let _ = list.blur();
+            })
+        };
 
         let performance = self.ui.bard.get().then(|| {
             let (ui, close, back) = (Rc::clone(&self.ui), Rc::clone(&self.ui), Rc::clone(&self.ui));
@@ -878,6 +921,11 @@ impl Component for App {
                     } else {
                         "▶ Next wave".to_string()
                     }}</button>
+                    <select class="btn speed" title="How fast waves run: creeps, towers and all" onchange={on_speed}>
+                        {for SPEEDS.iter().map(|&s| html! {
+                            <option selected={s == g.speed}>{format!("{s}x")}</option>
+                        })}
+                    </select>
                     <button class="btn" disabled={g.gold < 40 || g.flame_hp >= BARD_MAX_HP}
                         onclick={Callback::from({
                             let game = Rc::clone(&game);
@@ -927,7 +975,7 @@ impl Component for App {
                     oncontextmenu={on_ctx}
                 ></canvas>
                 {mode.unwrap_or_default()}
-                {for bubble.map(|l| html! { <div class="bubble">{words(l)}</div> })}
+                {for bubble.map(|l| html! { <div class="bubble" style={bubble_at.clone()}>{words(l)}</div> })}
                 {board_tip.unwrap_or_default()}
                 <div class="notices">{for g.notices.iter().map(|n| html! { <div>{&n.0}</div> })}</div>
                 {over_btn.unwrap_or_default()}
@@ -987,6 +1035,7 @@ impl Component for App {
                         <div class="box actions"><span>{"Holding piece"}</span>{p}</div>
                     })}
                     <div class="grid2">{tower_buttons}</div>
+                    {walk_box.unwrap_or_default()}
                     {cancel_upgrade.unwrap_or_default()}
                     {tower_panel.unwrap_or_default()}
                     <div class="grid2">{card_buttons}</div>
