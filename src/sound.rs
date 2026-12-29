@@ -128,10 +128,165 @@ impl Mixer {
     }
 }
 
+/// Music that loops until the moment changes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Track {
+    Title,
+    Intro,
+    Lessons,
+    Build,
+    /// A wave in the first half of the game.
+    Wave,
+    /// A later wave, going well or badly.
+    Winning,
+    Losing,
+    Won,
+    Lost,
+}
+
+/// A few seconds of music that lead from one track to the next.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Sting {
+    Flourish,
+    Fanfare,
+    Interlude,
+    Warning,
+    Victory,
+    Defeat,
+}
+
+/// A file in `sound/music`, without its ending, and its length in seconds.
+/// From `scripts/make-music.py`.
+pub type Clip = (&'static str, f64);
+
+/// Greensleeves as it is, darker over a drone, lopsided in seven, and as jazz in five.
+pub const GREENSLEEVES: Clip = ("menu-greensleeves", 45.7143);
+pub const GREENSLEEVES_IN_SHADOW: Clip = ("menu-greensleeves-aeolian", 60.0000);
+pub const GREENSLEEVES_IN_SEVEN: Clip = ("play-greensleeves-seven", 38.1818);
+pub const GREENSLEEVES_IN_FIVE: Clip = ("play-greensleeves-five", 90.0000);
+
+/// The title screen's music: put another of the four here.
+pub const TITLE_MUSIC: Clip = GREENSLEEVES;
+
+/// By `Track as usize`. A loop's file starts and ends with `LOOP_PAD` seconds
+/// more of itself, so that looping never touches the ends of the file.
+pub const TRACKS: [Clip; 9] = [
+    TITLE_MUSIC,
+    ("menu-pavan", 53.3333),
+    ("play-almain", 68.5714),
+    ("play-ground", 38.4000),
+    ("play-galliard", 40.0000),
+    ("play-jig", 30.9677),
+    ("doom-march", 45.7143),
+    GREENSLEEVES,
+    GREENSLEEVES_IN_SHADOW,
+];
+
+/// By `Sting as usize`.
+pub const STINGS: [Clip; 6] = [
+    ("sting-flourish", 3.4182),
+    ("sting-fanfare", 5.4095),
+    ("sting-interlude", 8.3158),
+    ("sting-warning", 3.9000),
+    ("sting-victory", 7.0174),
+    ("sting-defeat", 8.4667),
+];
+
+pub const LOOP_PAD: f64 = 0.5;
+
+/// Waves from here on count as late.
+pub const LATE_WAVE: u32 = 11;
+/// In a late wave, the Bard at this health or less is losing.
+pub const LOSING_HEALTH: i32 = 10;
+
+/// What the music has to go by.
+#[derive(Clone, Copy, Default)]
+pub struct Scene {
+    /// Past the title screen.
+    pub started: bool,
+    /// The story is being told.
+    pub story: bool,
+    pub lessons: bool,
+    /// A wave is running.
+    pub fighting: bool,
+    pub wave: u32,
+    pub health: i32,
+    /// Won or lost, once the game is over.
+    pub over: Option<bool>,
+}
+
+pub fn track(s: &Scene) -> Track {
+    match s.over {
+        _ if s.story => Track::Intro,
+        _ if !s.started => Track::Title,
+        Some(true) => Track::Won,
+        Some(false) => Track::Lost,
+        None if s.lessons => Track::Lessons,
+        None if !s.fighting => Track::Build,
+        None if s.wave < LATE_WAVE => Track::Wave,
+        None if s.health <= LOSING_HEALTH => Track::Losing,
+        None => Track::Winning,
+    }
+}
+
+/// What to play between two tracks, if anything. After silence there is none.
+pub fn bridge(from: Option<Track>, to: Track) -> Option<Sting> {
+    use Track::*;
+    let from = from?;
+    let fight = |t| matches!(t, Wave | Winning | Losing);
+    Some(match to {
+        _ if TRACKS[from as usize].0 == TRACKS[to as usize].0 => return None,
+        Won => Sting::Victory,
+        Lost => Sting::Defeat,
+        Losing => Sting::Warning,
+        // It got better: no fuss.
+        Winning if fight(from) => return None,
+        Wave | Winning => Sting::Fanfare,
+        Build if fight(from) => Sting::Interlude,
+        _ => Sting::Flourish,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::tower::ALL_FAMILIES;
+
+    #[test]
+    fn every_moment_has_its_music_and_a_way_into_it() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("sound/music");
+        let choices = [GREENSLEEVES, GREENSLEEVES_IN_SHADOW, GREENSLEEVES_IN_SEVEN, GREENSLEEVES_IN_FIVE];
+        assert!(choices.contains(&TITLE_MUSIC));
+        for (file, secs) in TRACKS.iter().chain(&STINGS).chain(&choices) {
+            let size = std::fs::metadata(dir.join(format!("{file}.mp3"))).map(|m| m.len()).unwrap_or(0);
+            // 64 kb/s: a file much shorter than its length is the wrong one.
+            assert!(size as f64 > secs * 7000.0, "{file} is missing or too short");
+        }
+        let game = Scene { started: true, health: 20, ..Scene::default() };
+        let at = |wave, health, fighting| track(&Scene { wave, health, fighting, ..game });
+        assert_eq!(track(&Scene::default()), Track::Title);
+        assert_eq!(track(&Scene { story: true, ..Scene::default() }), Track::Intro);
+        assert_eq!(track(&Scene { story: true, ..game }), Track::Intro);
+        assert_eq!(track(&Scene { lessons: true, fighting: true, wave: 1, ..game }), Track::Lessons);
+        assert_eq!([at(3, 20, false), at(15, 3, false)], [Track::Build; 2]);
+        assert_eq!([at(1, 20, true), at(10, 2, true)], [Track::Wave; 2]);
+        assert_eq!([at(11, 11, true), at(20, 40, true)], [Track::Winning; 2]);
+        assert_eq!([at(11, 10, true), at(20, 1, true)], [Track::Losing; 2]);
+        assert_eq!(track(&Scene { over: Some(true), wave: 20, ..game }), Track::Won);
+        assert_eq!(track(&Scene { over: Some(false), wave: 7, fighting: true, ..game }), Track::Lost);
+
+        use Track::*;
+        assert_eq!(bridge(None, Build), None);
+        assert_eq!(bridge(Some(Title), Intro), Some(Sting::Flourish));
+        assert_eq!(bridge(Some(Title), Build), Some(Sting::Flourish));
+        assert_eq!(bridge(Some(Build), Wave), Some(Sting::Fanfare));
+        assert_eq!(bridge(Some(Wave), Build), Some(Sting::Interlude));
+        assert_eq!(bridge(Some(Winning), Losing), Some(Sting::Warning));
+        assert_eq!(bridge(Some(Losing), Winning), None);
+        assert_eq!(bridge(Some(Losing), Lost), Some(Sting::Defeat));
+        assert_eq!(bridge(Some(Winning), Won), Some(Sting::Victory));
+        assert_eq!(bridge(Some(Lost), Build), Some(Sting::Flourish));
+    }
 
     #[test]
     fn every_sound_has_its_own_file() {

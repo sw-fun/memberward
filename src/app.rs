@@ -13,7 +13,7 @@ use crate::grid::{Boost, Piece, View, SPAWNS, ALL_BOOSTS, CANVAS_PX, CELL_PX, GR
 use crate::profile::{unlock_level, xp_for_level, Lock, Profile};
 use crate::render;
 use crate::crescendo;
-use crate::sound::Sound;
+use crate::sound::{self, Sound};
 use crate::story::{self, Scene};
 use crate::touch;
 use crate::tutorial;
@@ -76,6 +76,8 @@ struct Ui {
     song: Cell<Song>,
     /// Loudness of the effects, 0 to 1.
     effects: Cell<f32>,
+    /// Loudness of the music, 0 to 1.
+    music: Cell<f32>,
     /// The sound settings are open.
     sound_box: Cell<bool>,
     audio: Audio,
@@ -101,6 +103,8 @@ const STORY_KEY: &str = "the-bard-dimensional-story";
 const SEEN_KEY: &str = "the-bard-dimensional-seen";
 const SOUND_KEY: &str = "the-bard-dimensional-sound";
 const EFFECTS_KEY: &str = "the-bard-dimensional-effects";
+const MUSIC_KEY: &str = "the-bard-dimensional-music";
+const MUSIC_VOLUME: f32 = 0.5;
 const EFFECTS_VOLUME: f32 = 0.7;
 const SAVE_KEY: &str = "the-bard-dimensional-profile";
 /// Where progress was kept before the game was renamed.
@@ -132,6 +136,11 @@ fn load_sound() -> bool {
     saved.as_deref() == Some("on") // off until asked for
 }
 
+fn load_music() -> f32 {
+    let saved = storage().and_then(|s| s.get_item(MUSIC_KEY).ok()?);
+    saved.and_then(|v| v.parse().ok()).filter(|v| (0.0..=1.0).contains(v)).unwrap_or(MUSIC_VOLUME)
+}
+
 fn load_effects() -> f32 {
     let saved = storage().and_then(|s| s.get_item(EFFECTS_KEY).ok()?);
     saved.and_then(|v| v.parse().ok()).filter(|v| (0.0..=1.0).contains(v)).unwrap_or(EFFECTS_VOLUME)
@@ -141,10 +150,18 @@ impl Ui {
     fn set_sound(&self, on: bool) {
         self.sound.set(on);
         if on {
-            self.audio.start(self.effects.get());
+            self.audio.start(self.effects.get(), self.music.get());
         }
         if let Some(s) = storage() {
             let _ = s.set_item(SOUND_KEY, if on { "on" } else { "off" });
+        }
+    }
+
+    fn set_music(&self, volume: f32) {
+        self.music.set(volume);
+        self.audio.set_music(volume);
+        if let Some(s) = storage() {
+            let _ = s.set_item(MUSIC_KEY, &volume.to_string());
         }
     }
 
@@ -714,6 +731,7 @@ impl Component for App {
         ui.sound.set(load_sound());
         ui.effects.set(load_effects());
         *ui.seen.borrow_mut() = storage().and_then(|s| s.get_item(SEEN_KEY).ok()?).unwrap_or_default();
+        ui.music.set(load_music());
         let key_ui = Rc::clone(&ui);
         let key_link = ctx.link().clone();
         let keys: Closure<dyn FnMut(KeyboardEvent)> = Closure::wrap(Box::new(
@@ -809,6 +827,17 @@ impl Component for App {
                     }
                     g.touch = self.ui.touch.get();
                     touch::hold(&mut g);
+                    // The Bard's own songs come first.
+                    let scene = sound::Scene {
+                        started: self.ui.started.get(),
+                        story: self.ui.story.get().is_some(),
+                        lessons: self.ui.lessons.get() == Lessons::On,
+                        fighting: g.phase == Phase::Combat,
+                        wave: g.wave,
+                        health: g.flame_hp,
+                        over: g.over,
+                    };
+                    self.ui.audio.music((self.ui.sound.get() && !self.ui.bard.get()).then(|| sound::track(&scene)));
                     let heard = g.take_sounds();
                     if self.ui.sound.get() {
                         self.ui.audio.play(&heard);
@@ -1484,12 +1513,22 @@ impl Component for App {
         let sound_box = self.ui.sound_box.get().then(|| {
             let on = self.ui.sound.get();
             let (toggle, slide, sample) = (Rc::clone(&self.ui), Rc::clone(&self.ui), Rc::clone(&self.ui));
+            let music = Rc::clone(&self.ui);
             html! {
                 <div class="sound-box">
                     <button class={classes!("btn", (!on).then_some("accent"))}
                         onclick={Callback::from(move |_| toggle.set_sound(!on))}>
                         {if on { "🔇 Mute all [M]" } else { "🔊 Turn sound on [M]" }}
                     </button>
+                    <label>
+                        {"Music"}
+                        <input type="range" min="0" max="100" step="5" disabled={!on}
+                            value={((self.ui.music.get() * 100.0).round() as i32).to_string()}
+                            oninput={Callback::from(move |e: InputEvent| {
+                                let slider: HtmlInputElement = e.target_unchecked_into();
+                                music.set_music(slider.value_as_number() as f32 / 100.0);
+                            })} />
+                    </label>
                     <label>
                         {"Effects"}
                         <input type="range" min="0" max="100" step="5" disabled={!on}
