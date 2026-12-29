@@ -172,6 +172,21 @@ fn research_view(g: &Game, pick: &Callback<(Family, Path, u8)>) -> Html {
     }
 }
 
+/// Copyright, license, repository and where this build came from (build.rs).
+fn footer() -> Html {
+    let sep = || html! { <span class="sep">{"·"}</span> };
+    html! {
+        <footer>
+            <span>{"Copyright (c) 2026 Michael A Wright"}</span>{sep()}
+            <span>{"MIT License"}</span>{sep()}
+            <a href={env!("CARGO_PKG_REPOSITORY")} target="_blank" rel="noopener">{"Repository"}</a>{sep()}
+            <span title="Built on this host, from this commit, at this time">{format!(
+                "build({} {} {})", env!("BUILD_HOST"), env!("BUILD_SHA"), env!("BUILD_TIMESTAMP")
+            )}</span>
+        </footer>
+    }
+}
+
 pub struct App {
     link: yew::html::Scope<Self>,
     game: Rc<RefCell<Game>>,
@@ -755,6 +770,7 @@ impl Component for App {
                     <div class="hint">{"[R] rotate · [Esc] cancel / put back · [Space] wave"}</div>
                 </div>
                 </div>
+                {footer()}
             </div>
         }
     }

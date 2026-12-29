@@ -29,6 +29,8 @@ jobs:
         run: cargo install trunk --locked || trunk --version
       - name: Build
         run: trunk build --release --public-url "/memberward/"
+        env:
+          BUILD_HOST: github-actions
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
