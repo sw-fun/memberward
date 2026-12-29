@@ -1,4 +1,4 @@
-# Memberward — Plan
+# The Bard Dimensional — Plan
 
 A 2D tower defense game inspired by **Bloons TD 6**, **Emberward** and other TD games. You build the maze
 itself out of rotating pieces, then place towers on those pieces to defend the Flame at the center of the map.
@@ -10,7 +10,7 @@ This is the design outline. The [README](../README.md) has the current rules and
 - **Rust** + **cargo**, compiled to **wasm32-unknown-unknown**
 - **Yew** for UI/HUD, **canvas** for game rendering
 - **trunk** for building/serving; **GitHub Actions** tests, builds and publishes `dist/` to **GitHub Pages**
-- Live demo: <https://sw-fun.github.io/memberward/>
+- Live demo: <https://sw-fun.github.io/the-bard-dimensional/>
 
 ## Core gameplay
 
@@ -84,7 +84,7 @@ This is the design outline. The [README](../README.md) has the current rules and
 ## Repo layout
 
 ```
-memberward/
+the-bard-dimensional/
 ├── Cargo.toml
 ├── Trunk.toml
 ├── index.html

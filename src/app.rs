@@ -26,7 +26,9 @@ struct Ui {
     confirm_reset: Cell<bool>,
 }
 
-const SAVE_KEY: &str = "memberward-profile";
+const SAVE_KEY: &str = "the-bard-dimensional-profile";
+/// Where progress was kept before the game was renamed.
+const OLD_SAVE_KEY: &str = "memberward-profile";
 
 fn storage() -> Option<web_sys::Storage> {
     web_sys::window()?.local_storage().ok()?
@@ -34,8 +36,11 @@ fn storage() -> Option<web_sys::Storage> {
 
 fn load_profile() -> Profile {
     storage()
-        .and_then(|s| s.get_item(SAVE_KEY).ok()?)
-        .and_then(|s| Profile::from_save(&s))
+        .and_then(|s| {
+            [SAVE_KEY, OLD_SAVE_KEY]
+                .into_iter()
+                .find_map(|key| Profile::from_save(&s.get_item(key).ok()??))
+        })
         .unwrap_or_default()
 }
 

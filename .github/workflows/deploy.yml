@@ -28,7 +28,7 @@ jobs:
       - name: Install trunk
         run: cargo install trunk --locked || trunk --version
       - name: Build
-        run: trunk build --release --public-url "/memberward/"
+        run: trunk build --release --public-url "/the-bard-dimensional/"
         env:
           BUILD_HOST: github-actions
       - uses: actions/upload-pages-artifact@v3

@@ -1,10 +1,10 @@
-# memberward
+# The Bard Dimensional
 
 A 2D tower defense game inspired by **Bloons TD 6**, **Emberward** and other TD games. Rotate and drop
 pieces to build the maze, place towers on them to defend the Flame at the center, and unlock new towers and
 upgrades as you play. Built with Rust + Yew + WASM.
 
-**[▶ Play the live demo](https://sw-fun.github.io/memberward/)** in your browser. No install needed.
+**[▶ Play the live demo](https://sw-fun.github.io/the-bard-dimensional/)** in your browser. No install needed.
 
 ![Rotating and placing blocks, adding towers, then starting a wave](images/demo.gif)
 
@@ -68,13 +68,13 @@ cargo test --release balance -- --ignored --nocapture   # bot-played balance rep
 trunk serve         # dev server
 trunk serve --address 0.0.0.0   # reachable from other machines on your network
 trunk build         # dist/
-trunk build --release --public-url "/memberward/"   # gh-pages build
+trunk build --release --public-url "/the-bard-dimensional/"   # gh-pages build
 ```
 
 ## Deploy
 
 Pushing to `main` runs `.github/workflows/deploy.yml`, which runs the tests, builds with trunk and publishes
-`dist/` to [GitHub Pages](https://sw-fun.github.io/memberward/). A failing test stops the deploy.
+`dist/` to [GitHub Pages](https://sw-fun.github.io/the-bard-dimensional/). A failing test stops the deploy.
 On a fork, enable Pages first (Settings → Pages → Source: GitHub Actions).
 
 ## License
