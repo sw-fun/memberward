@@ -7,6 +7,8 @@ mod colour;
 mod creep;
 mod game;
 mod grid;
+#[cfg(test)]
+mod icons;
 mod path;
 mod profile;
 mod render;

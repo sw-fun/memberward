@@ -27,10 +27,13 @@ The Research screen, where towers you use unlock upgrades:
     it walks.
   - **Walking**: between waves, choose it in the menu, then click a square up to 3 steps away. The Bard walks there
     slowly during the next wave, and creeps turn to follow. Faint dots show the way they will take once it arrives.
+    It never strays more than 6 squares from the center in any direction, and gives up the walk if a piece bars the
+    way, if it has to climb, or when the wave ends.
   - **Climbing**: once a wave, when a creep reaches it, the Bard climbs over a nearby wall if that gets it further
     from the others. It climbs back after the wave.
   - **Songs**: a lute song at rest, and a walking song while it is on the move or after a creep hit it in this wave.
-    Each plays once, with a replay button. The title screen asks whether you want sound; without it a song waits until
+    Each plays once, with a replay button. From the song you can go on to choose a walk, or back to the menu, and
+    after choosing a walk you can still ask for the song. The title screen asks whether you want sound; without it a song waits until
     you unmute it.
   - It speaks in verse: couplets of its own that hint at the next wave and the colour to build, and lines from
     Shakespeare. The words give way when you place something or move the mouse over them.
@@ -54,17 +57,17 @@ The Research screen, where towers you use unlock upgrades:
     corners, so diagonal cells still form a wall.
 - **Towers** go only on piece cells. Click a tower family, then click a piece cell. It stays selected
   while you can afford another, until the next wave starts. Hover a tower for its type, stats and boosts.
-  - Each family has its own colour, shape and texture:
+  - Each family has its own colour, shape and texture. The shape grows and deepens with each upgrade tier:
 
-    | | Family | Shape | Attack |
+    | | Family | Shape, from new to tier 4 | Attack |
     |---|---|---|---|
-    | <img src="art/tower-white.webp" alt="White tower" width="90"> | **White** | square | cheap, steady damage |
-    | <img src="art/tower-blue.webp" alt="Blue tower" width="90"> | **Blue** | hexagon | slows |
-    | <img src="art/tower-red.webp" alt="Red tower" width="90"> | **Red** | teardrop | splash and burn |
-    | <img src="art/tower-yellow.webp" alt="Yellow tower" width="90"> | **Yellow** | jagged star | chains to nearby creeps |
-    | <img src="art/tower-orange.webp" alt="Orange tower" width="90"> | **Orange** | blob | poison that stacks |
-    | <img src="art/tower-purple.webp" alt="Purple tower" width="90"> | **Purple** | diamond | long range, halves a poor colour match |
-    | <img src="art/tower-black.webp" alt="Black tower" width="90"> | **Black** | shard | big hits, short range, x2 vs boss |
+    | <img src="art/tower-white.webp" alt="White tower" width="90"> | **White** | <img src="images/icons/tower-white.svg" alt="White tower shapes" height="34"><br>square | cheap, steady damage |
+    | <img src="art/tower-blue.webp" alt="Blue tower" width="90"> | **Blue** | <img src="images/icons/tower-blue.svg" alt="Blue tower shapes" height="34"><br>hexagon | slows |
+    | <img src="art/tower-red.webp" alt="Red tower" width="90"> | **Red** | <img src="images/icons/tower-red.svg" alt="Red tower shapes" height="34"><br>teardrop | splash and burn |
+    | <img src="art/tower-yellow.webp" alt="Yellow tower" width="90"> | **Yellow** | <img src="images/icons/tower-yellow.svg" alt="Yellow tower shapes" height="34"><br>jagged star | chains to nearby creeps |
+    | <img src="art/tower-orange.webp" alt="Orange tower" width="90"> | **Orange** | <img src="images/icons/tower-orange.svg" alt="Orange tower shapes" height="34"><br>blob | poison that stacks |
+    | <img src="art/tower-purple.webp" alt="Purple tower" width="90"> | **Purple** | <img src="images/icons/tower-purple.svg" alt="Purple tower shapes" height="34"><br>diamond | long range, halves a poor colour match |
+    | <img src="art/tower-black.webp" alt="Black tower" width="90"> | **Black** | <img src="images/icons/tower-black.svg" alt="Black tower shapes" height="34"><br>shard | big hits, short range, x2 vs boss |
 
 - **Colours decide damage.** The closer a tower's colour is to the creep's (by RGB distance), the harder it hits:
   from 1.5x for a match down to 0.5x. Hover a tower to see how it does against the wave, or a creep in the wave
@@ -74,20 +77,27 @@ The Research screen, where towers you use unlock upgrades:
   next one and the time left. The colour holds while you build, so you can plan for what comes next.
 - **Creeps** are the pests that plague old wood:
 
-  | Pest | Colour | Notes |
-  |---|---|---|
-  | Termite | White | the first to arrive |
-  | Fire blight | Red | |
-  | Winter moth | Blue | |
-  | Leafhopper | Yellow | fastest |
-  | Honey fungus | Orange | |
-  | Lanternfly | Purple | hurts the Bard twice as much |
-  | Scale insect | Slate, suits Black | slow, with a thick shell; also hurts twice as much |
-  | Termite queen | Black | the boss, every 5th wave |
+  | | Pest | Colour | Notes |
+  |---|---|---|---|
+  | <img src="images/icons/pest-termite.svg" alt="Termite" height="40"> | Termite | White | the first to arrive |
+  | <img src="images/icons/pest-fire-blight.svg" alt="Fire blight" height="40"> | Fire blight | Red | |
+  | <img src="images/icons/pest-winter-moth.svg" alt="Winter moth" height="40"> | Winter moth | Blue | |
+  | <img src="images/icons/pest-leafhopper.svg" alt="Leafhopper" height="40"> | Leafhopper | Yellow | fastest |
+  | <img src="images/icons/pest-honey-fungus.svg" alt="Honey fungus" height="40"> | Honey fungus | Orange | |
+  | <img src="images/icons/pest-lanternfly.svg" alt="Lanternfly" height="40"> | Lanternfly | Purple | hurts the Bard twice as much |
+  | <img src="images/icons/pest-scale-insect.svg" alt="Scale insect" height="40"> | Scale insect | Slate, suits Black | slow, with a thick shell; also hurts twice as much |
+  | <img src="images/icons/pest-termite-queen.svg" alt="Termite queen" height="40"> | Termite queen | Black | the boss, every 5th wave |
 
 - **Upgrades**: every tower has a **Power** and a **Reach** path with 4 tiers each. Taking tier 3 on one path
   caps the other at tier 2. Selling returns half of everything spent.
-  Each tier also deepens the tower's shade and makes it bigger, which shifts what it is best against.
+  - **One tower**: click it for a menu with its 8 upgrades. Clicking a later tier also buys the ones before it, and
+    the price covers them all. `1` and `2` buy the next Power and Reach tier. The menu stays open until `Esc`.
+
+    ![A tower's menu on the board, with prices for its Power and Reach upgrades](images/tower-menu.png)
+
+  - **Many towers**: the 🖌 under an upgrade takes it on a brush. Click every tower that should get it. The brush
+    stays until you press `Esc`, the gold runs out or no tower can take it. `B` picks up the last upgrade again.
+  - Each tier also deepens the tower's shade and makes it bigger, which shifts what it is best against.
 - **Progress** is kept between games in the browser. You start with White and Blue towers.
   - Kills earn xp. Player levels unlock towers (Black 2, Red 3, Yellow 4, Orange 5, Purple 6) and
     allow tier 3 (level 4) and tier 4 (level 7) upgrades.
@@ -95,8 +105,7 @@ The Research screen, where towers you use unlock upgrades:
     one at a time. The `Research` screen has a card per tower with 8 upgrade slots. A slot stays hidden until
     unlocked, then shows its gold price, or a green check once a tower on the board has it. Hover for details.
     The `Research` button glows when something new has unlocked since you last looked.
-    To buy an upgrade, click it, then click a tower blinking green on the board (`Esc` cancels). You can also
-    click a tower first and use the buttons in the sidebar.
+    Clicking an upgrade there takes it on the brush, for the towers blinking green on the board.
 - **Waves** get tougher: more hp each wave, faster creeps from wave 6, gold-ringed elites (2.2x hp, double
   gold and xp) from wave 8, and two bosses on wave 20.
 - **Bomb** (60g): click a block or tower; after a 3s fuse that one square is cleared, tower included, no
@@ -107,19 +116,21 @@ The Research screen, where towers you use unlock upgrades:
 
   | Marker | Effect | Marker | Effect |
   |---|---|---|---|
-  | `R` | +20% range | hexagon | Blue tower +25% damage |
-  | `F` | +20% fire rate | teardrop | Red tower +25% damage |
-  | `D` | +20% damage | star | Yellow tower +25% damage |
-  | `G` | +1 gold per kill | diamond | Purple tower +25% damage |
-  | `P` | creeps can't break the piece (no tower needed) | blob | Orange tower +25% damage |
+  | <img src="images/icons/marker-r.svg" alt="R" height="20"> | +20% range | <img src="images/icons/marker-blue.svg" alt="Hexagon" height="20"> | Blue tower +25% damage |
+  | <img src="images/icons/marker-f.svg" alt="F" height="20"> | +20% fire rate | <img src="images/icons/marker-red.svg" alt="Teardrop" height="20"> | Red tower +25% damage |
+  | <img src="images/icons/marker-d.svg" alt="D" height="20"> | +20% damage | <img src="images/icons/marker-yellow.svg" alt="Star" height="20"> | Yellow tower +25% damage |
+  | <img src="images/icons/marker-g.svg" alt="G" height="20"> | +1 gold per kill | <img src="images/icons/marker-purple.svg" alt="Diamond" height="20"> | Purple tower +25% damage |
+  | <img src="images/icons/marker-p.svg" alt="P" height="20"> | creeps can't break the piece (no tower needed) | <img src="images/icons/marker-orange.svg" alt="Blob" height="20"> | Orange tower +25% damage |
 
 - **Cards** are drawn each wave clear: healing the Bard, slowing creeps, global boosts, or target-a-tower power-ups.
-- Survive **20 waves** to win. `Space` starts the next wave, `T` turns the board, `M` mutes, `Esc` cancels a selected tower, card, bomb or upgrade.
+- Survive **20 waves** to win. `Space` starts the next wave, `T` turns the board, `M` mutes, `B` takes or drops the
+  upgrade brush, `1` and `2` upgrade the selected tower, `Esc` cancels a selected tower, card, bomb or upgrade.
 
 ## Dev
 
 ```sh
 cargo test          # game-logic tests (native)
+UPDATE_ICONS=1 cargo test icons   # redraw images/icons after changing shapes or colours
 cargo test --release balance -- --ignored --nocapture   # bot-played balance report
 trunk serve         # dev server
 trunk serve --address 0.0.0.0   # reachable from other machines on your network

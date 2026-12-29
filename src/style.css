@@ -147,11 +147,20 @@ footer .sep { opacity: 0.6; }
 @media (prefers-reduced-motion: reduce) {
   .btn.news { animation: none; background: #2f5a35; }
 }
-.btn.upgrade { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 5px 8px; }
-.btn.upgrade:disabled { opacity: 0.6; }
-.btn.sell { margin-left: auto; padding: 3px 8px; }
-.pips { display: flex; gap: 3px; }
-.pips i { width: 14px; height: 5px; border-radius: 1px; background: #14100e; border: 1px solid #5a4632; }
+.tower-menu {
+  position: absolute; z-index: 6; width: 340px; box-sizing: border-box; padding: 7px 9px; font-size: 13px;
+  border: 1px solid #efe6d2; border-radius: 8px; background: #1c1511; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.6);
+}
+.tower-menu .path { display: block; margin-top: 6px; }
+.tower-menu .slots { margin-top: 2px; }
+.tower-menu .slot { width: 100%; height: 44px; }
+.tower-menu > .row > b { font-size: 15px; }
+.tower-menu .foot { margin-top: 8px; }
+.pick { display: flex; flex-direction: column; }
+.btn.brush { padding: 1px 0; margin-top: 2px; font-size: 12px; }
+.btn.brush:hover:not(:disabled) { border-color: #69f078; }
+.btn.close { margin-left: auto; padding: 1px 8px; }
+.btn.sell { margin-left: auto; }
 .level { display: flex; align-items: center; gap: 6px; font-size: 15px; }
 .bar { width: 60px; height: 7px; border: 1px solid #5a4632; border-radius: 4px; overflow: hidden; }
 .bar i { display: block; height: 100%; background: #ffd54f; }
@@ -161,8 +170,9 @@ footer .sep { opacity: 0.6; }
   background: rgba(10, 8, 6, 0.75);
 }
 .performance { padding: 10px; border: 1px solid #8a6d4f; border-radius: 6px; background: #14100e; }
-.performance video { display: block; width: min(480px, 100vw - 40px, 100vh - 90px); height: auto; aspect-ratio: 1; object-fit: contain; }
+.performance video { display: block; width: min(480px, 100vw - 40px, 100vh - 130px); height: auto; aspect-ratio: 1; object-fit: contain; }
 .performance .row { margin-top: 8px; }
+.performance .last { margin-left: auto; }
 .performance .row small { margin-right: auto; opacity: 0.7; }
 .title { background: #0e0b09; }
 .title .performance { padding: 18px 26px; text-align: center; }
@@ -208,6 +218,7 @@ footer .sep { opacity: 0.6; }
   box-sizing: border-box; padding: 4px 12px; border: 1px solid #69f078; border-radius: 4px;
   background: rgba(20, 16, 14, 0.9); color: #69f078; font-size: 14px; text-align: center; pointer-events: none;
 }
+.mode.walk-set { display: flex; gap: 8px; align-items: center; pointer-events: auto; }
 .mode.low { top: auto; bottom: 6px; }
 .pending { display: flex; gap: 8px; align-items: center; justify-content: space-between; border-color: #69f078; color: #69f078; }
 .slot.locked { background: none; border: 1px dashed #5a4632; }
@@ -219,6 +230,8 @@ footer .sep { opacity: 0.6; }
 .slot .tip.end { left: auto; right: 0; }
 /* The seventh card sits on the bottom row, so its tooltips open upward. */
 .tower-card:nth-child(n+7) .tip { top: auto; bottom: calc(100% + 3px); }
+/* The lower row's tooltips open upward, to stay in a short window. */
+.tower-menu .slots.low .slot .tip { top: auto; bottom: calc(100% + 3px); }
 .slot:hover .tip { display: block; }
 .tip-cost { margin-top: 4px; color: #ffd766; }
 
@@ -230,6 +243,13 @@ footer .sep { opacity: 0.6; }
   .game .hud { height: auto; flex-wrap: wrap; white-space: normal; }
   .main { flex-direction: column; align-items: center; }
   .board canvas { width: min(714px, 100vw - 12px); }
+  .tower-menu { max-width: 100%; }
+}
+/* No room beside a tower: the menu spans the board, still above or below it. */
+@media (max-width: 720px) {
+  .tower-menu { left: 0 !important; right: 0 !important; margin: 0 auto; }
+  .tower-menu:not(.up) { translate: 0 calc(100vw / 21 + 4px); }
+  .tower-menu.up { translate: 0 calc(-100vw / 21 - 4px); }
   .research { inset: 8px; }
   footer { height: auto; padding: 10px 12px; }
   .side { width: min(714px, 100vw - 12px); max-height: none; }
