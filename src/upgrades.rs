@@ -131,7 +131,7 @@ macro_rules! path {
 
 use Fx::*;
 
-static SILVER: [[Upgrade; TIERS]; 2] = [
+static WHITE: [[Upgrade; TIERS]; 2] = [
     path![
         ("Heavy shot", Dmg(1.4)),
         ("Hollow points", Dmg(1.5)),
@@ -187,7 +187,7 @@ static YELLOW: [[Upgrade; TIERS]; 2] = [
         ("Live wire", Chain(3), Rate(1.8)),
     ],
 ];
-static GREEN: [[Upgrade; TIERS]; 2] = [
+static ORANGE: [[Upgrade; TIERS]; 2] = [
     path![
         ("Strong toxin", Poison(1.5), PoisonCap(1.3)),
         ("Build-up", PoisonCap(1.6)),
@@ -215,7 +215,7 @@ static PURPLE: [[Upgrade; TIERS]; 2] = [
         ("Barrage", Shots(1), Rate(1.3)),
     ],
 ];
-static PINK: [[Upgrade; TIERS]; 2] = [
+static BLACK: [[Upgrade; TIERS]; 2] = [
     path![
         ("Sharpened", Dmg(1.4)),
         ("Giant slayer", Dmg(1.2), Boss(1.5)),
@@ -233,13 +233,13 @@ static PINK: [[Upgrade; TIERS]; 2] = [
 /// `tier` is 1-based.
 pub fn upgrade(family: Family, path: Path, tier: u8) -> &'static Upgrade {
     let tree = match family {
-        Family::Silver => &SILVER,
+        Family::White => &WHITE,
         Family::Blue => &BLUE,
         Family::Red => &RED,
         Family::Yellow => &YELLOW,
-        Family::Green => &GREEN,
+        Family::Orange => &ORANGE,
         Family::Purple => &PURPLE,
-        Family::Pink => &PINK,
+        Family::Black => &BLACK,
     };
     &tree[path as usize][tier as usize - 1]
 }

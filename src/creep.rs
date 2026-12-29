@@ -3,11 +3,11 @@ use crate::tower::{Family, ALL_FAMILIES};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
-    Silver,
+    White,
     Red,
     Blue,
     Yellow,
-    Green,
+    Orange,
     Purple,
     Slate,
     Boss,
@@ -16,27 +16,27 @@ pub enum Kind {
 impl Kind {
     pub fn color(self) -> &'static str {
         match self {
-            Kind::Silver => "#d3d9dd",
+            Kind::White => "#f1eee6",
             Kind::Red => "#f4503f",
             Kind::Blue => "#4aa9f5",
             Kind::Yellow => "#ffdc2b",
-            Kind::Green => "#6cc463",
+            Kind::Orange => "#ff9226",
             Kind::Purple => "#ab63da",
-            Kind::Slate => "#6f8290",
-            Kind::Boss => "#ff86bd",
+            Kind::Slate => "#5b6470",
+            Kind::Boss => "#3a3442",
         }
     }
 
     /// Family whose shape marks the creep, so it can be told without colour.
     pub fn family(self) -> Family {
         match self {
-            Kind::Silver | Kind::Slate => Family::Silver,
+            Kind::White => Family::White,
             Kind::Red => Family::Red,
             Kind::Blue => Family::Blue,
             Kind::Yellow => Family::Yellow,
-            Kind::Green => Family::Green,
+            Kind::Orange => Family::Orange,
             Kind::Purple => Family::Purple,
-            Kind::Boss => Family::Pink,
+            Kind::Slate | Kind::Boss => Family::Black,
         }
     }
 
@@ -50,14 +50,14 @@ impl Kind {
 
     pub fn name(self) -> &'static str {
         match self {
-            Kind::Silver => "Silver creep",
+            Kind::White => "White creep",
             Kind::Red => "Red creep",
             Kind::Blue => "Blue creep",
             Kind::Yellow => "Yellow creep",
-            Kind::Green => "Green creep",
+            Kind::Orange => "Orange creep",
             Kind::Purple => "Purple creep",
             Kind::Slate => "Slate shell",
-            Kind::Boss => "Pink boss",
+            Kind::Boss => "Black boss",
         }
     }
 }
@@ -71,11 +71,11 @@ pub struct Def {
 }
 
 pub const DEFS: [Def; 8] = [
-    Def { kind: Kind::Silver, hp: 20.0, speed: 1.6, gold: 3, dmg: 1 },
+    Def { kind: Kind::White, hp: 20.0, speed: 1.6, gold: 3, dmg: 1 },
     Def { kind: Kind::Red, hp: 26.0, speed: 1.6, gold: 4, dmg: 1 },
     Def { kind: Kind::Blue, hp: 26.0, speed: 1.5, gold: 4, dmg: 1 },
     Def { kind: Kind::Yellow, hp: 24.0, speed: 2.0, gold: 4, dmg: 1 },
-    Def { kind: Kind::Green, hp: 30.0, speed: 1.4, gold: 4, dmg: 1 },
+    Def { kind: Kind::Orange, hp: 30.0, speed: 1.4, gold: 4, dmg: 1 },
     Def { kind: Kind::Purple, hp: 34.0, speed: 1.5, gold: 5, dmg: 2 },
     Def { kind: Kind::Slate, hp: 55.0, speed: 1.1, gold: 6, dmg: 2 },
     Def { kind: Kind::Boss, hp: 400.0, speed: 0.8, gold: 50, dmg: 5 },
@@ -166,20 +166,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn darker_silver_suits_slate() {
-        let shades = Family::Silver.shades().map(|(_, c)| colour_mult(Kind::Slate, c));
-        assert!(shades.windows(2).all(|w| w[1] >= w[0]), "{shades:?}");
-        assert!(shades[4] > 1.4 && shades[0] < 1.0, "{shades:?}");
+    fn darker_black_suits_bosses() {
+        let shades = Family::Black.shades().map(|(_, c)| colour_mult(Kind::Boss, c));
+        assert!(shades[2] > shades[0], "{shades:?}");
     }
 
     #[test]
     fn every_colour_is_best_against_its_own_creep() {
         for kind in DEFS.iter().map(|d| d.kind) {
             let best = best_against(kind);
-            // Slate is dark, so it takes an upgraded Silver tower to match it.
-            if kind != Kind::Slate {
-                assert_eq!(best[0].0, kind.family(), "{kind:?}: {best:?}");
-            }
+            assert_eq!(best[0].0, kind.family(), "{kind:?}: {best:?}");
         }
     }
 }

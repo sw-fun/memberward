@@ -97,7 +97,7 @@ fn upgrade_tip(
     .collect();
     html! {
         <>
-            <b style={format!("color:{}", f.color())}>{up.name}</b>
+            <b style={format!("color:{}", f.ink(f.color()))}>{up.name}</b>
             <small>{format!(" · {} path, tier {tier}", path.name())}</small>
             {for up.details().into_iter().map(|d| html! { <div>{d}</div> })}
             <div>{format!("Turns the tower {}.", f.shades()[tier as usize].0)}</div>
@@ -131,7 +131,7 @@ fn research_view(g: &Game, pick: &Callback<(Family, Path, u8)>) -> Html {
                 // Keep tooltips inside the screen on the outer cards.
                 let side = match tier {
                     1 => "tip",
-                    4 => "tip end",
+                    3 | 4 => "tip end",
                     _ => "tip mid",
                 };
                 match g.research_slot(f, path, tier) {
@@ -165,6 +165,10 @@ fn research_view(g: &Game, pick: &Callback<(Family, Path, u8)>) -> Html {
         });
         html! {
             <div class="tower-card">
+                <div class="portrait">
+                    {tower_picture(f)}
+                    <div class="tip">{tower_picture(f)}<b>{format!("{} tower", f.name())}</b><br />{tower_def(f).desc}</div>
+                </div>
                 <div class="card-head">
                     <span class="shades">{for f.shades().iter().enumerate().map(|(i, (name, color))| html! {
                         <span title={if i == 0 { format!("{name}: new tower") } else { format!("{name}: tier {i}") }}>
@@ -232,10 +236,16 @@ fn shape_icon(f: Family, color: &'static str, px: u32) -> Html {
     let px = px.to_string();
     html! {
         <svg class="shape" viewBox="0 0 24 24" width={px.clone()} height={px}>
-            <path d={f.shape()} fill={color} stroke="#14100e" stroke-width="1" />
-            <path d={f.texture()} fill="none" stroke="#14100e" stroke-opacity="0.65" stroke-width="1.8" />
+            <path d={f.shape()} fill={color} stroke={f.edge()} stroke-width="1" />
+            <path d={f.texture()} fill="none" stroke={f.edge()} stroke-opacity="0.65" stroke-width="1.8" />
         </svg>
     }
+}
+
+/// A tower family's picture in a frame. The picture is transparent; the frame
+/// paints the evening sky behind it.
+fn tower_picture(f: Family) -> Html {
+    html! { <img class="framed" src={f.picture()} alt={format!("{} tower", f.name())} /> }
 }
 
 /// A boost's hollow shape or letter, as shown on the board.
@@ -444,7 +454,7 @@ impl Component for App {
             tower_buttons.push(html! {
                 <button
                     class={if selected { "btn tower sel" } else { "btn tower" }}
-                    style={format!("border-color:{}", d.family.color())}
+                    style={format!("border-color:{}", f.ink(f.color()))}
                     disabled={g.gold < d.cost || !g.profile.has_tower(f)}
                     onclick={Callback::from(move |_| {
                         game.borrow_mut().toggle_pending_family(f);
@@ -535,7 +545,7 @@ impl Component for App {
             html! {
                 <div class="panel">
                     <div class="row">
-                        <b style={format!("color:{}", t.shade().1)}>{format!("{} tower", t.family.name())}</b>
+                        <b style={format!("color:{}", t.family.ink(t.shade().1))}>{format!("{} tower", t.family.name())}</b>
                         <small>{format!("dmg {:.1} | {:.1}/s | range {:.1}", stats.hit.dmg, stats.rate, stats.range)}</small>
                         <button class="btn sell"
                             onclick={Callback::from({
@@ -659,8 +669,10 @@ impl Component for App {
                     [red, blue] => format!(" · Power {red} / Reach {blue}"),
                 };
                 html! {
-                    <div>
-                        <b style={format!("color:{}", t.shade().1)}>
+                    <div class="with-picture">
+                        {tower_picture(t.family)}
+                        <div>
+                        <b style={format!("color:{}", t.family.ink(t.shade().1))}>
                             {format!("{} tower{}", t.family.name(), level)}
                         </b>
                         <small>{format!(" · {} shade", t.shade().0)}</small>
@@ -672,6 +684,7 @@ impl Component for App {
                             Some(Err(why)) => html! { <div class="tip-no">{why}</div> },
                             None => html! {},
                         }}
+                        </div>
                     </div>
                 }
             });

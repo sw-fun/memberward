@@ -4,7 +4,7 @@ use crate::creep::Kind;
 use crate::game::{Game, Phase, BLAST_SECS};
 use crate::grid::{Boost, CELL_PX, FLAME, GRID_H, GRID_W, SPAWNS};
 use crate::path;
-use crate::tower::{tower_def, Path, Tower};
+use crate::tower::{Family, Path, Tower};
 
 use web_sys::{CanvasRenderingContext2d, Path2d};
 
@@ -79,7 +79,7 @@ fn draw_tower(ctx: &CanvasRenderingContext2d, t: &Tower) {
     if reach >= 3 {
         for i in 3..=reach {
             circle(ctx, at.0, at.1, 0.40 + 0.06 * (i - 3) as f32);
-            ctx.set_stroke_style(&color.into());
+            ctx.set_stroke_style(&t.family.ink(color).into());
             ctx.set_line_width(1.5);
             let _ = ctx.stroke();
         }
@@ -87,8 +87,8 @@ fn draw_tower(ctx: &CanvasRenderingContext2d, t: &Tower) {
     }
     boxed(ctx, at, size, 24.0, || {
         fill_path(ctx, shape, color);
-        stroke_path(ctx, t.family.texture(), "rgba(20,16,14,0.65)", 1.8);
-        stroke_path(ctx, shape, if t.rank() >= 2 { "#ffffff" } else { "rgba(20,16,14,0.8)" }, 1.5);
+        stroke_path(ctx, t.family.texture(), t.family.edge(), 1.3);
+        stroke_path(ctx, shape, if t.rank() >= 2 { "#ffffff" } else { t.family.edge() }, 1.5);
     });
     if power >= 3 {
         let core = if power >= 4 { "#ffffff" } else { "rgba(255,255,255,0.6)" };
@@ -291,7 +291,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
             circle(ctx, x as f32 + 0.5, y as f32 + 0.5, range);
             ctx.set_fill_style(&"rgba(255,255,255,0.07)".into());
             let _ = ctx.fill();
-            ctx.set_stroke_style(&tower_def(t.family).family.color().into());
+            ctx.set_stroke_style(&t.family.ink(t.family.color()).into());
             ctx.set_line_width(3.0);
             stroke_rect(ctx, x, y, 1.0);
             ctx.set_line_width(1.0);
@@ -363,12 +363,17 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
         circle(ctx, c.x, c.y, r);
         ctx.set_fill_style(&c.kind.color().into());
         let _ = ctx.fill();
+        let dark = c.kind.family() == Family::Black;
+        if dark {
+            ctx.set_stroke_style(&Family::Black.edge().into());
+            let _ = ctx.stroke();
+        }
         if c.flash > 0.0 {
             ctx.set_stroke_style(&"#ffffff".into());
             let _ = ctx.stroke();
         }
         boxed(ctx, (c.x, c.y), r * 1.15, 24.0, || {
-            fill_path(ctx, c.kind.family().shape(), "rgba(20,16,14,0.6)")
+            fill_path(ctx, c.kind.family().shape(), if dark { "rgba(205,198,216,0.6)" } else { "rgba(20,16,14,0.6)" })
         });
         let hp_frac = (c.hp / c.max_hp).clamp(0.0, 1.0);
         let w = r * 2.2;

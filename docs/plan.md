@@ -25,9 +25,9 @@ This is the design outline. The [README](../README.md) has the current rules and
    - Pathing: BFS flow-field from the Bard, recomputed on every placement.
 
 2. **Towers** (placed only on cells covered by placed pieces)
-   - Families: **silver, blue, red, yellow, green, purple, pink**.
+   - Families: **white, blue, red, yellow, orange, purple, black**.
    - Each family: distinct behavior (blue slows, red splash and burn, yellow chains,
-     green poison, purple halves a poor colour match, silver cheap jack-of-trades, pink high
+     orange poison, purple halves a poor colour match, white cheap jack-of-trades, black high
      damage/low range with a bonus vs bosses).
    - **Power and Reach upgrade paths** with 4 tiers each per tower. As in Bloons TD, taking
      tier 3 on one path caps the other at tier 2.
@@ -48,7 +48,7 @@ This is the design outline. The [README](../README.md) has the current rules and
 
 6. **Boost tiles**
    - Some **map cells** and some **piece cells** carry boosts:
-     `range, firerate, damage, gold-per-kill, protected, blue, red, yellow, purple, green`.
+     `range, firerate, damage, gold-per-kill, protected, blue, red, yellow, purple, orange`.
    - A tower standing on a boosted cell gets that effect. Piece-boost + map-boost can
      overlap; the tower gets both.
 

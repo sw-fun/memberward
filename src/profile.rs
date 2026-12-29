@@ -30,11 +30,11 @@ pub fn xp_for_level(level: u32) -> u32 {
 
 pub fn unlock_level(family: Family) -> u32 {
     match family {
-        Family::Silver | Family::Blue => 1,
-        Family::Pink => 2,
+        Family::White | Family::Blue => 1,
+        Family::Black => 2,
         Family::Red => 3,
         Family::Yellow => 4,
-        Family::Green => 5,
+        Family::Orange => 5,
         Family::Purple => 6,
     }
 }
@@ -163,9 +163,9 @@ mod tests {
     fn new_player_has_two_towers_and_no_upgrades() {
         let p = Profile::default();
         let have: Vec<_> = ALL_FAMILIES.into_iter().filter(|f| p.has_tower(*f)).collect();
-        assert_eq!(have, [Family::Silver, Family::Blue]);
+        assert_eq!(have, [Family::White, Family::Blue]);
         for path in [Path::Power, Path::Reach] {
-            assert!(p.lock(Family::Silver, path, 1).is_some());
+            assert!(p.lock(Family::White, path, 1).is_some());
         }
     }
 
@@ -186,20 +186,20 @@ mod tests {
     #[test]
     fn high_tiers_also_need_player_level() {
         let mut p = Profile { xp: 0, mastery: [100_000; 7], seen: 0 };
-        assert_eq!(p.lock(Family::Silver, Path::Power, 2), None);
-        assert_eq!(p.lock(Family::Silver, Path::Power, 3), Some(Lock::Level(4)));
+        assert_eq!(p.lock(Family::White, Path::Power, 2), None);
+        assert_eq!(p.lock(Family::White, Path::Power, 3), Some(Lock::Level(4)));
         p.xp = xp_for_level(4);
-        assert_eq!(p.lock(Family::Silver, Path::Power, 3), None);
-        assert_eq!(p.lock(Family::Silver, Path::Power, 4), Some(Lock::Level(7)));
+        assert_eq!(p.lock(Family::White, Path::Power, 3), None);
+        assert_eq!(p.lock(Family::White, Path::Power, 4), Some(Lock::Level(7)));
     }
 
     #[test]
     fn unlocks_are_news_until_seen() {
         let mut p = Profile::default();
         assert_eq!(p.unseen(), 0, "starting towers are not news");
-        p.gain(29, 1 << Family::Silver as u8);
+        p.gain(29, 1 << Family::White as u8);
         assert_eq!(p.unseen(), 0, "xp alone is not news");
-        p.gain(1, 1 << Family::Silver as u8);
+        p.gain(1, 1 << Family::White as u8);
         assert_eq!(p.unseen(), 1);
         // Still news after a reload, but not once looked at.
         let mut p = Profile::from_save(&p.to_save()).unwrap();
