@@ -33,6 +33,27 @@ small trial on a Mac before the rest of the music is built.
 
 ## Soundtrack
 
+**Built**, and as period music from the start: `examples/elizabethan.py` in music-pipe-rs renders it, so the mood sets
+below were not used. What plays when:
+
+| Moment | Piece |
+|---|---|
+| Title screen, once the Sound box is ticked | Greensleeves |
+| The story | Pavan of Tears |
+| The lessons | Master Fletcher's Almain |
+| Building | Divisions upon a Ground |
+| A wave, up to wave 10 | The Queen's Galliard |
+| A wave from 11 on, health above 10 | Will's Jig |
+| A wave from 11 on, health 10 or less | The Host Approaches |
+| Won | Victory, then Greensleeves |
+| Lost | Defeat, then Greensleeves in Shadow |
+
+Between them: a lute flourish, a fanfare into a wave, a cadence out of it, drums when it turns bad. Loops are kept
+clear of the ends of their files, which settles the Safari question below without exact loop points. Not used yet:
+the two boss pieces, the lament, and three more dances.
+
+The first plan, kept for the record:
+
 [music-pipe-rs](https://github.com/softwarewrighter/music-pipe-rs) already makes what is needed.
 `examples/game-music.py` renders ten mood sets, each of four phrases that loop exactly. All sets share one key centre
 and one short tune, and there are bridges for quick changes. Its `catalog.json` lists bar lengths and hand-over points.
