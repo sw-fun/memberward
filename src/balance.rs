@@ -138,7 +138,7 @@ fn balance_report() {
         report(f.name(), Profile::maxed(), &[f]);
     }
     println!("-- one family, starting with no mastery");
-    let bare = Profile { xp: 1_000_000, mastery: [0; 7] };
+    let bare = Profile { xp: 1_000_000, mastery: [0; 7], seen: 0 };
     for f in ALL_FAMILIES {
         report(f.name(), bare.clone(), &[f]);
     }

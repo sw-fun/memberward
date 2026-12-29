@@ -191,6 +191,8 @@ impl Game {
         if self.phase != Phase::Build || self.over.is_some() {
             return;
         }
+        // Building is done: stop highlighting squares.
+        self.cancel_modes();
         self.wave += 1;
         self.phase = Phase::Combat;
         self.spawn_queue = waves::composition(self.wave);
@@ -1845,6 +1847,19 @@ mod tests {
         assert!(why(&g, Family::Normal, 1).contains("Every Normal tower has it"));
         g.gold = 0;
         assert!(why(&g, Family::Normal, 2).contains("more"));
+    }
+
+    #[test]
+    fn starting_a_wave_disarms_the_shop() {
+        let mut g = with_tower(Profile::maxed(), Family::Normal);
+        g.grid.place(&dot(), 7, 5);
+        g.toggle_pending_family(Family::Normal);
+        assert!(g.is_target(7, 5));
+        g.next_wave();
+        assert!(!g.armed() && !g.is_target(7, 5));
+        // Building mid-wave still works.
+        g.toggle_pending_family(Family::Normal);
+        assert!(g.is_target(7, 5));
     }
 
     #[test]

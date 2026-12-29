@@ -172,6 +172,21 @@ fn research_view(g: &Game, pick: &Callback<(Family, Path, u8)>) -> Html {
     }
 }
 
+/// Copyright, license, repository and where this build came from (build.rs).
+fn footer() -> Html {
+    let sep = || html! { <span class="sep">{"·"}</span> };
+    html! {
+        <footer>
+            <span>{"Copyright (c) 2026 Michael A Wright"}</span>{sep()}
+            <span>{"MIT License"}</span>{sep()}
+            <a href={env!("CARGO_PKG_REPOSITORY")} target="_blank" rel="noopener">{"Repository"}</a>{sep()}
+            <span title="Built on this host, from this commit, at this time">{format!(
+                "build({} {} {})", env!("BUILD_HOST"), env!("BUILD_SHA"), env!("BUILD_TIMESTAMP")
+            )}</span>
+        </footer>
+    }
+}
+
 pub struct App {
     link: yew::html::Scope<Self>,
     game: Rc<RefCell<Game>>,
@@ -519,6 +534,7 @@ impl Component for App {
         });
         let elites = crate::waves::elites(next);
         let level = g.profile.level();
+        let news = g.profile.unseen();
         let (from, to) = (xp_for_level(level), xp_for_level(level + 1));
         let level_pct = (g.profile.xp - from) * 100 / (to - from);
         let research = self.ui.research.get().then(|| {
@@ -673,12 +689,30 @@ impl Component for App {
                         {format!("Lv {}", level)}
                         <i class="bar"><i style={format!("width:{level_pct}%")}></i></i>
                     </span>
-                    <button class="btn"
+                    <button class={if news > 0 { "btn research-btn news" } else { "btn research-btn" }}
                         onclick={Callback::from({
                             let ui = Rc::clone(&self.ui);
-                            move |_| ui.research.set(!ui.research.get())
+                            let game = Rc::clone(&game);
+                            move |_| {
+                                let open = !ui.research.get();
+                                ui.research.set(open);
+                                let mut g = game.borrow_mut();
+                                if open && g.profile.unseen() > 0 {
+                                    g.profile.mark_seen();
+                                    g.profile_dirty = true;
+                                }
+                            }
                         })}
-                    >{"🔬 Research"}</button>
+                    >
+                        {"🔬 Research"}
+                        if news > 0 {
+                            <div class="tip">{if news == 1 {
+                                "1 new research item available".to_string()
+                            } else {
+                                format!("{news} new research items available")
+                            }}</div>
+                        }
+                    </button>
                 </div>
                 {research.unwrap_or_default()}
                 <div class="main">
@@ -755,6 +789,7 @@ impl Component for App {
                     <div class="hint">{"[R] rotate · [Esc] cancel / put back · [Space] wave"}</div>
                 </div>
                 </div>
+                {footer()}
             </div>
         }
     }
