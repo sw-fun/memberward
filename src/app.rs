@@ -8,9 +8,10 @@ use yew::prelude::*;
 use crate::audio::Audio;
 use crate::creep::{self, colour_mult, Kind};
 use crate::cards::{Card, Group, ALL_CARDS};
-use crate::game::{SPEEDS, WALK_STEPS, BARD_MAX_HP, Game, Phase, Slot, BOMB_COST};
+use crate::game::{SPEEDS, WALK_STEPS, BARD_MAX_HP, Change, Game, Phase, Slot, BOMB_COST};
+use crate::grimoire::{self, Chapter};
 use crate::hints::{self, Hint};
-use crate::grid::{Boost, Piece, View, SPAWNS, ALL_BOOSTS, CANVAS_PX, CELL_PX, GRID_H, GRID_W};
+use crate::grid::{Boost, Piece, Roll, View, SPAWNS, ALL_BOOSTS, CANVAS_PX, CELL_PX, GRID_H, GRID_W};
 use crate::profile::{unlock_level, xp_for_level, Lock, Profile};
 use crate::render;
 use crate::crescendo;
@@ -58,6 +59,10 @@ struct Ui {
     seen: RefCell<String>,
     /// The change being explained now.
     telling: Cell<Option<Hint>>,
+    /// The Grimoire is open at this chapter.
+    grimoire: Cell<Option<Chapter>>,
+    /// Pests met so far, as `grimoire::bit`s.
+    met: Cell<u16>,
     /// Hints are wanted.
     tips: Cell<bool>,
     /// The step whose target was last scrolled to.
@@ -105,6 +110,7 @@ const STORY_KEY: &str = "the-bard-dimensional-story";
 /// What was explained once, as words with commas between.
 const SEEN_KEY: &str = "the-bard-dimensional-seen";
 const TIPS_KEY: &str = "the-bard-dimensional-tips";
+const MET_KEY: &str = "the-bard-dimensional-met";
 const SOUND_KEY: &str = "the-bard-dimensional-sound";
 const EFFECTS_KEY: &str = "the-bard-dimensional-effects";
 const MUSIC_KEY: &str = "the-bard-dimensional-music";
@@ -253,6 +259,16 @@ impl Ui {
         self.lessons.set(if on { Lessons::On } else { Lessons::Off });
         if let Some(s) = storage() {
             let _ = s.set_item(LESSONS_KEY, "asked");
+        }
+    }
+
+    /// Writes a pest's page once it is seen on the board.
+    fn meet(&self, kind: Kind) {
+        let met = self.met.get() | grimoire::bit(kind);
+        if self.met.replace(met) != met {
+            if let Some(s) = storage() {
+                let _ = s.set_item(MET_KEY, &met.to_string());
+            }
         }
     }
 
@@ -547,6 +563,138 @@ fn research_view(g: &Game, pick: &Callback<(Family, Path, u8)>, ui: &Rc<Ui>) -> 
     }
 }
 
+/// The Grimoire, open at a chapter. The game waits meanwhile.
+fn grimoire_view(g: &Game, chapter: Chapter, ui: &Rc<Ui>, finger: bool) -> Html {
+    let tabs = grimoire::CHAPTERS.into_iter().map(|c| {
+        let ui = Rc::clone(ui);
+        html! {
+            <button class={classes!("btn", (c == chapter).then_some("sel"))} aria-pressed={(c == chapter).to_string()}
+                onclick={Callback::from(move |_| ui.grimoire.set(Some(c)))}>{c.name()}</button>
+        }
+    });
+    let fact = |name: &str, value: String| html! { <span class="fact"><small>{name.to_string()}</small>{value}</span> };
+    let pages: Html = match chapter {
+        Chapter::Bard => html! {
+            <div class="entries wide">
+                <div class="entry">
+                    <img class="framed" src="art/bard-standing.webp" alt="The Bard, playing a lute" />
+                    <div>
+                        {for story::PAGES.iter().map(|p| html! { <><h4>{p.title}</h4>{for p.text.iter().map(|t| html! { <p>{*t}</p> })}</> })}
+                    </div>
+                </div>
+                <div class="entry text">
+                    <div>
+                        <h4>{"What it can do"}</h4>
+                        <p>{format!("It starts with 20 health and can hold {BARD_MAX_HP}. ♥ +5 at the top mends it for 40 gold; a Ballad card does it for nothing.")}</p>
+                        <p>{"Its song has a colour, shown by the ♪ at the top with the one that follows. Towers of that colour deal 25% more damage and fire 25% faster while it lasts."}</p>
+                        <p>{format!("Between waves it can be sent for a walk: {} it, then Choose where I walk. It goes up to {WALK_STEPS} squares when the wave starts and climbs over shapes. The pests go where it goes.", if finger { "tap" } else { "click" })}</p>
+                        <p>{format!("In a boss wave it can raise a Crescendo for {} gold: all seven colours in one tower that strikes only bosses, and is gone when the wave ends.", crate::crescendo::COST)}</p>
+                        <p>{"It also sings, if asked: a lute song at rest, another on the road."}</p>
+                    </div>
+                </div>
+            </div>
+        },
+        Chapter::Pests => html! {
+            <div class="entries">{for creep::DEFS.iter().map(|d| {
+                let wave = grimoire::first_wave(d.kind);
+                if ui.met.get() & grimoire::bit(d.kind) == 0 {
+                    return html! {
+                        <div class="entry unmet">
+                            <i class="unknown">{"?"}</i>
+                            <div><h4>{"Not met yet"}</h4><p>{format!("Something that first comes with wave {wave}.")}</p></div>
+                        </div>
+                    };
+                }
+                let best: Vec<String> = creep::best_against(d.kind).into_iter().take(3)
+                    .map(|(f, m)| format!("{} x{m:.1}", f.name())).collect();
+                html! {
+                    <div class="entry">
+                        {pest_icon(d.kind)}
+                        <div>
+                            <h4>{d.kind.name()}<small>{format!(" · {}", d.kind.colour_name())}</small></h4>
+                            <p>{grimoire::pest(d.kind)}</p>
+                            <div class="facts">
+                                {fact("health", format!("{:.0}, more each wave", d.hp))}
+                                {fact("speed", format!("{:.1}", d.speed))}
+                                {fact("pays", format!("{} gold", d.gold))}
+                                {fact("costs the Bard", format!("{} health", d.dmg))}
+                                {fact("first in", format!("wave {wave}"))}
+                            </div>
+                            <p class="best">{format!("Hurt most by: {}", best.join(", "))}</p>
+                        </div>
+                    </div>
+                }
+            })}</div>
+        },
+        Chapter::Towers => html! {
+            <div class="entries">{for ALL_FAMILIES.into_iter().map(|f| {
+                let def = tower_def(f);
+                let have = g.profile.has_tower(f);
+                let path = |p: Path| (1..=TIERS as u8).map(|t| upgrades::upgrade(f, p, t).name).collect::<Vec<_>>().join(" › ");
+                html! {
+                    <div class={classes!("entry", (!have).then_some("locked"))}>
+                        {tower_picture(f)}
+                        <div>
+                            <h4>{shape_icon(f, f.color(), 16)}{format!(" {} tower", f.name())}
+                                <small>{if have { String::new() } else { format!(" · 🔒 player level {}", unlock_level(f)) }}</small></h4>
+                            <p>{grimoire::tower(f)}</p>
+                            <div class="facts">
+                                {fact("does", def.desc.to_string())}
+                                {fact("costs", format!("{} gold", def.cost))}
+                                {fact("damage", format!("{:.0}", def.dmg))}
+                                {fact("shots", format!("{:.1} a second", 1.0 / def.cd))}
+                                {fact("range", format!("{:.1} squares", def.range))}
+                            </div>
+                            <p class="best">{format!("Power: {}", path(Path::Power))}<br />{format!("Reach: {}", path(Path::Reach))}</p>
+                        </div>
+                    </div>
+                }
+            })}</div>
+        },
+        Chapter::Markers => html! {
+            <div class="entries">{for ALL_BOOSTS.into_iter().map(|b| html! {
+                <div class="entry text"><div><h4>{boost_chip(b)}{b.desc()}</h4><p>{b.hint()}{"."}</p></div></div>
+            })}</div>
+        },
+        Chapter::Cards => html! {
+            <div class="entries">{for ALL_CARDS.into_iter().map(|c| html! {
+                <div class="entry text"><div>
+                    <h4 style={format!("color:{}", c.color())}>{c.name()}</h4>
+                    <p>{c.desc()}{"."}</p>
+                    <p class="best">{match c.group() {
+                        Group::Everything => "Works on everything at once.",
+                        Group::Tower => "For one tower: play it, then choose the tower.",
+                        Group::Bard => "For the Bard.",
+                    }}</p>
+                </div></div>
+            })}</div>
+        },
+        Chapter::Board => html! {
+            <div class="entries wide">{for [Change::Turned, Change::Rolled(g.rolled.unwrap_or(Roll::Clockwise))].into_iter().map(|c| html! {
+                <div class="entry text"><div><h4>{c.title()}</h4><p>{c.text(if g.grid.upright() { "column" } else { "row" }, finger)}</p></div></div>
+            })}
+                <div class="entry text"><div>
+                    <h4>{"When it happens"}</h4>
+                    <p>{"The side is attacked in wave 4 and every third wave after. The board rolls before waves 6, 9, 12, 15 and 18, if a roll changes the pests' way. Both happen as a wave is cleared, never as one starts, so there is always time to mend the walls."}</p>
+                </div></div>
+            </div>
+        },
+    };
+    let close = Rc::clone(ui);
+    html! {
+        <div class="research grimoire" role="dialog" aria-label="The Grimoire">
+            <div class="row">
+                <b>{"📖 The Grimoire"}</b>
+                <small>{"Game paused."}</small>
+                <button class="btn accent" onclick={Callback::from(move |_| close.grimoire.set(None))}>{"Close [Esc]"}</button>
+            </div>
+            <div class="row tabs">{for tabs}</div>
+            <p class="intro">{chapter.intro()}</p>
+            {pages}
+        </div>
+    }
+}
+
 /// The Bard's words, with the play they are from if they are borrowed.
 fn words(l: Line) -> Html {
     html! {
@@ -752,6 +900,7 @@ impl Component for App {
         ui.effects.set(load_effects());
         *ui.seen.borrow_mut() = storage().and_then(|s| s.get_item(SEEN_KEY).ok()?).unwrap_or_default();
         ui.music.set(load_music());
+        ui.met.set(storage().and_then(|s| s.get_item(MET_KEY).ok()?).and_then(|v| v.parse().ok()).unwrap_or(0));
         ui.tips.set(storage().and_then(|s| s.get_item(TIPS_KEY).ok()?).as_deref() != Some("off"));
         let key_ui = Rc::clone(&ui);
         let key_link = ctx.link().clone();
@@ -845,7 +994,7 @@ impl Component for App {
                 self.prev_time.set(now);
                 {
                     let mut g = self.game.borrow_mut();
-                    if self.ui.started.get() && self.ui.story.get().is_none() && self.ui.lessons.get() != Lessons::Offered && !self.ui.research.get() && !self.ui.bard.get() && !self.ui.menu.get() {
+                    if self.ui.started.get() && self.ui.story.get().is_none() && self.ui.lessons.get() != Lessons::Offered && self.ui.grimoire.get().is_none() && !self.ui.research.get() && !self.ui.bard.get() && !self.ui.menu.get() {
                         g.advance(dt);
                     }
                     if self.ui.lessons.get() == Lessons::On && g.wave >= tutorial::LAST_WAVE {
@@ -853,6 +1002,9 @@ impl Component for App {
                     }
                     g.touch = self.ui.touch.get();
                     touch::hold(&mut g);
+                    for c in g.creeps.iter().flatten() {
+                        self.ui.meet(c.kind);
+                    }
                     // The Bard's own songs come first.
                     let scene = sound::Scene {
                         started: self.ui.started.get(),
@@ -902,6 +1054,17 @@ impl Component for App {
                     if k == "Escape" {
                         self.ui.bard.set(false);
                     }
+                    return false;
+                }
+                if self.ui.grimoire.get().is_some() {
+                    if matches!(k.as_str(), "Escape" | "g" | "G") {
+                        self.ui.grimoire.set(None);
+                    }
+                    return false;
+                }
+                if matches!(k.as_str(), "g" | "G") && self.ui.started.get() {
+                    self.ui.close_research();
+                    self.ui.grimoire.set(Some(Chapter::Bard));
                     return false;
                 }
                 if self.ui.research.get() {
@@ -1230,6 +1393,7 @@ impl Component for App {
         let news = g.profile.unseen();
         let (from, to) = (xp_for_level(level), xp_for_level(level + 1));
         let level_pct = (g.profile.xp - from) * 100 / (to - from);
+        let book = self.ui.grimoire.get().map(|chapter| grimoire_view(&g, chapter, &self.ui, finger));
         let research = self.ui.research.get().then(|| {
             let close = Rc::clone(&self.ui);
             let ui = Rc::clone(&self.ui);
@@ -1878,12 +2042,21 @@ impl Component for App {
                         {format!("Lv {}", level)}
                         <i class="bar"><i style={format!("width:{level_pct}%")}></i></i>
                     </span>
+                    <button class="btn plain" title="The Grimoire [G]" aria-label="The Grimoire"
+                        onclick={Callback::from({
+                            let ui = Rc::clone(&self.ui);
+                            move |_| {
+                                ui.close_research();
+                                ui.grimoire.set(if ui.grimoire.get().is_some() { None } else { Some(Chapter::Bard) });
+                            }
+                        })}>{"📖"}</button>
                     <button class={if news > 0 { "btn research-btn news" } else { "btn research-btn" }}
                         onclick={Callback::from({
                             let ui = Rc::clone(&self.ui);
                             let game = Rc::clone(&game);
                             move |_| {
                                 let open = !ui.research.get();
+                                ui.grimoire.set(None);
                                 ui.research.set(open);
                                 let mut g = game.borrow_mut();
                                 if open && g.profile.unseen() > 0 {
@@ -1904,6 +2077,7 @@ impl Component for App {
                     </button>
                 </div>
                 {research.unwrap_or_default()}
+                {book.unwrap_or_default()}
                 <div class="main">
                 <div class="board">
                 <canvas

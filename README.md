@@ -37,7 +37,10 @@ The title screen has a **Sound** checkbox, off until you tick it, and three ways
 **Tutorial** teaches the game, **Play** starts it.
 
 New here? The game offers to show you how during your first two waves: what to click next glows green, and you can skip
-it at any time. The last lesson sends the Bard for a walk. **Tips** come up once each, the first time something new
+it at any time. The last lesson sends the Bard for a walk. **The Grimoire** (the 📖 button, or `G`) is the game's book: the Bard and its story, every pest you have met,
+the towers, markers and cards, and how the board turns and rolls. A pest's page is written when you first meet it.
+
+**Tips** come up once each, the first time something new
 happens: the board turning to its side or rolling, a queen on the way, a second entrance, cards, a weak Bard. A note on
 the board says what the board did every time. The title screen has a box to turn the tips off. **Tutorial** on the title screen starts the lessons again.
 
