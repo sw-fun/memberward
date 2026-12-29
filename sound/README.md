@@ -18,6 +18,9 @@ with fixed seeds, through `fluidsynth` and the GeneralUser GS sound font. Only G
 long out of copyright; the rest is newly written in the forms of the time. `scripts/make-music.py` encodes the rendered
 WAV files into this folder and prints the lengths for `src/sound.rs`.
 
+The title screen can play any of four versions of Greensleeves: set `TITLE_MUSIC` in `src/sound.rs` to `GREENSLEEVES`,
+`GREENSLEEVES_IN_SHADOW`, `GREENSLEEVES_IN_SEVEN` or `GREENSLEEVES_IN_FIVE`.
+
 Format: MP3, mono, 64 kb/s. A looping piece starts and ends with half a second more of itself, and the game loops
 inside that, so the silence MP3 adds at the ends is never played. To replace a piece, keep that shape and give its
 exact length in `src/sound.rs`.

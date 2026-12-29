@@ -159,18 +159,27 @@ pub enum Sting {
 /// From `scripts/make-music.py`.
 pub type Clip = (&'static str, f64);
 
+/// Greensleeves as it is, darker over a drone, lopsided in seven, and as jazz in five.
+pub const GREENSLEEVES: Clip = ("menu-greensleeves", 45.7143);
+pub const GREENSLEEVES_IN_SHADOW: Clip = ("menu-greensleeves-aeolian", 60.0000);
+pub const GREENSLEEVES_IN_SEVEN: Clip = ("play-greensleeves-seven", 38.1818);
+pub const GREENSLEEVES_IN_FIVE: Clip = ("play-greensleeves-five", 90.0000);
+
+/// The title screen's music: put another of the four here.
+pub const TITLE_MUSIC: Clip = GREENSLEEVES;
+
 /// By `Track as usize`. A loop's file starts and ends with `LOOP_PAD` seconds
 /// more of itself, so that looping never touches the ends of the file.
 pub const TRACKS: [Clip; 9] = [
-    ("menu-greensleeves", 45.7143),
+    TITLE_MUSIC,
     ("menu-pavan", 53.3333),
     ("play-almain", 68.5714),
     ("play-ground", 38.4000),
     ("play-galliard", 40.0000),
     ("play-jig", 30.9677),
     ("doom-march", 45.7143),
-    ("menu-greensleeves", 45.7143),
-    ("menu-greensleeves-aeolian", 60.0000),
+    GREENSLEEVES,
+    GREENSLEEVES_IN_SHADOW,
 ];
 
 /// By `Sting as usize`.
@@ -246,7 +255,9 @@ mod tests {
     #[test]
     fn every_moment_has_its_music_and_a_way_into_it() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("sound/music");
-        for (file, secs) in TRACKS.iter().chain(&STINGS) {
+        let choices = [GREENSLEEVES, GREENSLEEVES_IN_SHADOW, GREENSLEEVES_IN_SEVEN, GREENSLEEVES_IN_FIVE];
+        assert!(choices.contains(&TITLE_MUSIC));
+        for (file, secs) in TRACKS.iter().chain(&STINGS).chain(&choices) {
             let size = std::fs::metadata(dir.join(format!("{file}.mp3"))).map(|m| m.len()).unwrap_or(0);
             // 64 kb/s: a file much shorter than its length is the wrong one.
             assert!(size as f64 > secs * 7000.0, "{file} is missing or too short");
