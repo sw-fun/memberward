@@ -112,7 +112,8 @@ it at any time. **Learn to play** on the title screen starts the lessons again.
   | <img src="images/icons/pest-termite-queen.svg" alt="Termite queen" height="40"> | Termite queen | Black | the boss, every 5th wave |
 
 - **Upgrades**: every tower has a **Power** and a **Reach** path with 4 tiers each. Taking tier 3 on one path
-  caps the other at tier 2. Selling returns half of everything spent.
+  caps the other at tier 2. Selling returns half of everything spent. A tower's menu sells that
+  one; **Sell towers** (`S`) lets you click one after another, even during a wave, to pay for a last stand.
   - **One tower**: click it for a menu with its 8 upgrades. Clicking a later tier also buys the ones before it, and
     the price covers them all. The menu also lists what the tower has: upgrades to keep, and help for now. `1` and `2` buy the next Power and Reach tier. The menu stays open until `Esc`.
 

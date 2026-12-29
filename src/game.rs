@@ -139,6 +139,8 @@ pub struct Game {
     pub bombs: Vec<Bomb>,
     pub crescendo: Option<Crescendo>,
     pub pending_crescendo: bool,
+    /// Every click on a tower sells it.
+    pub pending_sell: bool,
     /// Recent blasts: cell and when to stop drawing.
     pub blasts: Vec<((usize, usize), f32)>,
     pub hand_cards: Vec<Card>,
@@ -230,6 +232,7 @@ impl Game {
             bombs: Vec::new(),
             crescendo: None,
             pending_crescendo: false,
+            pending_sell: false,
             blasts: Vec::new(),
             hand_cards: vec![Card::Kindling],
             time: 0.0,
@@ -510,6 +513,9 @@ impl Game {
         if self.gold < BOMB_COST {
             self.pending_bomb = false;
         }
+        if self.towers.iter().all(|t| t.is_none()) {
+            self.pending_sell = false;
+        }
         if self.pending_crescendo && self.crescendo_barred().is_some() {
             self.pending_crescendo = false;
         }
@@ -674,7 +680,8 @@ impl Game {
         } else if !boss_left {
             Some("No boss left in this wave".into())
         } else {
-            (self.gold < crescendo::COST).then(|| "Not enough gold".into())
+            let short = crescendo::COST - self.gold;
+            (short > 0).then(|| format!("{short}g short: sell towers?"))
         }
     }
 
@@ -1540,6 +1547,9 @@ impl Game {
         if self.pending_walk {
             return Some("The Bard: click where it should walk in the next wave".into());
         }
+        if self.pending_sell {
+            return Some("Selling: click towers to get half of their cost back".into());
+        }
         if self.pending_crescendo {
             return Some(format!("Crescendo ({}g): click a free block", crescendo::COST));
         }
@@ -1557,6 +1567,8 @@ impl Game {
             tower.map(|t| self.upgrade_fit(t, up).is_ok()).unwrap_or(false)
         } else if self.pending_family.is_some() {
             self.free_block(x, y)
+        } else if self.pending_sell {
+            tower.is_some()
         } else if self.pending_crescendo {
             self.free_block(x, y)
         } else if self.card_targeting.is_some() {
@@ -1624,16 +1636,27 @@ impl Game {
     }
 
     pub fn sell_tower(&mut self) {
-        let Some(idx) = self.selected_tower else {
-            return;
-        };
-        let Some(t) = self.towers[idx].as_ref() else {
+        if let Some(slot) = self.selected_tower {
+            self.sell(slot);
+        }
+    }
+
+    /// Lets every click on a tower sell it, for gold in a hurry.
+    pub fn toggle_pending_sell(&mut self) {
+        let arm = !self.pending_sell && self.towers.iter().any(|t| t.is_some());
+        self.cancel_modes();
+        self.selected_tower = None;
+        self.pending_sell = arm;
+    }
+
+    fn sell(&mut self, slot: usize) {
+        let Some(t) = self.towers[slot].take() else {
             return;
         };
         let refund = t.sale_price();
         self.gold += refund;
         let (x, y) = t.cell;
-        self.towers[idx] = None;
+        self.float(x as f32 + 0.5, y as f32, format!("+{refund}"), "#ffd54f");
         if let Some(c) = self.grid.get_mut(x, y) {
             c.tower = None;
         }
@@ -1703,6 +1726,7 @@ impl Game {
             || self.card_targeting.is_some()
             || self.pending_bomb
             || self.pending_crescendo
+            || self.pending_sell
             || self.pending_upgrade.is_some()
             || self.pending_walk
     }
@@ -1711,6 +1735,7 @@ impl Game {
         self.pending_upgrade = None;
         self.pending_bomb = false;
         self.pending_crescendo = false;
+        self.pending_sell = false;
         self.pending_walk = false;
         self.card_targeting = None;
         self.pending_family = None;
@@ -1812,6 +1837,13 @@ impl Game {
             if self.is_target(gx, gy) {
                 self.goal = Some((gx, gy));
                 self.pending_walk = false;
+            }
+            return;
+        }
+
+        if self.pending_sell {
+            if let Some(slot) = self.grid.get(gx, gy).and_then(|c| c.tower) {
+                self.sell(slot);
             }
             return;
         }
@@ -3020,9 +3052,36 @@ mod tests {
     }
 
     #[test]
+    fn selling_towers_during_a_boss_wave_pays_for_the_crescendo() {
+        let mut g = boss_wave(1000);
+        g.buy_tower(Family::White, 2, 2);
+        g.buy_tower(Family::Purple, 4, 2);
+        g.selected_tower = Some(1);
+        g.upgrade_next(Path::Power);
+        let worth = |g: &Game, i: usize| g.towers[i].as_ref().unwrap().spent / 2;
+        let (white, purple) = (worth(&g, 0), worth(&g, 1));
+        g.gold = crescendo::COST - white - purple;
+        assert!(g.crescendo_barred().unwrap().contains("short"));
+        g.toggle_pending_sell();
+        assert!(g.is_target(2, 2) && !g.is_target(9, 2));
+        click_cell(&mut g, 9, 2); // nothing there
+        click_cell(&mut g, 2, 2);
+        assert_eq!(g.gold, crescendo::COST - purple);
+        click_cell(&mut g, 2, 2); // sold already
+        click_cell(&mut g, 4, 2);
+        assert_eq!(g.gold, crescendo::COST);
+        // Nothing is left to sell, and the freed block takes the Crescendo.
+        wait(&mut g, 0.1);
+        assert!(!g.armed());
+        g.toggle_pending_crescendo();
+        click_cell(&mut g, 4, 2);
+        assert!(g.crescendo.is_some() && g.gold == 0);
+    }
+
+    #[test]
     fn the_crescendo_needs_a_boss_gold_and_a_free_block() {
         let mut g = boss_wave(crescendo::COST - 1);
-        assert_eq!(g.crescendo_barred().as_deref(), Some("Not enough gold"));
+        assert_eq!(g.crescendo_barred().as_deref(), Some("1g short: sell towers?"));
         g.gold = 500;
         g.toggle_pending_crescendo();
         g.creeps[0] = None;

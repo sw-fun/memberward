@@ -814,6 +814,7 @@ impl Component for App {
                     "r" | "R" => g.rotate_hand(),
                     "t" | "T" => g.turn(),
                     "b" | "B" => g.toggle_brush(),
+                    "s" | "S" => g.toggle_pending_sell(),
                     "1" => g.upgrade_next(Path::Power),
                     "2" => g.upgrade_next(Path::Reach),
                     "Escape" => g.escape(),
@@ -1002,6 +1003,23 @@ impl Component for App {
             >
                 <b class="with-icon">{crescendo_icon()}{format!("Crescendo ({}g)", crescendo::COST)}</b>
                 <small>{barred.unwrap_or(format!("bosses only: -{:.0}% health every {}s", crescendo::SHARE * 100.0, crescendo::RELOAD))}</small>
+            </button>
+        };
+
+        let worth: i32 = g.towers.iter().flatten().map(|t| t.sale_price()).sum();
+        let sell_button = html! {
+            <button
+                class={if g.pending_sell { "btn tower sel" } else { "btn tower" }}
+                style="border-color:#ffd54f"
+                title="Then click the towers to sell, at any time, even during a wave. Each gives back half of what you spent on it and its upgrades, and leaves its block free."
+                disabled={worth == 0}
+                onclick={Callback::from({
+                    let game = Rc::clone(&game);
+                    move |_| { game.borrow_mut().toggle_pending_sell(); }
+                })}
+            >
+                <b>{"💰 Sell towers [S]"}</b>
+                <small>{if worth == 0 { "no towers yet".to_string() } else { format!("half their cost back, {worth}g for all") }}</small>
             </button>
         };
 
@@ -1268,7 +1286,10 @@ impl Component for App {
             Some(t) => html! {
                 <div class="thumb">
                     <b>{t.replace("click", "tap")}</b>
-                    <button class="btn" onclick={act(Game::cancel_modes)}>{if g.pending_upgrade.is_some() { "✓ Done" } else { "✕ Cancel" }}</button>
+                    <button class="btn" onclick={act(Game::cancel_modes)}>{if g.pending_upgrade.is_some() || g.pending_sell { "✓ Done" } else { "✕ Cancel" }}</button>
+                    if g.pending_sell && g.crescendo_barred().is_none() {
+                        <button class="btn accent" onclick={act(Game::toggle_pending_crescendo)}>{crescendo_icon()}{" Crescendo"}</button>
+                    }
                 </div>
             },
             None => html! {
@@ -1285,7 +1306,7 @@ impl Component for App {
             let low = g.ghost.map(|(_, y)| y < 4).unwrap_or(false);
             html! {
                 <div class={if low { "mode low" } else { "mode" }}>
-                    <b>{t}</b><small>{if g.pending_upgrade.is_some() { " · Esc ends" } else { " · Esc cancels" }}</small>
+                    <b>{t}</b><small>{if g.pending_upgrade.is_some() || g.pending_sell { " · Esc ends" } else { " · Esc cancels" }}</small>
                 </div>
             }
         });
@@ -1788,6 +1809,7 @@ impl Component for App {
                     {walk_box.unwrap_or_default()}
                     {cancel_upgrade.unwrap_or_default()}
                     <section class="group"><h4>{"Clear a square"}</h4>{bomb_button}</section>
+                    <section class="group"><h4>{"Raise gold"}</h4>{sell_button}</section>
                     <section class="group"><h4>{"Last stand · until the wave ends"}</h4>{crescendo_button}</section>
                     {cards_all}
                     {cards_tower}
@@ -1800,7 +1822,7 @@ impl Component for App {
                             })}
                         </div>
                     </details>
-                    <div class="hint">{"[R] rotate · [T] turn board · [Esc] cancel / put back · [Space] wave · [B] brush · [1] [2] upgrade tower"}</div>
+                    <div class="hint">{"[R] rotate · [T] turn board · [Esc] cancel / put back · [Space] wave · [B] brush · [S] sell · [1] [2] upgrade tower"}</div>
                 </div>
                 </div>
                 {footer()}
