@@ -24,6 +24,8 @@ pub enum Step {
     Listen,
     Select,
     Upgrade,
+    Walk,
+    Goal,
     Done,
 }
 
@@ -39,6 +41,8 @@ impl Step {
             Step::Listen => "Listen to the Bard".into(),
             Step::Select => "Your towers have learned something".into(),
             Step::Upgrade => "Pick an upgrade".into(),
+            Step::Walk => "The Bard can walk".into(),
+            Step::Goal => "Choose where it goes".into(),
             Step::Done => "Now thou knowest the song".into(),
         }
     }
@@ -54,6 +58,8 @@ impl Step {
             Step::Listen => "The ♪ at the top shows the colour it sings now, and the next one. Towers of that colour hit harder and faster.",
             Step::Select => "Kills unlock upgrades. Click the glowing tower to see its menu.",
             Step::Upgrade => "Click the glowing upgrade to buy it for this tower. The others open as your towers kill more pests.",
+            Step::Walk => "It need not stay where it stands. Click the glowing Bard, then Choose where I walk.",
+            Step::Goal => "Click a blinking square. It sets off when the next wave starts, a few squares at most, and climbs over shapes. The pests follow it, so keep it near your towers.",
             Step::Done => "Soon the pests come from the side as well, and every fifth wave brings a queen. Hover over anything to learn what it does.",
         }
     }
@@ -74,6 +80,7 @@ impl Step {
             Step::Start => "learn-start",
             Step::Listen => "learn-listen",
             Step::Upgrade => "learn-upgrade",
+            Step::Walk => "learn-walk",
             _ => "",
         }
     }
@@ -87,7 +94,7 @@ pub fn target(step: Step) -> Option<&'static str> {
         Step::Start => ".hud > .accent",
         Step::Listen => ".hud .tune",
         Step::Upgrade => ".tower-menu",
-        Step::Place | Step::Build | Step::Select => ".board canvas",
+        Step::Place | Step::Build | Step::Select | Step::Walk | Step::Goal => ".board canvas",
         Step::Watch | Step::Done => return None,
     })
 }
@@ -125,7 +132,14 @@ pub fn step(g: &Game) -> Step {
         (Phase::Build, 2) => {
             let mut towers = g.towers.iter().flatten();
             if towers.clone().any(|t| t.tiers != [0, 0]) || !towers.any(|t| affordable(g, t)) {
-                Step::Done
+                // Last, and only if it has somewhere to go.
+                if g.pending_walk {
+                    Step::Goal
+                } else if g.goal.is_some() || g.walk_barred().is_some() {
+                    Step::Done
+                } else {
+                    Step::Walk
+                }
             } else if g.selected_tower.and_then(|i| g.towers[i].as_ref()).is_some_and(|t| affordable(g, t)) {
                 Step::Upgrade
             } else {
@@ -140,6 +154,7 @@ pub fn step(g: &Game) -> Step {
 pub fn squares(g: &Game, step: Step) -> Vec<(usize, usize)> {
     match step {
         Step::Place => good_spot(g).unwrap_or_default(),
+        Step::Walk => vec![g.grid.bard],
         Step::Select => g.towers.iter().flatten().find(|t| affordable(g, t)).map(|t| t.cell).into_iter().collect(),
         _ => Vec::new(),
     }
@@ -234,6 +249,12 @@ mod tests {
                         g.selected_tower = g.grid.get(cell.0, cell.1).unwrap().tower;
                     }
                     Step::Upgrade => g.upgrade_next(Path::Power),
+                    Step::Walk => g.choose_walk(),
+                    Step::Goal => {
+                        let (x, y) = (0..GRID_W * GRID_W).map(|i| (i % GRID_W, i / GRID_W)).find(|&(x, y)| g.is_target(x, y)).unwrap();
+                        g.click((x as f32 + 0.5) * CELL_PX, (y as f32 + 0.5) * CELL_PX);
+                        assert_eq!(g.goal, Some((x, y)), "seed {seed}");
+                    }
                     Step::Watch | Step::Listen => {}
                     Step::Done => break,
                 }
@@ -241,7 +262,7 @@ mod tests {
             }
             use Step::*;
             assert_eq!(seen.last(), Some(&Done), "seed {seed}: {seen:?}");
-            for s in [Buy, Place, Choose, Build, Start, Watch, Listen, Select, Upgrade] {
+            for s in [Buy, Place, Choose, Build, Start, Watch, Listen, Select, Upgrade, Walk, Goal] {
                 assert!(seen.contains(&s), "seed {seed} never showed {s:?}: {seen:?}");
             }
             assert!(g.flame_hp >= 10, "seed {seed}: health {}", g.flame_hp);
