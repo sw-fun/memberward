@@ -151,8 +151,8 @@ pub enum Sting {
     Fanfare,
     Interlude,
     Warning,
-    Victory,
-    Defeat,
+    /// The whole triumphant ending, once. Over a minute long.
+    Triumph,
 }
 
 /// A file in `sound/music`, without its ending, and its length in seconds.
@@ -178,18 +178,18 @@ pub const TRACKS: [Clip; 9] = [
     ("play-galliard", 40.0000),
     ("play-jig", 30.9677),
     ("doom-march", 45.7143),
-    GREENSLEEVES,
-    GREENSLEEVES_IN_SHADOW,
+    ("ending-triumph-loop", 71.1111),
+    // Bells and nothing else.
+    ("defeat-bells-loop", 32.0000),
 ];
 
 /// By `Sting as usize`.
-pub const STINGS: [Clip; 6] = [
+pub const STINGS: [Clip; 5] = [
     ("sting-flourish", 3.4182),
     ("sting-fanfare", 5.4095),
     ("sting-interlude", 8.3158),
     ("sting-warning", 3.9000),
-    ("sting-victory", 7.0174),
-    ("sting-defeat", 8.4667),
+    ("ending-triumph", 69.6667),
 ];
 
 pub const LOOP_PAD: f64 = 0.5;
@@ -236,8 +236,9 @@ pub fn bridge(from: Option<Track>, to: Track) -> Option<Sting> {
     let fight = |t| matches!(t, Wave | Winning | Losing);
     Some(match to {
         _ if TRACKS[from as usize].0 == TRACKS[to as usize].0 => return None,
-        Won => Sting::Victory,
-        Lost => Sting::Defeat,
+        Won => Sting::Triumph,
+        // The music dies away into the bells.
+        Lost => return None,
         Losing => Sting::Warning,
         // It got better: no fuss.
         Winning if fight(from) => return None,
@@ -283,8 +284,8 @@ mod tests {
         assert_eq!(bridge(Some(Wave), Build), Some(Sting::Interlude));
         assert_eq!(bridge(Some(Winning), Losing), Some(Sting::Warning));
         assert_eq!(bridge(Some(Losing), Winning), None);
-        assert_eq!(bridge(Some(Losing), Lost), Some(Sting::Defeat));
-        assert_eq!(bridge(Some(Winning), Won), Some(Sting::Victory));
+        assert_eq!(bridge(Some(Losing), Lost), None);
+        assert_eq!(bridge(Some(Winning), Won), Some(Sting::Triumph));
         assert_eq!(bridge(Some(Lost), Build), Some(Sting::Flourish));
     }
 

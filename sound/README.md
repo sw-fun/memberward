@@ -10,7 +10,7 @@ never overwrites a file unless you name it: `scripts/make-placeholder-sounds.py 
 
 ## Music
 
-`music/` holds the soundtrack: eight pieces that loop and six short ones that lead from one to the next.
+`music/` holds the soundtrack: ten pieces that loop, four short ones that lead from one to the next, and the minute-long ending of a won game that lead from one to the next.
 `src/sound.rs` says which plays when, and how long each is.
 
 They are rendered by `examples/elizabethan.py` in [music-pipe-rs](https://github.com/softwarewrighter/music-pipe-rs),

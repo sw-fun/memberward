@@ -45,8 +45,8 @@ below were not used. What plays when:
 | A wave, up to wave 10 | The Queen's Galliard |
 | A wave from 11 on, health above 10 | Will's Jig |
 | A wave from 11 on, health 10 or less | The Host Approaches |
-| Won | Victory, then Greensleeves |
-| Lost | Defeat, then Greensleeves in Shadow |
+| Won | the triumphant ending once, then its march on a loop |
+| Lost | the music dies away over four seconds into tolling bells |
 
 Between them: a lute flourish, a fanfare into a wave, a cadence out of it, drums when it turns bad. Loops are kept
 clear of the ends of their files, which settles the Safari question below without exact loop points. Not used yet:

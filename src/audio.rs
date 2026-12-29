@@ -8,10 +8,12 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::{spawn_local, JsFuture};
 use web_sys::{AudioBuffer, AudioBufferSourceNode, AudioContext, GainNode, Response};
 
-use crate::sound::{bridge, Mixer, Sound, Track, COUNT, LOOP_PAD, SPECS, STINGS, TRACKS};
+use crate::sound::{bridge, Mixer, Sound, Sting, Track, COUNT, LOOP_PAD, SPECS, STINGS, TRACKS};
 
 /// Seconds for music to fade in or out.
 const FADE: f64 = 0.8;
+/// The same when the game is lost: the music dies away as the bells come up.
+const DYING: f64 = 4.0;
 /// How long before a sting ends the next track comes in under it.
 const UNDER: f64 = 1.2;
 
@@ -27,6 +29,7 @@ pub struct Audio {
     /// Decoded music is large, so only the last two tracks are kept.
     loops: Buffers,
     asked: RefCell<Vec<bool>>,
+    stings_asked: RefCell<Vec<bool>>,
     music: RefCell<Music>,
     music_volume: Cell<f32>,
 }
@@ -44,6 +47,10 @@ struct Music {
     before: Option<Track>,
     /// Not before this, on the player's clock.
     start_at: f64,
+    /// What leads into the next track, and until when to wait for its file.
+    bridge: Option<(Sting, f64)>,
+    /// Seconds the next track takes to come up.
+    rise: f64,
     playing: Option<(AudioBufferSourceNode, GainNode)>,
     sting: Option<(AudioBufferSourceNode, GainNode)>,
 }
@@ -73,9 +80,12 @@ impl Audio {
         for (i, s) in SPECS.iter().enumerate() {
             fetch(&ctx, format!("sound/fx/{}.mp3", s.file), &self.buffers, i);
         }
-        for (i, (file, _)) in STINGS.iter().enumerate() {
+        // The short ones now, so that they are there when their moment comes.
+        let short: Vec<bool> = STINGS.iter().map(|s| s.1 < 20.0).collect();
+        for (i, (file, _)) in STINGS.iter().enumerate().filter(|(i, _)| short[*i]) {
             fetch(&ctx, format!("sound/music/{file}.mp3"), &self.stings, i);
         }
+        *self.stings_asked.borrow_mut() = short;
         // Frames stop in a hidden tab, and so must the music.
         if let Some(doc) = web_sys::window().and_then(|w| w.document()) {
             let (ctx, page) = (ctx.clone(), doc.clone());
@@ -132,19 +142,30 @@ impl Audio {
                 return; // one piece for both: let it play on
             }
             m.before = from;
+            let secs = if want == Some(Track::Lost) { DYING } else { FADE };
             for (source, level) in m.playing.take().into_iter().chain(m.sting.take()) {
-                fade(&level, now, 0.0);
-                let _ = source.stop_with_when(now + FADE + 0.1);
+                fade(&level, now, 0.0, secs);
+                let _ = source.stop_with_when(now + secs + 0.1);
             }
-            m.start_at = now + 0.3;
-            let sting = want.and_then(|to| bridge(from, to)).and_then(|s| self.stings.borrow()[s as usize].clone());
-            if let Some(buffer) = sting {
+            m.rise = secs;
+            m.start_at = if secs > FADE { now } else { now + 0.3 };
+            m.bridge = want.and_then(|to| bridge(from, to)).map(|s| (s, now + 4.0));
+        }
+        if let Some((sting, until)) = m.bridge {
+            let s = sting as usize;
+            let loaded = self.stings.borrow()[s].clone();
+            if let Some(buffer) = loaded {
+                m.bridge = None;
                 if let Ok(voice) = voice(&out.ctx, &out.music, &buffer, 1.0) {
                     if voice.0.start().is_ok() {
                         m.start_at = now + (buffer.duration() - UNDER).max(0.3);
                         m.sting = Some(voice);
                     }
                 }
+            } else if now > until {
+                m.bridge = None; // do without
+            } else if !std::mem::replace(&mut self.stings_asked.borrow_mut()[s], true) {
+                fetch(&out.ctx, format!("sound/music/{}.mp3", STINGS[s].0), &self.stings, s);
             }
         }
         let Some(to) = m.want.filter(|_| m.playing.is_none()) else { return };
@@ -155,7 +176,7 @@ impl Audio {
             }
             return;
         };
-        if now < m.start_at {
+        if m.bridge.is_some() || now < m.start_at {
             return;
         }
         let Ok((source, level)) = voice(&out.ctx, &out.music, &buffer, 0.0) else { return };
@@ -167,7 +188,7 @@ impl Audio {
         if source.start_with_when_and_grain_offset(0.0, from).is_err() {
             return;
         }
-        fade(&level, now, 1.0);
+        fade(&level, now, 1.0, m.rise);
         m.playing = Some((source, level));
         // Make room: keep this one and the one before.
         let keep = [Some(TRACKS[i].0), m.before.map(|t| TRACKS[t as usize].0)];
@@ -197,11 +218,11 @@ fn voice(ctx: &AudioContext, out: &GainNode, buffer: &AudioBuffer, volume: f32) 
     Ok((source, level))
 }
 
-fn fade(level: &GainNode, now: f64, to: f32) {
+fn fade(level: &GainNode, now: f64, to: f32, secs: f64) {
     let gain = level.gain();
     let _ = gain.cancel_scheduled_values(now);
     let _ = gain.set_value_at_time(gain.value(), now);
-    let _ = gain.linear_ramp_to_value_at_time(to, now + FADE);
+    let _ = gain.linear_ramp_to_value_at_time(to, now + secs);
 }
 
 fn begin(ctx: &AudioContext, out: &GainNode, buffer: &AudioBuffer, volume: f32) -> Result<(), wasm_bindgen::JsValue> {
