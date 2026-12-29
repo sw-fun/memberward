@@ -32,7 +32,8 @@ The Research screen, where towers you use unlock upgrades:
   - From wave 4, every third wave comes from the side, so both views need a good maze. The wave box says so.
   - The game picks each piece's depth and keeps a way to the Bard open in the other view if it can. If there is
     none, creeps chew through the walls. While you hold a piece, the small map shows in green where it would go.
-  - You can build in either view, but only turn between waves. A wave turns the board to the view it attacks.
+  - When a wave is cleared, the board turns by itself to the view the next wave attacks, so you see the gaps before
+    you spend anything. You can turn it to look at or build in the other view; `Next wave` then first turns it back.
 - **Pieces** block creeps — your placements carve the channels they must walk.
   - The shop draws the offered piece. `Buy piece` → move the ghost → `R` / right-click rotates → click to drop.
   - `Esc` or `Put back` returns a held piece for a full refund.

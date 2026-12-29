@@ -873,7 +873,11 @@ impl Component for App {
                             let game = Rc::clone(&game);
                             move |_| { game.borrow_mut().next_wave(); }
                         })}
-                    >{"▶ Next wave"}</button>
+                    >{if g.phase == Phase::Build && g.wave_view() != g.grid.view {
+                        format!("⟲ Back to {}", g.wave_view().name())
+                    } else {
+                        "▶ Next wave".to_string()
+                    }}</button>
                     <button class="btn" disabled={g.gold < 40 || g.flame_hp >= BARD_MAX_HP}
                         onclick={Callback::from({
                             let game = Rc::clone(&game);

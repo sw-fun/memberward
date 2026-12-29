@@ -107,6 +107,9 @@ fn play(seed: u64, profile: Profile, mix: &[Family]) -> Game {
             while g.gold >= 40 + 60 && g.flame_hp < 15 {
                 g.repair_flame();
             }
+            if g.grid.view != g.wave_view() {
+                g.turn();
+            }
             g.next_wave();
         }
         g.update(0.05);

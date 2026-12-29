@@ -28,7 +28,8 @@ This is the design outline. The [README](../README.md) has the current rules and
      always holds the view on show. Pieces keep facing the player, so none is hidden after a turn.
    - The depth is picked on placement: room and an open way in the other view first, then a walk about
      as long as in this view and the same distance from the Bard.
-   - From wave 4 every third wave attacks the side. The board only turns between waves.
+   - From wave 4 every third wave attacks the side. The board turns to the next wave's view as soon
+     as a wave is cleared, never as one starts, so everything is built with its gaps in sight.
 
 2. **Towers** (placed only on cells covered by placed pieces)
    - Families: **white, blue, red, yellow, orange, purple, black**.

@@ -229,12 +229,15 @@ impl Game {
         if self.phase != Phase::Build || self.over.is_some() {
             return;
         }
+        // Never turn and start at once: show the maze that will be attacked,
+        // so its gaps can be mended first.
+        if self.grid.view != self.wave_view() {
+            self.turn();
+            return;
+        }
         // Building is done: stop highlighting squares.
         self.cancel_modes();
         self.wave += 1;
-        if self.grid.view != waves::view(self.wave) {
-            self.turn();
-        }
         self.phase = Phase::Combat;
         self.spawn_queue = waves::composition(self.wave);
         self.banner = Some((format!("Wave {}", self.wave), self.time + 2.5));
@@ -268,7 +271,6 @@ impl Game {
             *at = (x as f32 + 0.5, y as f32 + 0.5);
         }
         self.blasts.clear();
-        self.floats.clear();
         self.turned_at = self.time;
         self.recompute();
     }
@@ -394,6 +396,12 @@ impl Game {
                 self.spawn_edges =
                     [self.rng.range(0, 3) as usize, self.rng.range(0, 3) as usize];
                 self.say(Moment::Before(self.wave + 1));
+                // Turn now, so that everything is built for the coming wave.
+                if self.grid.view != self.wave_view() {
+                    self.turn();
+                    let text = format!("Wave {}: {} view", self.wave + 1, self.grid.view.name());
+                    self.banner = Some((text, self.time + 2.5));
+                }
             }
         }
 
@@ -1235,7 +1243,8 @@ impl Game {
     }
 
     pub fn click(&mut self, px: f32, py: f32) {
-        if self.over.is_some() {
+        // Cells are on the move while the board turns; a click would miss.
+        if self.over.is_some() || self.time < self.turned_at + TURN_SECS {
             return;
         }
         let gx = (px / CELL_PX) as isize;
@@ -1869,6 +1878,9 @@ mod tests {
         assert!(!g.grid.blocked(home.0, home.1));
         g.next_wave();
         assert_eq!(g.grid.view, View::Front, "wave 1 attacks the front");
+        assert!(g.phase == Phase::Build, "started without a look at the maze");
+        g.next_wave();
+        assert!(g.phase == Phase::Combat);
         g.turn();
         assert_eq!(g.grid.view, View::Front, "turned during a wave");
         assert_eq!(g.towers[slot].as_ref().unwrap().cell, home);
@@ -1897,12 +1909,30 @@ mod tests {
     }
 
     #[test]
-    fn side_waves_turn_the_board() {
+    fn the_board_turns_when_a_wave_is_cleared_not_when_one_starts() {
         let mut g = Game::new(3);
-        g.wave = 3;
-        assert_eq!((g.grid.view, g.wave_view()), (View::Front, View::Side));
-        g.next_wave();
-        assert_eq!((g.grid.view, g.wave_view()), (View::Side, View::Side));
+        for wave in 1..12 {
+            assert_eq!(g.grid.view, waves::view(wave), "building for wave {wave}");
+            g.next_wave();
+            assert!(g.phase == Phase::Combat && g.wave == wave);
+            assert_eq!(g.grid.view, waves::view(wave), "fighting wave {wave}");
+            g.spawn_queue.clear();
+            g.update(0.05);
+            assert!(g.phase == Phase::Build);
+        }
+    }
+
+    #[test]
+    fn clicks_wait_for_the_board_to_stop_turning() {
+        let mut g = Game::new(3);
+        g.gold = 500;
+        g.buy_offer();
+        g.turn();
+        click_cell(&mut g, 5, 5);
+        assert!(g.hand.is_some());
+        wait(&mut g, TURN_SECS + 0.1);
+        click_cell(&mut g, 5, 5);
+        assert!(g.hand.is_none());
     }
 
     #[test]
