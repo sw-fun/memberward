@@ -96,15 +96,16 @@ fn draw_tower(ctx: &CanvasRenderingContext2d, t: &Tower) {
     }
 }
 
-/// Parts of the Bard in a 48 by 48 box: three legs, arms, trunk, crown, beard.
+/// Parts of the Bard in a 48 by 48 box, after the pictures in `art/`: root
+/// feet, legs, branching crown, head, robe, arms and lute.
 const BARD: [(&str, &str); 7] = [
-    ("M19 33L11 47H17L24 35Z", "#6b5778"),
-    ("M29 33L37 47H31L24 35Z", "#6b5778"),
-    ("M21 34V48H27V34Z", "#57466a"),
-    ("M18 25L6 17L4 20L17 30ZM30 25L42 17L44 20L31 30Z", "#7d6a8c"),
-    ("M17 20H31L32 37H16Z", "#8a7699"),
-    ("M24 0L32 10H29L37 18H32L36 23Q24 26 12 23L16 18H11L19 10H16Z", "#3fae9a"),
-    ("M17 29Q24 26 31 29Q31 38 24 44Q17 38 17 29Z", "#c9ced2"),
+    ("M18 33L16 42L8 46L13 47L17 45L18 48L21 45L23 47L22 33ZM26 33L27 45L26 47L30 45L33 48L34 45L40 47L33 41L31 33Z", "#aaa59f"),
+    ("M20 13L16 9L11 8L15 7L12 1L17 6L19 9L19 2L22 8L24 0L26 8L30 2L29 9L32 6L37 1L34 7L38 8L32 10L28 13Z", "#c9c5c0"),
+    ("M19 9H29L30 16L27 22H21L18 16Z", "#dedbd6"),
+    ("M20 20H28L36 25L34 30L31 28L33 40L30 37L28 41L25 37L22 41L20 37L15 40L17 28L14 30L12 25Z", "#7a4f2e"),
+    ("M13 26L9 31L20 34L21 31L14 30ZM35 26L38 31L34 32L33 29Z", "#c9c5c0"),
+    ("M26 29L39 22L41 24L28 32Z", "#5b371f"),
+    ("M16 31C18 26 26 26 29 30C28 36 20 39 17 36C15 35 15 33 16 31Z", "#c08345"),
 ];
 
 fn draw_bard(g: &Game, ctx: &CanvasRenderingContext2d) {
@@ -112,7 +113,7 @@ fn draw_bard(g: &Game, ctx: &CanvasRenderingContext2d) {
     // A soft light underneath keeps it easy to find.
     let glow = (g.time * 2.0).sin() * 0.05 + 0.75;
     circle(ctx, x, y, glow);
-    ctx.set_fill_style(&"rgba(99,205,184,0.22)".into());
+    ctx.set_fill_style(&"rgba(255,224,130,0.20)".into());
     let _ = ctx.fill();
     // Sways a little; feet stay on the cell.
     let sway = (g.time * 1.3).sin() * 0.02;
@@ -120,13 +121,11 @@ fn draw_bard(g: &Game, ctx: &CanvasRenderingContext2d) {
         for (d, color) in BARD {
             fill_path(ctx, d, color);
         }
-        for ex in [19.5, 24.0, 28.5] {
-            for (r, color) in [(2.1, "#ffe082"), (0.9, "#14100e")] {
-                let _ = ctx.begin_path();
-                let _ = ctx.arc(ex, if ex == 24.0 { 24.5 } else { 26.0 }, r, 0.0, 6.2832);
-                ctx.set_fill_style(&color.into());
-                let _ = ctx.fill();
-            }
+        for ex in [21.6, 26.4] {
+            let _ = ctx.begin_path();
+            let _ = ctx.arc(ex, 15.0, 1.1, 0.0, 6.2832);
+            ctx.set_fill_style(&"#14100e".into());
+            let _ = ctx.fill();
         }
     });
 }

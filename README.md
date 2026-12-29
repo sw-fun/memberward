@@ -3,7 +3,10 @@
 A 2D tower defense game. Rotate and drop pieces to build the maze, place towers on them to defend the Bard
 at the center, and unlock new towers and upgrades as you play. Built with Rust + Yew + WASM.
 
-<img src="art/bard.svg" alt="The Bard, a grey-bearded alien evergreen on three legs" width="120">
+<p>
+  <img src="art/bard-standing.webp" alt="The Bard, a pale walking tree in a ragged robe, playing a lute" height="300">
+  <img src="art/bard-walking.webp" alt="The Bard walking, lute slung over one shoulder" height="300">
+</p>
 
 Inspired by Desktop Tower Defense, Vector Tower Defense, Bloons Tower Defense, Emberward and others.
 
@@ -19,7 +22,7 @@ The Research screen, where towers you use unlock upgrades:
 
 ## How to play
 
-- **The Bard** (center) starts at 20 health. Hover it for its health and mood. Creeps walk from the map edges toward it. If it hits 0, you lose.
+- **The Bard** (center) starts at 20 health. Hover it for its health and mood, or click it for a song. Creeps walk from the map edges toward it. If it hits 0, you lose.
 - **Next wave**: while you build, `IN` markers and moving dots show where creeps will enter and the
   route they'll take; the sidebar lists what's coming. From wave 6 there can be a second entrance.
 - **Pieces** block creeps — your placements carve the channels they must walk.
