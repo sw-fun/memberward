@@ -18,6 +18,22 @@ pub fn view(wave: u32) -> View {
     if wave >= 4 && (wave - 4) % 3 == 0 { View::Side } else { View::Front }
 }
 
+/// How the board may roll before a wave: early on it gives creeps a longer
+/// way, later a shorter one. Never in the same break as a change of view.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tilt {
+    Longer,
+    Shorter,
+}
+
+pub fn tilt(wave: u32) -> Option<Tilt> {
+    match wave {
+        6 | 9 => Some(Tilt::Longer),
+        12 | 15 | 18 => Some(Tilt::Shorter),
+        _ => None,
+    }
+}
+
 /// First wave that also uses the side entrance.
 pub const SIDE_ENTRANCE_WAVE: u32 = 6;
 
@@ -110,6 +126,11 @@ pub fn elites(wave: u32) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_board_never_rolls_and_changes_view_at_once() {
+        assert!((2..=WIN_WAVE).all(|w| tilt(w).is_none() || view(w) == view(w - 1)));
+    }
 
     #[test]
     fn waves_keep_getting_tougher() {

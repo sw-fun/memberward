@@ -30,6 +30,9 @@ This is the design outline. The [README](../README.md) has the current rules and
      as long as in this view and the same distance from the Bard.
    - From wave 4 every third wave attacks the side. The board turns to the next wave's view as soon
      as a wave is cleared, never as one starts, so everything is built with its gaps in sight.
+   - Before waves 6, 9, 12, 15 and 18 the board may also roll a quarter turn, both views as one block: the
+     way that lengthens the creeps' path before 6 and 9, the way that shortens it later. Pieces' depth line
+     rolls along, so after an odd number of rolls they move up and down between the views.
 
 2. **Towers** (placed only on cells covered by placed pieces)
    - Families: **white, blue, red, yellow, orange, purple, black**.
