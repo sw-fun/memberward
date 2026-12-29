@@ -12,6 +12,16 @@ use crate::upgrades::{self, TIERS};
 use crate::voice::{self, Line, Moment};
 use crate::waves::{self, Spawn, Tilt, SIDE_ENTRANCE_WAVE};
 
+/// Seconds that word of a changed board stays up.
+const NEWS_SECS: f32 = 14.0;
+
+/// What the board did between two waves.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Change {
+    Turned,
+    Rolled(Roll),
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
     Build,
@@ -176,6 +186,8 @@ pub struct Game {
     pub turned_at: f32,
     /// The board last moved by rolling this way, not by turning.
     pub rolled: Option<Roll>,
+    /// How the board changed for the coming wave, until that wave starts.
+    pub changed: Option<Change>,
     /// The Bard's latest words and when the bubble goes away.
     pub speech: (Line, f32),
     /// The Bard's colour, and the one to follow.
@@ -248,6 +260,7 @@ impl Game {
             spawn_edges: [e1, e2],
             turned_at: -TURN_SECS,
             rolled: None,
+            changed: None,
             speed: 1.0,
             goal: None,
             pending_walk: false,
@@ -338,6 +351,7 @@ impl Game {
         }
         // Building is done: stop highlighting squares.
         self.cancel_modes();
+        self.changed = None;
         self.wave += 1;
         self.phase = Phase::Combat;
         self.spawn_queue = waves::composition(self.wave);
@@ -401,15 +415,18 @@ impl Game {
         self.grid.roll(way);
         self.move_all(|c| way.cell(c));
         self.rolled = Some(way);
+        self.changed = Some(Change::Rolled(way));
         self.recompute();
         self.banner = Some((format!("The board rolls {}", way.name()), self.time + 2.5));
         let wave = self.wave + 1;
         let all = if self.entrances().len() > 1 { " in all, over both entrances" } else { "" };
-        self.notify(match (stay, tilt) {
+        let top = if way == Roll::Clockwise { "right" } else { "left" };
+        let news = match (stay, tilt) {
             (None, _) => format!("Wave {wave}: the board rolled {}, and the creeps' way is open.", way.name()),
             (Some(stay), Tilt::Longer) => format!("Wave {wave}: the board rolled {}. The creeps' way is {} steps longer{all}.", way.name(), best - stay),
             (Some(stay), Tilt::Shorter) => format!("Wave {wave}: the board rolled {}. The creeps' way is {} steps shorter{all}!", way.name(), stay - best),
-        });
+        };
+        self.notify_for(NEWS_SECS, format!("{news} What was at the top is now on the {top}; the entrances stayed."));
     }
 
     /// Takes everything that stands on the board along when it turns or rolls.
@@ -596,8 +613,13 @@ impl Game {
                 // Turn now, so that everything is built for the coming wave.
                 if self.grid.view != self.wave_view() {
                     self.turn();
+                    self.changed = Some(Change::Turned);
                     let text = format!("Wave {}: {} view", self.wave + 1, self.grid.view.name());
                     self.banner = Some((text, self.time + 2.5));
+                    let line = if self.grid.upright() { "column" } else { "row" };
+                    self.notify_for(NEWS_SECS, format!(
+                        "Wave {}: you now see the board from its {}. Each shape slid along its {line} by its depth, towers and all; the Bard and the markers stand elsewhere here.",
+                        self.wave + 1, self.grid.view.name()));
                 } else if let Some(tilt) = waves::tilt(self.wave + 1) {
                     self.roll(tilt);
                 }
@@ -1501,8 +1523,12 @@ impl Game {
     }
 
     fn notify(&mut self, text: String) {
+        self.notify_for(6.0, text);
+    }
+
+    fn notify_for(&mut self, secs: f32, text: String) {
         self.notices.retain(|n| n.0 != text);
-        self.notices.push((text, self.time + 6.0));
+        self.notices.push((text, self.time + secs));
     }
 
     /// Puts the brush down once no tower can take its upgrade or the gold is
@@ -2592,6 +2618,36 @@ mod tests {
             g.roll(tilt);
             assert!(g.rolled.is_none() && g.notices.is_empty(), "{tilt:?} rolled");
         }
+    }
+
+    #[test]
+    fn a_changed_board_is_news_until_the_wave_starts() {
+        let mut g = Game::new(3);
+        (g.wave, g.phase) = (3, Phase::Combat);
+        g.update(0.05);
+        assert!(g.phase == Phase::Build && g.grid.view.name() == "side");
+        assert_eq!(g.changed, Some(Change::Turned));
+        assert!(g.notices.iter().any(|n| n.0.contains("side") && n.0.contains("depth")));
+        g.turn(); // looking back changes nothing about that
+        assert_eq!(g.changed, Some(Change::Turned));
+        g.next_wave(); // first back to the view of the wave
+        assert!(g.phase == Phase::Build && g.changed.is_some());
+        g.next_wave();
+        assert!(g.phase == Phase::Combat && g.changed.is_none());
+
+        let mut g = lopsided(3);
+        g.roll(Tilt::Longer);
+        let way = g.rolled.unwrap();
+        assert_eq!(g.changed, Some(Change::Rolled(way)));
+        let side = if way == Roll::Clockwise { "right" } else { "left" };
+        assert!(g.notices[0].0.contains(side), "{}", g.notices[0].0);
+        for change in [Change::Turned, Change::Rolled(way)] {
+            for touch in [false, true] {
+                let text = change.text("row", touch);
+                assert!(!text.contains("  ") && text.contains(if touch { "tap" } else { "T" }) == (change == Change::Turned || !touch), "{text}");
+            }
+        }
+        assert_ne!(Change::Turned.key(), Change::Rolled(way).key());
     }
 
     #[test]

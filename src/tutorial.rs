@@ -1,7 +1,8 @@
 //! Learning by playing: what to do next in the first waves. The step follows
 //! from the state of the game, so a player may take any way through it.
 
-use crate::game::{Game, Phase, UpgradeState};
+use crate::game::{Change, Game, Phase, UpgradeState};
+use crate::grid::Roll;
 use crate::grid::{CELL_PX, GRID_W, SPAWNS};
 use crate::path;
 use crate::tower::{tower_def, Family, Path, Tower};
@@ -60,7 +61,7 @@ impl Step {
             Step::Upgrade => "Click the glowing upgrade to buy it for this tower. The others open as your towers kill more pests.",
             Step::Walk => "It need not stay where it stands. Click the glowing Bard, then Choose where I walk.",
             Step::Goal => "Click a blinking square. It sets off when the next wave starts, a few squares at most, and climbs over shapes. The pests follow it, so keep it near your towers.",
-            Step::Done => "Soon the pests come from the side as well, and every fifth wave brings a queen. Hover over anything to learn what it does.",
+            Step::Done => "From wave 4 the board will turn and roll between waves, as if seen from another dimension. Shapes and towers stay together, and a note says what changed. Every fifth wave brings a queen. Hover over anything to learn what it does.",
         }
     }
 
@@ -82,6 +83,41 @@ impl Step {
             Step::Upgrade => "learn-upgrade",
             Step::Walk => "learn-walk",
             _ => "",
+        }
+    }
+}
+
+/// Told once each, the first time the board does it.
+impl Change {
+    /// Remembers that it was told.
+    pub fn key(self) -> &'static str {
+        match self {
+            Change::Turned => "turn",
+            Change::Rolled(_) => "roll",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Change::Turned => "The board has another side",
+            Change::Rolled(_) => "The board rolls like a wheel",
+        }
+    }
+
+    /// `line` is how shapes slide between the views: along a row or a column.
+    pub fn text(self, line: &str, touch: bool) -> String {
+        match self {
+            Change::Turned => format!(
+                "Until now you saw the board from the front. The next wave attacks its side: the same shapes and towers, \
+                 seen from another dimension. Every shape has a depth that one view cannot show, so in the other it \
+                 stands further along its {line}, towers and all. The Bard and the markers have their own places on \
+                 each side. The small map shows the view you left: {} to look back while you build.",
+                if touch { "tap it" } else { "click it or press T" }),
+            Change::Rolled(way) => format!(
+                "The whole board made a quarter turn {}: what was at the top is now on the {}. Shapes, towers and \
+                 markers went along, but the entrances stayed, so the pests meet another side of your walls. The dots \
+                 show their new way. Up to wave 9 a roll makes that way longer; from wave 12 it makes it shorter.",
+                way.name(), if way == Roll::Clockwise { "right" } else { "left" }),
         }
     }
 }
