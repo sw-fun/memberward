@@ -151,6 +151,14 @@ fn load_effects() -> f32 {
 }
 
 impl Ui {
+    /// A browser plays nothing before the first click or key. With sound
+    /// left on from an earlier visit, that is any one of them.
+    fn wake_sound(&self) {
+        if self.sound.get() {
+            self.audio.start(self.effects.get(), self.music.get());
+        }
+    }
+
     fn set_sound(&self, on: bool) {
         self.sound.set(on);
         if on {
@@ -749,6 +757,7 @@ impl Component for App {
         let key_link = ctx.link().clone();
         let keys: Closure<dyn FnMut(KeyboardEvent)> = Closure::wrap(Box::new(
             move |e: KeyboardEvent| {
+                key_ui.wake_sound();
                 if e.key() == " " && (key_ui.started.get() || key_ui.story.get().is_some()) {
                     // Don't also scroll or press the focused button.
                     e.prevent_default();
@@ -1670,7 +1679,11 @@ impl Component for App {
                         <h1>{"The Bard Dimensional"}</h1>
                         <label class="sound-choice">
                             <input type="checkbox" checked={on} onchange={toggle} />
-                            {if on { "🔊 Sound: the Bard would sing for thee" } else { "🔇 Sound: the Bard would sing for thee" }}
+                            {match (on, self.ui.audio.awake()) {
+                                (true, true) => "🔊 Sound: the Bard sings for thee",
+                                (true, false) => "🔊 Sound: it starts with thy first click",
+                                (false, _) => "🔇 Sound: the Bard would sing for thee",
+                            }}
                         </label>
                         <label class="sound-choice">
                             <input type="checkbox" checked={self.ui.tips.get()} onchange={Callback::from({
@@ -1801,6 +1814,7 @@ impl Component for App {
                 onclick={Callback::from({
                     let ui = Rc::clone(&self.ui);
                     move |e: MouseEvent| {
+                        ui.wake_sound();
                         let tip = e.target_dyn_into::<web_sys::Element>()
                             .and_then(|t| t.closest("[title]:not(.plain)").ok().flatten())
                             .and_then(|t| t.get_attribute("title"))
