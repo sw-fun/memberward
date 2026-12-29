@@ -1,6 +1,6 @@
 use crate::cards::{Card, ALL_CARDS};
 use crate::creep::{self, Creep, Kind};
-use crate::grid::{Boost, Grid, Piece, CELL_PX, FLAME, SPAWNS};
+use crate::grid::{Boost, Grid, Piece, View, CELL_PX, FLAME, SPAWNS};
 use crate::path;
 use crate::profile::{Lock, Profile};
 use crate::rng::Rng;
@@ -36,6 +36,9 @@ pub struct Bomb {
     pub cell: (usize, usize),
     pub explode_at: f32,
 }
+
+/// How long the board takes to turn, in seconds.
+pub const TURN_SECS: f32 = 0.7;
 
 /// How long the Bard's words stay up, in seconds.
 const SPEECH_SECS: f32 = 9.0;
@@ -121,6 +124,8 @@ pub struct Game {
     pub floats: Vec<FloatText>,
     pub banner: Option<(String, f32)>,
     pub spawn_edges: [usize; 2],
+    /// When the board was last turned.
+    pub turned_at: f32,
     /// The Bard's latest words and when the bubble goes away.
     pub speech: (Line, f32),
     /// The Bard's colour, and the one to follow.
@@ -184,6 +189,7 @@ impl Game {
             floats: Vec::new(),
             banner: None,
             spawn_edges: [e1, e2],
+            turned_at: -TURN_SECS,
         };
         game.recompute();
         game
@@ -226,10 +232,56 @@ impl Game {
         // Building is done: stop highlighting squares.
         self.cancel_modes();
         self.wave += 1;
+        if self.grid.view != waves::view(self.wave) {
+            self.turn();
+        }
         self.phase = Phase::Combat;
         self.spawn_queue = waves::composition(self.wave);
         self.banner = Some((format!("Wave {}", self.wave), self.time + 2.5));
         self.speech.1 = self.speech.1.min(self.time + SPEECH_TAIL_SECS);
+    }
+
+    /// The view that the wave being built for, or fought, attacks.
+    pub fn wave_view(&self) -> View {
+        waves::view(self.wave_ahead())
+    }
+
+    fn wave_ahead(&self) -> u32 {
+        if self.phase == Phase::Build { self.wave + 1 } else { self.wave }
+    }
+
+    /// Turns the board to its other view. Only between waves.
+    pub fn turn(&mut self) {
+        if self.phase != Phase::Build || self.over.is_some() {
+            return;
+        }
+        let moves = self.grid.turn();
+        let to = |c: (usize, usize)| moves.iter().find(|m| m.0 == c).map_or(c, |m| m.1);
+        for t in self.towers.iter_mut().flatten() {
+            t.cell = to(t.cell);
+        }
+        for b in self.bombs.iter_mut() {
+            b.cell = to(b.cell);
+        }
+        if let Some((at, _)) = self.gravity.as_mut() {
+            let (x, y) = to((at.0 as usize, at.1 as usize));
+            *at = (x as f32 + 0.5, y as f32 + 0.5);
+        }
+        self.blasts.clear();
+        self.floats.clear();
+        self.turned_at = self.time;
+        self.recompute();
+    }
+
+    /// Where the held piece would go in the other view.
+    pub fn ghost_elsewhere(&self) -> Vec<(usize, usize)> {
+        let (Some((gx, gy)), Some(p)) = (self.ghost, self.hand.as_ref()) else { return Vec::new() };
+        if !self.ghost_visible() || !self.ghost_valid() {
+            return Vec::new();
+        }
+        let cells: Vec<_> = p.cells.iter().map(|c| (gx + c.0 as usize, gy + c.1 as usize)).collect();
+        let shift = self.grid.depth_for(&cells).unwrap_or(0);
+        cells.into_iter().map(|(x, y)| ((x as i32 + shift) as usize, y)).collect()
     }
 
     /// Entrances of the wave being built for or fought: the main one, then the
@@ -404,6 +456,7 @@ impl Game {
     /// Open ground with no creep standing on it.
     fn can_place(&self, cells: &[(usize, usize)]) -> bool {
         self.grid.can_place(cells)
+            && self.grid.has_depth(cells)
             && !self
                 .creeps
                 .iter()
@@ -840,6 +893,10 @@ impl Game {
             .map(|(dx, dy)| (x + *dx as usize, y + *dy as usize))
             .collect();
         if !self.can_place(&cells) {
+            if self.grid.can_place(&cells) && !self.grid.has_depth(&cells) {
+                let text = format!("No room in the {} view", self.grid.view.other().name());
+                self.float(x as f32 + 0.5, y as f32, text, "#ff8a65");
+            }
             return;
         }
         self.grid.place(&piece, x, y);
@@ -1795,6 +1852,57 @@ mod tests {
         assert_eq!(g.tune.now, Family::Red);
         assert!((tuned.hit.dmg / plain.hit.dmg - TUNE_BOOST).abs() < 1e-4);
         assert!((tuned.rate / plain.rate - TUNE_BOOST).abs() < 1e-4);
+    }
+
+    #[test]
+    fn turning_moves_towers_with_their_pieces_and_only_between_waves() {
+        let mut g = with_tower(Profile::maxed(), Family::Red);
+        let slot = g.towers.iter().position(|t| t.is_some()).unwrap();
+        let home = g.towers[slot].as_ref().unwrap().cell;
+        g.gold = 500;
+        g.place_bomb(home.0, home.1);
+        g.turn();
+        let away = g.towers[slot].as_ref().unwrap().cell;
+        assert_ne!(home, away);
+        assert_eq!(g.grid.get(away.0, away.1).unwrap().tower, Some(slot));
+        assert_eq!(g.bombs[0].cell, away);
+        assert!(!g.grid.blocked(home.0, home.1));
+        g.next_wave();
+        assert_eq!(g.grid.view, View::Front, "wave 1 attacks the front");
+        g.turn();
+        assert_eq!(g.grid.view, View::Front, "turned during a wave");
+        assert_eq!(g.towers[slot].as_ref().unwrap().cell, home);
+    }
+
+    #[test]
+    fn a_piece_lands_where_the_small_map_showed_it() {
+        for seed in 1..30 {
+            let mut g = Game::new(seed);
+            for at in [(7, 7), (12, 8), (6, 12)] {
+                g.gold = 500;
+                g.buy_offer();
+                g.ghost = Some(at);
+                let shown = g.ghost_elsewhere();
+                if shown.is_empty() {
+                    g.return_hand();
+                    continue;
+                }
+                g.place_hand(at.0, at.1);
+                g.turn();
+                assert_eq!(g.grid.pieces.last().unwrap().cells, shown);
+                g.turn();
+            }
+            assert!(!g.grid.pieces.is_empty());
+        }
+    }
+
+    #[test]
+    fn side_waves_turn_the_board() {
+        let mut g = Game::new(3);
+        g.wave = 3;
+        assert_eq!((g.grid.view, g.wave_view()), (View::Front, View::Side));
+        g.next_wave();
+        assert_eq!((g.grid.view, g.wave_view()), (View::Side, View::Side));
     }
 
     #[test]

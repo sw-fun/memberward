@@ -111,16 +111,21 @@ footer .sep { opacity: 0.6; }
 .legend summary { cursor: pointer; }
 .legend .grid2 { font-size: 12px; gap: 3px 8px; margin-top: 5px; }
 
+/* The other view of the board */
+.turn { margin-left: auto; padding: 3px; display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.turn svg { background: #0e1114; border: 1px solid #3a2f26; }
+.sideways { color: #ffd54f; }
+
 /* Upgrades and research */
 .research-btn { position: relative; }
 .research-btn .tip { top: calc(100% + 4px); right: 0; z-index: 30; }
 .research-btn:hover .tip { display: block; }
-.research-btn.news { border-color: #69f078; animation: news 3s ease-in-out infinite; }
+.btn.news { border-color: #69f078; animation: news 3s ease-in-out infinite; }
 @keyframes news {
   50% { background: #2f5a35; color: #d6ffdc; box-shadow: 0 0 12px 2px rgba(105, 240, 120, 0.7); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .research-btn.news { animation: none; background: #2f5a35; }
+  .btn.news { animation: none; background: #2f5a35; }
 }
 .btn.upgrade { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 5px 8px; }
 .btn.upgrade:disabled { opacity: 0.6; }

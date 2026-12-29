@@ -1,3 +1,4 @@
+use crate::path;
 use crate::rng::Rng;
 use crate::tower::Family;
 
@@ -202,8 +203,34 @@ pub fn random_piece(rng: &mut Rng) -> Piece {
     piece
 }
 
+/// Which side of the board faces the player. Turning it slides every piece
+/// along its rows to its place in the other view.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum View {
+    Front,
+    Side,
+}
+
+impl View {
+    pub fn other(self) -> View {
+        match self {
+            View::Front => View::Side,
+            View::Side => View::Front,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            View::Front => "front",
+            View::Side => "side",
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct PlacedPiece {
+    /// Columns to move to be where the other view shows it: its depth.
+    pub shift: i32,
     pub cells: Vec<(usize, usize)>,
     pub boosts: Vec<Option<Boost>>,
     pub hp: f32,
@@ -222,6 +249,25 @@ pub struct Cell {
 pub struct Grid {
     pub cells: Vec<Cell>,
     pub pieces: Vec<PlacedPiece>,
+    pub view: View,
+    /// Map markers of the other view.
+    other_boosts: Vec<Option<Boost>>,
+}
+
+/// A cell some columns along, if that is still on the board.
+fn along((x, y): (usize, usize), shift: i32) -> Option<(usize, usize)> {
+    let x = x as i32 + shift;
+    (0..GRID_W as i32).contains(&x).then_some((x as usize, y))
+}
+
+fn reserved(cell: (usize, usize)) -> bool {
+    cell == FLAME || SPAWNS.contains(&cell)
+}
+
+/// Average steps from the entrances to the Bard; none if any is walled off.
+fn walk(dist: &[u16]) -> Option<f32> {
+    let steps = SPAWNS.map(|(x, y)| dist[y * GRID_W + x]);
+    (!steps.contains(&path::INF)).then(|| steps.iter().map(|&d| d as f32).sum::<f32>() / 4.0)
 }
 
 impl Grid {
@@ -241,10 +287,124 @@ impl Grid {
                 placed += 1;
             }
         }
+        // Each marker keeps its row and has another column in the other view.
+        let mut other_boosts = vec![None; GRID_W * GRID_H];
+        for i in 0..cells.len() {
+            while let Some(b) = cells[i].boost {
+                let x = rng.range(0, GRID_W as i32 - 1) as usize;
+                let y = i / GRID_W;
+                if !reserved((x, y)) && other_boosts[y * GRID_W + x].is_none() {
+                    other_boosts[y * GRID_W + x] = Some(b);
+                    break;
+                }
+            }
+        }
         Grid {
             cells,
             pieces: Vec::new(),
+            view: View::Front,
+            other_boosts,
         }
+    }
+
+    /// Cells of the other view that hold a piece, with the tower on them.
+    pub fn other_cells(&self) -> Vec<((usize, usize), Option<usize>)> {
+        let mut out = Vec::new();
+        for p in &self.pieces {
+            for &c in &p.cells {
+                let tower = self.get(c.0, c.1).and_then(|c| c.tower);
+                out.extend(along(c, p.shift).map(|o| (o, tower)));
+            }
+        }
+        out
+    }
+
+    fn other_blocked(&self) -> Vec<bool> {
+        let mut blocked = vec![false; GRID_W * GRID_H];
+        for ((x, y), _) in self.other_cells() {
+            blocked[y * GRID_W + x] = true;
+        }
+        blocked
+    }
+
+    /// Shifts at which a piece on `cells` has room in the other view.
+    fn free_shifts(&self, cells: &[(usize, usize)]) -> Vec<i32> {
+        let blocked = self.other_blocked();
+        let free = |c| !reserved(c) && !blocked[c.1 * GRID_W + c.0];
+        let w = GRID_W as i32;
+        (1 - w..w).filter(|&s| cells.iter().all(|&c| along(c, s).is_some_and(free))).collect()
+    }
+
+    pub fn has_depth(&self, cells: &[(usize, usize)]) -> bool {
+        !self.free_shifts(cells).is_empty()
+    }
+
+    /// Picks the depth of a piece about to go on `cells`, as a shift. It leaves
+    /// a way to the Bard in the other view if it can, and otherwise aims for
+    /// walks as long as in this view and towers as near to the Bard.
+    pub fn depth_for(&self, cells: &[(usize, usize)]) -> Option<i32> {
+        let blocked = self.other_blocked();
+        let here = walk(&path::flow_where(|x, y| self.blocked(x, y) || cells.contains(&(x, y))));
+        let mid = cells.iter().map(|c| c.0 as f32).sum::<f32>() / cells.len() as f32;
+        let off = |x: f32| (x - FLAME.0 as f32).abs();
+        let cost = |s: i32| {
+            let put: Vec<_> = cells.iter().filter_map(|&c| along(c, s)).collect();
+            let there = walk(&path::flow_where(|x, y| blocked[y * GRID_W + x] || put.contains(&(x, y))));
+            let uneven = match (here, there) {
+                (_, None) => 1000.0,
+                (None, Some(_)) => 0.0,
+                (Some(a), Some(b)) => (a - b).abs() * 0.5,
+            };
+            // Staying put would make both views look the same.
+            let dull = if s.abs() < 2 { 3.0 } else { 0.0 };
+            let vary = ((self.pieces.len() as i32 * 7 + s * 13).rem_euclid(10)) as f32 * 0.1;
+            uneven + dull + vary + (off(mid + s as f32) - off(mid)).abs()
+        };
+        self.free_shifts(cells)
+            .into_iter()
+            .map(|s| (s, cost(s)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(s, _)| s)
+    }
+
+    /// Shows the other view. Returns where each piece cell went.
+    pub fn turn(&mut self) -> Vec<((usize, usize), (usize, usize))> {
+        let mut moves = Vec::new();
+        let mut cells = vec![Cell::default(); GRID_W * GRID_H];
+        for (c, b) in cells.iter_mut().zip(&self.other_boosts) {
+            c.boost = *b;
+        }
+        for (id, p) in self.pieces.iter_mut().enumerate() {
+            for (j, c) in p.cells.iter_mut().enumerate() {
+                let Some(to) = along(*c, p.shift) else { continue };
+                let new = &mut cells[to.1 * GRID_W + to.0];
+                new.piece = Some(id);
+                new.piece_cell_idx = Some(j);
+                new.tower = self.cells[c.1 * GRID_W + c.0].tower;
+                moves.push((*c, to));
+                *c = to;
+            }
+            p.shift = -p.shift;
+        }
+        self.other_boosts = self.cells.iter().map(|c| c.boost).collect();
+        self.cells = cells;
+        self.view = self.view.other();
+        for id in 0..self.pieces.len() {
+            self.pieces[id].protected = self.shielded(id);
+        }
+        moves
+    }
+
+    /// Whether a protection marker is on or under a piece.
+    fn shielded(&self, id: usize) -> bool {
+        let p = &self.pieces[id];
+        p.boosts.contains(&Some(Boost::Protected))
+            || p.cells.iter().any(|&(x, y)| self.get(x, y).and_then(|c| c.boost) == Some(Boost::Protected))
+    }
+
+    /// Map markers of the other view, for sliding them in.
+    pub fn other_marker(&self, x: usize, y: usize) -> Option<Boost> {
+        self.other_boosts[y * GRID_W + x]
     }
 
     pub fn get(&self, x: usize, y: usize) -> Option<&Cell> {
@@ -292,9 +452,11 @@ impl Grid {
         let boosts = piece.boosts.clone();
         let protected = boosts.contains(&Some(Boost::Protected))
             || cells.iter().any(|&(x, y)| self.get(x, y).and_then(|c| c.boost) == Some(Boost::Protected));
+        let shift = self.depth_for(&cells).unwrap_or(0);
         let id = self.pieces.len();
         let hp = 3.0 * piece.cells.len() as f32;
         self.pieces.push(PlacedPiece {
+            shift,
             cells: cells.clone(),
             boosts,
             hp,
@@ -322,13 +484,10 @@ impl Grid {
         piece.hp *= left;
         piece.max_hp *= left;
         let cells = piece.cells.clone();
-        let mut protected = piece.boosts.contains(&Some(Boost::Protected));
         for (j, (cx, cy)) in cells.into_iter().enumerate() {
-            let c = &mut self.cells[cy * GRID_W + cx];
-            c.piece_cell_idx = Some(j);
-            protected |= c.boost == Some(Boost::Protected);
+            self.cells[cy * GRID_W + cx].piece_cell_idx = Some(j);
         }
-        self.pieces[pid].protected = protected;
+        self.pieces[pid].protected = self.shielded(pid);
         tower
     }
 
@@ -347,5 +506,67 @@ impl Grid {
             }
         }
         lost_towers
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn filled(seed: u64, n: usize) -> Grid {
+        let mut rng = Rng::new(seed);
+        let mut g = Grid::new(&mut rng);
+        let (mut placed, mut tries) = (0, 0);
+        while placed < n && tries < 5000 {
+            tries += 1;
+            let p = random_piece(&mut rng);
+            let (ox, oy) = (rng.range(3, 14) as usize, rng.range(3, 14) as usize);
+            let cells: Vec<_> = p.cells.iter().map(|c| (ox + c.0 as usize, oy + c.1 as usize)).collect();
+            let open = walk(&path::flow_where(|x, y| g.blocked(x, y) || cells.contains(&(x, y)))).is_some();
+            if open && g.can_place(&cells) && g.has_depth(&cells) {
+                g.place(&p, ox, oy);
+                placed += 1;
+            }
+        }
+        g
+    }
+
+    #[test]
+    fn turning_twice_changes_nothing() {
+        for seed in 1..40 {
+            let mut g = filled(seed, 18);
+            let look = |g: &Grid| -> Vec<_> { g.cells.iter().map(|c| (c.piece, c.piece_cell_idx, c.boost)).collect() };
+            let before = look(&g);
+            let count = g.cells.iter().filter(|c| c.piece.is_some()).count();
+            g.turn();
+            assert_eq!(g.view, View::Side);
+            assert_ne!(look(&g), before);
+            assert_eq!(g.cells.iter().filter(|c| c.piece.is_some()).count(), count, "pieces overlap");
+            assert!(!g.blocked(FLAME.0, FLAME.1) && SPAWNS.iter().all(|s| !g.blocked(s.0, s.1)));
+            g.turn();
+            assert_eq!(look(&g), before);
+        }
+    }
+
+    #[test]
+    fn the_other_view_nearly_always_has_a_way_in() {
+        let open = (1..=100).filter(|&s| {
+            let mut g = filled(s, 20);
+            g.turn();
+            walk(&path::flow(&g)).is_some()
+        });
+        assert!(open.count() >= 98);
+    }
+
+    #[test]
+    fn both_views_make_for_a_similar_walk() {
+        let (mut front, mut side) = (0.0, 0.0);
+        for seed in 1..=60 {
+            let mut g = filled(seed, 20);
+            front += walk(&path::flow(&g)).unwrap();
+            g.turn();
+            side += walk(&path::flow(&g)).unwrap_or(0.0);
+        }
+        assert!((side / front - 1.0).abs() < 0.15, "front {front} side {side}");
     }
 }

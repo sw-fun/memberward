@@ -12,9 +12,9 @@ Inspired by Desktop Tower Defense, Vector Tower Defense, Bloons Tower Defense, E
 
 **[▶ Play the live demo](https://sw-fun.github.io/the-bard-dimensional/)** in your browser. No install needed.
 
-![Rotating and placing blocks, adding towers, then starting a wave](images/demo.gif)
+![Rotating and placing blocks, adding towers, turning the board, then starting a wave](images/demo.gif)
 
-![Wave 8 in progress: the Bard has turned orange, and its orange towers glow as pests close in](images/gameplay.png)
+![Wave 7 attacks the side view: blue towers glow in tune while the Bard shifts from blue to red](images/gameplay.png)
 
 The Research screen, where towers you use unlock upgrades:
 
@@ -27,6 +27,12 @@ The Research screen, where towers you use unlock upgrades:
     Shakespeare. The words give way when you place something or move the mouse over them.
 - **Next wave**: while you build, `IN` markers and moving dots show where creeps will enter and the
   route they'll take; the sidebar lists what's coming. From wave 6 there can be a second entrance.
+- **Turning the board**: every piece also has a hidden depth. Press `T` or click the small map to turn the board
+  between its front and side views; each piece, with its towers, slides along its row to its place in the other view.
+  - From wave 4, every third wave comes from the side, so both views need a good maze. The wave box says so.
+  - The game picks each piece's depth and keeps a way to the Bard open in the other view if it can. If there is
+    none, creeps chew through the walls. While you hold a piece, the small map shows in green where it would go.
+  - You can build in either view, but only turn between waves. A wave turns the board to the view it attacks.
 - **Pieces** block creeps — your placements carve the channels they must walk.
   - The shop draws the offered piece. `Buy piece` → move the ghost → `R` / right-click rotates → click to drop.
   - `Esc` or `Put back` returns a held piece for a full refund.
@@ -95,7 +101,7 @@ The Research screen, where towers you use unlock upgrades:
   | `P` | creeps can't break the piece (no tower needed) | blob | Orange tower +25% damage |
 
 - **Cards** are drawn each wave clear: healing the Bard, slowing creeps, global boosts, or target-a-tower power-ups.
-- Survive **20 waves** to win. `Space` starts the next wave, `Esc` cancels a selected tower, card, bomb or upgrade.
+- Survive **20 waves** to win. `Space` starts the next wave, `T` turns the board, `Esc` cancels a selected tower, card, bomb or upgrade.
 
 ## Dev
 

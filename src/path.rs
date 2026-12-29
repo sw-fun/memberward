@@ -36,6 +36,11 @@ pub fn route(grid: &Grid, dist: &[u16], start: (usize, usize)) -> Option<Vec<(us
 }
 
 pub fn flow(grid: &Grid) -> Vec<u16> {
+    flow_where(|x, y| grid.blocked(x, y))
+}
+
+/// Steps to the flame from every cell, given which cells are blocked.
+pub fn flow_where(blocked: impl Fn(usize, usize) -> bool) -> Vec<u16> {
     let mut dist = vec![INF; GRID_W * GRID_H];
     let mut queue = std::collections::VecDeque::new();
     let (fx, fy) = FLAME;
@@ -51,7 +56,7 @@ pub fn flow(grid: &Grid) -> Vec<u16> {
             }
             let (nx, ny) = (nx as usize, ny as usize);
             let i = ny * GRID_W + nx;
-            if grid.blocked(nx, ny) || dist[i] != INF {
+            if blocked(nx, ny) || dist[i] != INF {
                 continue;
             }
             dist[i] = d + 1;

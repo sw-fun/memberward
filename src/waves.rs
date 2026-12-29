@@ -1,3 +1,4 @@
+use crate::grid::View;
 use crate::creep::Kind;
 
 pub const WIN_WAVE: u32 = 20;
@@ -9,6 +10,12 @@ pub struct Spawn {
     pub kind: Kind,
     pub delay: f32,
     pub elite: bool,
+}
+
+/// Which view of the board a wave attacks. From wave 4, every third comes
+/// from the side.
+pub fn view(wave: u32) -> View {
+    if wave >= 4 && (wave - 4) % 3 == 0 { View::Side } else { View::Front }
 }
 
 /// First wave that also uses the side entrance.

@@ -2,6 +2,7 @@
 //! hint at the wave to come.
 
 use crate::creep::Kind;
+use crate::grid::View;
 use crate::rng::Rng;
 use crate::tower::Family;
 use crate::waves;
@@ -41,6 +42,7 @@ const fn quote(text: &'static str, play: &'static str) -> Line {
 
 const START: Line = own("Set stone by stone, and bend the road about;\nA longer path shall wear the vermin out.");
 const SIDE_GATE: Line = own("Two gates may gape where only one did yawn;\nGuard well the side, or half my bark is gone.");
+const TURNED: Line = own("The world turns sidewise, and my foes turn too;\nTurn thou the board, and see what they shall do.");
 const ELITES: Line = own("Some wear a ring of gold, and slow to fall;\nTwice rich are they, and toughest of them all.");
 const BOSS_FALLS: Line = own("The queen is felled, her chambers all undone!\nCome, tune the lute, and sing of what is won.");
 
@@ -110,6 +112,10 @@ fn before(wave: u32, rng: &mut Rng) -> Line {
     if kinds(wave).any(|k| k == Kind::Boss) {
         return warning(Kind::Boss);
     }
+    let sideways = waves::view(wave) == View::Side;
+    if sideways && !(1..wave).any(|w| waves::view(w) == View::Side) {
+        return TURNED;
+    }
     if wave == waves::SIDE_ENTRANCE_WAVE {
         return SIDE_GATE;
     }
@@ -119,6 +125,9 @@ fn before(wave: u32, rng: &mut Rng) -> Line {
     // A pest's first visit; the last new one is the oddest.
     if let Some(k) = kinds(wave).filter(|k| !met(*k)).last() {
         return warning(k);
+    }
+    if sideways && rng.chance(0.5) {
+        return TURNED;
     }
     if rng.chance(0.5) {
         return *rng.choose(&CALM);
@@ -159,6 +168,7 @@ mod tests {
     #[test]
     fn new_dangers_are_announced() {
         let say = |w| before(w, &mut Rng::new(7));
+        assert_eq!(say(4), TURNED);
         assert_eq!(say(6), SIDE_GATE);
         assert_eq!(say(7), warning(Kind::Slate));
         assert_eq!(say(8), ELITES);

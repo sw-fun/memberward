@@ -24,6 +24,12 @@ This is the design outline. The [README](../README.md) has the current rules and
      maze from the map edges to the Bard.
    - Pathing: BFS flow-field from the Bard, recomputed on every placement.
 
+   - **Two views**, front and side. Each piece has a depth, kept as a shift along its rows, and the grid
+     always holds the view on show. Pieces keep facing the player, so none is hidden after a turn.
+   - The depth is picked on placement: room and an open way in the other view first, then a walk about
+     as long as in this view and the same distance from the Bard.
+   - From wave 4 every third wave attacks the side. The board only turns between waves.
+
 2. **Towers** (placed only on cells covered by placed pieces)
    - Families: **white, blue, red, yellow, orange, purple, black**.
    - Each family: distinct behavior (blue slows, red splash and burn, yellow chains,
