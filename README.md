@@ -1,7 +1,8 @@
 # memberward
 
-A simple clone of **Emberward**: rotate and drop tetromino-like pieces to build the maze,
-then place towers on your pieces to defend the Flame at the center. Built with Rust + Yew + WASM.
+A 2D tower defense game inspired by **Bloons TD 6**, **Emberward** and other TD games. Rotate and drop
+pieces to build the maze, place towers on them to defend the Flame at the center, and unlock new towers and
+upgrades as you play. Built with Rust + Yew + WASM.
 
 **[▶ Play the live demo](https://sw-fun.github.io/memberward/)** in your browser. No install needed.
 
@@ -74,3 +75,7 @@ trunk build --release --public-url "/memberward/"   # gh-pages build
 Pushing to `main` runs `.github/workflows/deploy.yml`, which runs the tests, builds with trunk and publishes
 `dist/` to [GitHub Pages](https://sw-fun.github.io/memberward/). A failing test stops the deploy.
 On a fork, enable Pages first (Settings → Pages → Source: GitHub Actions).
+
+## License
+
+Copyright (c) 2026 Michael A Wright. [MIT License](LICENSE).
