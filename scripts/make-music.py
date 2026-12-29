@@ -21,8 +21,8 @@ SRC = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT.parent.parent / "software
 OUT = ROOT / "sound" / "music"
 PAD = 0.5
 LOOPS = ["menu-greensleeves", "menu-pavan", "play-almain", "play-ground", "play-galliard", "play-jig", "doom-march",
-         "menu-greensleeves-aeolian", "play-greensleeves-seven", "play-greensleeves-five"]
-STINGS = ["sting-flourish", "sting-fanfare", "sting-interlude", "sting-warning", "sting-victory", "sting-defeat"]
+         "menu-greensleeves-aeolian", "play-greensleeves-seven", "play-greensleeves-five", "defeat-bells-loop", "ending-triumph-loop"]
+STINGS = ["sting-flourish", "sting-fanfare", "sting-interlude", "sting-warning", "ending-triumph"]
 MP3 = ["-ac", "1", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "64k"]
 
 
