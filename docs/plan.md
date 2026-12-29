@@ -77,6 +77,8 @@ This is the design outline. The [README](../README.md) has the current rules and
      Bard refill, piece rerolls.
    - Also sells a **bomb**: high cost, short fuse, clears one square (block and tower) so
      players can open paths and juggle creeps.
+   - And the **Crescendo**: a one-wave tower that strikes only bosses, for a share of their full health, so it
+     matters as much on wave 20 as on wave 5. Its numbers are in `crescendo.rs`.
 
 8. **Waves**
    - Waves the player starts, mixed creep types, boss every 5th wave. Win = survive 20 waves

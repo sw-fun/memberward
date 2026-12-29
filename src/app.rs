@@ -12,6 +12,7 @@ use crate::game::{SPEEDS, WALK_STEPS, BARD_MAX_HP, Game, Phase, Slot, BOMB_COST}
 use crate::grid::{Boost, Piece, View, SPAWNS, ALL_BOOSTS, CANVAS_PX, CELL_PX, GRID_H, GRID_W};
 use crate::profile::{unlock_level, xp_for_level, Lock, Profile};
 use crate::render;
+use crate::crescendo;
 use crate::sound::Sound;
 use crate::story::{self, Scene};
 use crate::tower::{tower_def, Family, Path, Tower, ALL_FAMILIES};
@@ -486,6 +487,15 @@ fn shape_icon(f: Family, color: &'static str, px: u32) -> Html {
     }
 }
 
+fn crescendo_icon() -> Html {
+    html! {
+        <svg class="shape" viewBox="0 0 24 24" width="16" height="16">
+            <path d={crescendo::FRAME} fill="#ffd54f" />
+            <path d={crescendo::STRINGS} fill="none" stroke="#fff" />
+        </svg>
+    }
+}
+
 /// A tower family's picture in a frame. The picture is transparent; the frame
 /// paints the evening sky behind it.
 fn tower_picture(f: Family) -> Html {
@@ -818,6 +828,23 @@ impl Component for App {
             </button>
         };
 
+        let barred = g.crescendo_barred();
+        let crescendo_button = html! {
+            <button
+                class={if g.pending_crescendo { "btn tower sel" } else { "btn tower" }}
+                style="border-color:#ffd54f"
+                title="All seven colours in one tower, on a free block. It strikes only bosses, anywhere on the board, and is gone when the wave ends. No refund, no upgrades."
+                disabled={barred.is_some()}
+                onclick={Callback::from({
+                    let game = Rc::clone(&game);
+                    move |_| { game.borrow_mut().toggle_pending_crescendo(); }
+                })}
+            >
+                <b class="with-icon">{crescendo_icon()}{format!("Crescendo ({}g)", crescendo::COST)}</b>
+                <small>{barred.unwrap_or(format!("bosses only: -{:.0}% health every {}s", crescendo::SHARE * 100.0, crescendo::RELOAD))}</small>
+            </button>
+        };
+
         // Cards by what they act on, equal ones together, and what is at work.
         let card_group = |group: Group, title: &'static str, now: Vec<String>| {
             let cards: Vec<Card> = ALL_CARDS.into_iter().filter(|c| c.group() == group && g.hand_cards.contains(c)).collect();
@@ -1001,6 +1028,12 @@ impl Component for App {
                     </div>
                 }
             });
+            let stand = g.crescendo.as_ref().filter(|c| c.cell == (x, y)).map(|c| html! {
+                <div>
+                    <b style="color:#ffd54f">{"The Crescendo"}</b>
+                    <br /><small>{format!("Strikes only bosses, for {:.0}% of their full health. Next in {:.1}s. Gone when the wave ends.", crescendo::SHARE * 100.0, c.cd)}</small>
+                </div>
+            });
             let bard = ((x, y) == g.grid.bard && !g.pending_walk && !self.ui.menu.get()).then(|| {
                 let hp = g.flame_hp.max(0);
                 html! {
@@ -1026,7 +1059,7 @@ impl Component for App {
                     </>
                 }
             });
-            if boosts.is_empty() && tower.is_none() && bomb.is_none() && bard.is_none() {
+            if boosts.is_empty() && tower.is_none() && stand.is_none() && bomb.is_none() && bard.is_none() {
                 return None;
             }
             let pct = |n: usize, of: usize| n as f32 * 100.0 / of as f32;
@@ -1043,6 +1076,7 @@ impl Component for App {
             Some(html! { <div class="tip show" style={format!("{h};{v}")}>
                 {bard.unwrap_or_default()}
                 {bomb.unwrap_or_default()}
+                {stand.unwrap_or_default()}
                 {tower.unwrap_or_default()}
                 {boost_tip(&boosts)}
             </div> })
@@ -1512,6 +1546,7 @@ impl Component for App {
                     {walk_box.unwrap_or_default()}
                     {cancel_upgrade.unwrap_or_default()}
                     <section class="group"><h4>{"Clear a square"}</h4>{bomb_button}</section>
+                    <section class="group"><h4>{"Last stand · until the wave ends"}</h4>{crescendo_button}</section>
                     {cards_all}
                     {cards_tower}
                     {cards_bard}

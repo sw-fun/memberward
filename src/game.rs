@@ -1,3 +1,4 @@
+use crate::crescendo::{self, Crescendo};
 use crate::cards::{Card, ALL_CARDS};
 use crate::creep::{self, Creep, Kind};
 use crate::grid::{Boost, Grid, Piece, Roll, View, CELL_PX, SPAWNS};
@@ -133,6 +134,8 @@ pub struct Game {
     /// The last upgrade bought or brushed, for picking the brush up again.
     last_upgrade: Option<(Family, Path, u8)>,
     pub bombs: Vec<Bomb>,
+    pub crescendo: Option<Crescendo>,
+    pub pending_crescendo: bool,
     /// Recent blasts: cell and when to stop drawing.
     pub blasts: Vec<((usize, usize), f32)>,
     pub hand_cards: Vec<Card>,
@@ -218,6 +221,8 @@ impl Game {
             pending_upgrade: None,
             last_upgrade: None,
             bombs: Vec::new(),
+            crescendo: None,
+            pending_crescendo: false,
             blasts: Vec::new(),
             hand_cards: vec![Card::Kindling],
             time: 0.0,
@@ -483,6 +488,9 @@ impl Game {
         if self.gold < BOMB_COST {
             self.pending_bomb = false;
         }
+        if self.pending_crescendo && self.crescendo_barred().is_some() {
+            self.pending_crescendo = false;
+        }
         self.drop_spent_brush();
 
         self.update_bombs();
@@ -514,6 +522,7 @@ impl Game {
         self.update_creeps(dt);
         self.update_towers(dt);
         self.update_projs(dt);
+        self.update_crescendo(dt);
 
         // Burn, poison and chain damage only lower hp; pay out for those here.
         for cid in 0..self.creeps.len() {
@@ -528,6 +537,7 @@ impl Game {
             && self.projs.is_empty()
         {
             self.gold_bonus = 0;
+            self.crescendo = None;
             self.profile_dirty = true;
             self.hear(Sound::WaveClear);
             let bonus = 25 + 10 * self.wave as i32;
@@ -623,6 +633,80 @@ impl Game {
         self.bombs.push(Bomb { cell: (x, y), explode_at: self.time + BOMB_FUSE });
         // One at a time: a stray second click would be an expensive mistake.
         self.pending_bomb = false;
+    }
+
+    /// The boss wave being fought, or else the next one.
+    pub fn boss_wave(&self) -> Option<u32> {
+        let from = if self.phase == Phase::Combat { self.wave } else { self.wave + 1 };
+        (from..=waves::WIN_WAVE).find(|w| waves::summary(*w).iter().any(|(k, _)| *k == Kind::Boss))
+    }
+
+    /// Why the Crescendo can't be raised now, if it can't.
+    pub fn crescendo_barred(&self) -> Option<String> {
+        let boss_left = self.spawn_queue.iter().any(|s| s.kind == Kind::Boss)
+            || self.creeps.iter().flatten().any(|c| c.kind == Kind::Boss && c.hp > 0.0);
+        if self.crescendo.is_some() {
+            Some("It is singing now".into())
+        } else if self.phase != Phase::Combat || self.boss_wave() != Some(self.wave) {
+            Some(self.boss_wave().map_or("No more bosses".into(), |w| format!("During a boss wave; next: wave {w}")))
+        } else if !boss_left {
+            Some("No boss left in this wave".into())
+        } else {
+            (self.gold < crescendo::COST).then(|| "Not enough gold".into())
+        }
+    }
+
+    pub fn toggle_pending_crescendo(&mut self) {
+        let arm = !self.pending_crescendo && self.crescendo_barred().is_none();
+        self.cancel_modes();
+        self.selected_tower = None;
+        self.pending_crescendo = arm;
+    }
+
+    /// A block with nothing on it.
+    fn free_block(&self, x: usize, y: usize) -> bool {
+        self.grid.get(x, y).is_some_and(|c| c.piece.is_some() && c.tower.is_none())
+            && !self.crescendo.as_ref().is_some_and(|c| c.cell == (x, y))
+    }
+
+    pub fn place_crescendo(&mut self, x: usize, y: usize) {
+        if self.crescendo_barred().is_some() || !self.free_block(x, y) {
+            self.hear(Sound::Refused);
+            return;
+        }
+        self.gold -= crescendo::COST;
+        self.crescendo = Some(Crescendo::new((x, y)));
+        self.pending_crescendo = false;
+        self.hear(Sound::TowerBuild);
+        self.say(Moment::LastStand);
+    }
+
+    /// Strikes the boss nearest the Bard, anywhere on the board.
+    fn update_crescendo(&mut self, dt: f32) {
+        let Some(c) = self.crescendo.as_mut() else { return };
+        if self.grid.get(c.cell.0, c.cell.1).is_none_or(|cell| cell.piece.is_none()) {
+            self.crescendo = None; // its block was bombed or gnawed away
+            return;
+        }
+        c.cd = (c.cd - dt).max(0.0);
+        if c.cd > 0.0 {
+            return;
+        }
+        let bard = self.grid.bard;
+        let far = |b: &Creep| {
+            let steps = self.dist[b.y as usize * crate::grid::GRID_W + b.x as usize];
+            let straight = (b.x - bard.0 as f32 - 0.5).hypot(b.y - bard.1 as f32 - 0.5);
+            (steps, straight)
+        };
+        let boss = self.creeps.iter_mut().flatten()
+            .filter(|b| b.kind == Kind::Boss && b.hp > 0.0)
+            .min_by(|a, b| far(a).partial_cmp(&far(b)).unwrap_or(std::cmp::Ordering::Equal));
+        let Some(boss) = boss else { return };
+        boss.hp -= boss.max_hp * crescendo::SHARE;
+        boss.flash = 0.1;
+        c.shot = Some(((boss.x, boss.y), self.time));
+        c.cd = crescendo::RELOAD;
+        self.hear(Sound::Crescendo);
     }
 
     /// Open ground with no creep standing on it.
@@ -1255,7 +1339,7 @@ impl Game {
         let Some((pid, tower, boost)) = info else {
             return;
         };
-        if pid.is_none() || tower.is_some() {
+        if pid.is_none() || tower.is_some() || !self.free_block(x, y) {
             self.hear(Sound::Refused);
             return;
         }
@@ -1434,6 +1518,9 @@ impl Game {
         if self.pending_walk {
             return Some("The Bard: click where it should walk in the next wave".into());
         }
+        if self.pending_crescendo {
+            return Some(format!("Crescendo ({}g): click a free block", crescendo::COST));
+        }
         self.pending_bomb.then(|| "Bomb: click a block or tower to clear that square".into())
     }
 
@@ -1447,7 +1534,9 @@ impl Game {
         if let Some(up) = self.pending_upgrade {
             tower.map(|t| self.upgrade_fit(t, up).is_ok()).unwrap_or(false)
         } else if self.pending_family.is_some() {
-            cell.piece.is_some() && tower.is_none()
+            self.free_block(x, y)
+        } else if self.pending_crescendo {
+            self.free_block(x, y)
         } else if self.card_targeting.is_some() {
             tower.is_some()
         } else {
@@ -1591,6 +1680,7 @@ impl Game {
         self.pending_family.is_some()
             || self.card_targeting.is_some()
             || self.pending_bomb
+            || self.pending_crescendo
             || self.pending_upgrade.is_some()
             || self.pending_walk
     }
@@ -1598,6 +1688,7 @@ impl Game {
     pub fn cancel_modes(&mut self) {
         self.pending_upgrade = None;
         self.pending_bomb = false;
+        self.pending_crescendo = false;
         self.pending_walk = false;
         self.card_targeting = None;
         self.pending_family = None;
@@ -1699,6 +1790,11 @@ impl Game {
                 self.goal = Some((gx, gy));
                 self.pending_walk = false;
             }
+            return;
+        }
+
+        if self.pending_crescendo {
+            self.place_crescendo(gx, gy);
             return;
         }
 
@@ -2825,6 +2921,66 @@ mod tests {
         assert_eq!(has(&g, 1), [Card::Farsight]);
         wait(&mut g, Card::Haste.secs().unwrap());
         assert!(has(&g, 0).is_empty() && has(&g, 1).is_empty() && rate(&g) == plain);
+    }
+
+    /// A boss wave with one block, `gold`, and a boss at the entrance.
+    fn boss_wave(gold: i32) -> Game {
+        let mut g = Game::new(5);
+        g.grid.place(&dot(), 2, 2);
+        g.grid.place(&dot(), 4, 2);
+        g.recompute();
+        (g.wave, g.phase, g.gold) = (5, Phase::Combat, gold);
+        let edge = SPAWNS[g.spawn_edges[0]];
+        let mut boss = Creep::new(Kind::Boss, edge.0 as f32 + 0.5, edge.1 as f32 + 0.5, 4.0);
+        boss.speed_mult = 0.0;
+        g.creeps.push(Some(boss));
+        g
+    }
+
+    #[test]
+    fn the_crescendo_strikes_only_bosses_and_ends_with_the_wave() {
+        let mut g = boss_wave(500);
+        let pest = add_creep(&mut g, 50.0);
+        g.toggle_pending_crescendo();
+        click_cell(&mut g, 2, 2);
+        assert_eq!(g.gold, 500 - crescendo::COST);
+        let health = |g: &Game| g.creeps[0].as_ref().map_or(0.0, |b| b.hp / b.max_hp);
+        wait(&mut g, crescendo::RELOAD * 5.5);
+        assert!((health(&g) - (1.0 - 5.0 * crescendo::SHARE)).abs() < 0.001, "{}", health(&g));
+        assert!(g.creeps[pest].as_ref().is_none_or(|c| c.hp == 50.0));
+        // Neither a second one nor a tower fits there.
+        assert!(g.crescendo_barred().is_some());
+        g.buy_tower(Family::White, 2, 2);
+        assert!(g.towers.is_empty());
+        g.creeps.clear();
+        wait(&mut g, 0.2);
+        assert!(g.phase == Phase::Build && g.crescendo.is_none());
+        g.buy_tower(Family::White, 2, 2);
+        assert_eq!(g.towers.len(), 1);
+    }
+
+    #[test]
+    fn the_crescendo_needs_a_boss_gold_and_a_free_block() {
+        let mut g = boss_wave(crescendo::COST - 1);
+        assert_eq!(g.crescendo_barred().as_deref(), Some("Not enough gold"));
+        g.gold = 500;
+        g.toggle_pending_crescendo();
+        g.creeps[0] = None;
+        assert_eq!(g.crescendo_barred().as_deref(), Some("No boss left in this wave"));
+        g.spawn_queue.push(Spawn { kind: Kind::Boss, delay: 99.0, elite: false });
+        g.buy_tower(Family::White, 2, 2);
+        let gold = g.gold;
+        g.place_crescendo(2, 2); // a tower stands there
+        g.place_crescendo(9, 2); // open ground
+        assert!(g.crescendo.is_none() && g.gold == gold);
+        g.place_crescendo(4, 2);
+        assert!(g.crescendo.is_some());
+        // It goes with its block.
+        g.place_bomb(4, 2);
+        wait(&mut g, BOMB_FUSE + 0.1);
+        assert!(g.crescendo.is_none());
+        (g.wave, g.phase) = (6, Phase::Build);
+        assert!(g.crescendo_barred().unwrap().ends_with("wave 10"));
     }
 
     #[test]

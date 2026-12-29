@@ -3,6 +3,7 @@
 //!   UPDATE_ICONS=1 cargo test icons
 
 use crate::creep::DEFS;
+use crate::crescendo;
 use crate::grid::ALL_BOOSTS;
 use crate::tower::{Family, ALL_FAMILIES, SHADES};
 
@@ -52,6 +53,9 @@ fn all() -> Vec<(String, String)> {
             ground(40, 40), k.legs(), k.wings(), f.shape());
         icons.push((file("pest", k.name()), svg(40, 40, k.name(), &body)));
     }
+    icons.push(("crescendo.svg".into(), svg(40, 40, "Crescendo", &format!(
+        "{}<g transform=\"translate(5.6 5.6) scale(1.2)\"><path d=\"{}\" fill=\"#ffd54f\"/><path d=\"{}\" fill=\"none\" stroke=\"#ffffff\"/></g>",
+        ground(40, 40), crescendo::FRAME, crescendo::STRINGS))));
     for b in ALL_BOOSTS {
         let mark = match b.family() {
             Some(f) => format!("<path transform=\"translate(3 3) scale(0.583)\" d=\"{}\" fill=\"none\" stroke=\"#14100e\" stroke-width=\"3.4\"/>", f.shape()),
