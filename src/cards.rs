@@ -26,8 +26,8 @@ pub const ALL_CARDS: [Card; 9] = [
 impl Card {
     pub fn name(self) -> &'static str {
         match self {
-            Card::Kindling => "Kindling",
-            Card::ChillFlame => "Chill Flame",
+            Card::Kindling => "Ballad",
+            Card::ChillFlame => "Lullaby",
             Card::Overcharge => "Overcharge",
             Card::PowerSurge => "Power Surge",
             Card::Farsight => "Farsight",
@@ -40,9 +40,9 @@ impl Card {
 
     pub fn desc(self) -> &'static str {
         match self {
-            Card::Kindling => "+5 flame HP",
-            Card::ChillFlame => "flame slows creeps 60s",
-            Card::Overcharge => "electric +50% dmg 45s",
+            Card::Kindling => "+5 Bard health",
+            Card::ChillFlame => "Bard slows nearby creeps 60s",
+            Card::Overcharge => "yellow +50% dmg 45s",
             Card::PowerSurge => "tower +100% dmg 20s",
             Card::Farsight => "tower +2 range 20s",
             Card::Haste => "tower +100% rate 20s",

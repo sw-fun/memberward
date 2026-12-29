@@ -1,4 +1,5 @@
 use crate::rng::Rng;
+use crate::tower::Family;
 
 pub const GRID_W: usize = 21;
 pub const GRID_H: usize = 21;
@@ -15,11 +16,11 @@ pub enum Boost {
     Damage,
     Gold,
     Protected,
-    Chill,
-    Fire,
-    Electric,
-    Arcane,
-    Poison,
+    Blue,
+    Red,
+    Yellow,
+    Purple,
+    Green,
 }
 
 pub const ALL_BOOSTS: [Boost; 10] = [
@@ -28,11 +29,11 @@ pub const ALL_BOOSTS: [Boost; 10] = [
     Boost::Damage,
     Boost::Gold,
     Boost::Protected,
-    Boost::Chill,
-    Boost::Fire,
-    Boost::Electric,
-    Boost::Arcane,
-    Boost::Poison,
+    Boost::Blue,
+    Boost::Red,
+    Boost::Yellow,
+    Boost::Purple,
+    Boost::Green,
 ];
 
 impl Boost {
@@ -43,11 +44,11 @@ impl Boost {
             Boost::Damage => "damage",
             Boost::Gold => "gold/kill",
             Boost::Protected => "protected",
-            Boost::Chill => "ice dmg",
-            Boost::Fire => "fire dmg",
-            Boost::Electric => "electric dmg",
-            Boost::Arcane => "arcane dmg",
-            Boost::Poison => "poison dmg",
+            Boost::Blue => "blue dmg",
+            Boost::Red => "red dmg",
+            Boost::Yellow => "yellow dmg",
+            Boost::Purple => "purple dmg",
+            Boost::Green => "green dmg",
         }
     }
 
@@ -59,11 +60,11 @@ impl Boost {
             Boost::Damage => "+20% damage",
             Boost::Gold => "+1 gold per kill",
             Boost::Protected => "creeps can't break piece",
-            Boost::Chill => "Ice tower +25% dmg",
-            Boost::Fire => "Fire tower +25% dmg",
-            Boost::Electric => "Electric tower +25% dmg",
-            Boost::Arcane => "Arcane tower +25% dmg",
-            Boost::Poison => "Poison tower +25% dmg",
+            Boost::Blue => "Blue tower +25% dmg",
+            Boost::Red => "Red tower +25% dmg",
+            Boost::Yellow => "Yellow tower +25% dmg",
+            Boost::Purple => "Purple tower +25% dmg",
+            Boost::Green => "Green tower +25% dmg",
         }
     }
 
@@ -75,6 +76,18 @@ impl Boost {
         }
     }
 
+    /// Tower family the marker is for; it is drawn as that family's shape.
+    pub fn family(self) -> Option<Family> {
+        Some(match self {
+            Boost::Blue => Family::Blue,
+            Boost::Red => Family::Red,
+            Boost::Yellow => Family::Yellow,
+            Boost::Purple => Family::Purple,
+            Boost::Green => Family::Green,
+            _ => return None,
+        })
+    }
+
     pub fn letter(self) -> &'static str {
         match self {
             Boost::Range => "R",
@@ -82,11 +95,11 @@ impl Boost {
             Boost::Damage => "D",
             Boost::Gold => "G",
             Boost::Protected => "P",
-            Boost::Chill => "C",
-            Boost::Fire => "!",
-            Boost::Electric => "Z",
-            Boost::Arcane => "A",
-            Boost::Poison => "x",
+            Boost::Blue => "blue",
+            Boost::Red => "red",
+            Boost::Yellow => "yellow",
+            Boost::Purple => "purple",
+            Boost::Green => "green",
         }
     }
 
@@ -97,11 +110,11 @@ impl Boost {
             Boost::Damage => "#e57373",
             Boost::Gold => "#ffd54f",
             Boost::Protected => "#b0bec5",
-            Boost::Chill => "#81d4fa",
-            Boost::Fire => "#ff8a65",
-            Boost::Electric => "#fff176",
-            Boost::Arcane => "#ce93d8",
-            Boost::Poison => "#a5d6a7",
+            Boost::Blue => "#5fbcf8",
+            Boost::Red => "#ff6248",
+            Boost::Yellow => "#ffe83c",
+            Boost::Purple => "#bf80e3",
+            Boost::Green => "#86dc78",
         }
     }
 }

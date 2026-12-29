@@ -1,49 +1,63 @@
-use crate::tower::Family;
+use crate::colour::match_mult;
+use crate::tower::{Family, ALL_FAMILIES};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
-    Normal,
-    Fire,
-    Ice,
-    Electric,
-    Poison,
-    Arcane,
-    Armored,
+    Silver,
+    Red,
+    Blue,
+    Yellow,
+    Green,
+    Purple,
+    Slate,
     Boss,
 }
 
 impl Kind {
     pub fn color(self) -> &'static str {
         match self {
-            Kind::Normal => "#cfd8dc",
-            Kind::Fire => "#ff7043",
-            Kind::Ice => "#4fc3f7",
-            Kind::Electric => "#ffee58",
-            Kind::Poison => "#9ccc65",
-            Kind::Arcane => "#ba68c8",
-            Kind::Armored => "#90a4ae",
-            Kind::Boss => "#ef5350",
+            Kind::Silver => "#d3d9dd",
+            Kind::Red => "#f4503f",
+            Kind::Blue => "#4aa9f5",
+            Kind::Yellow => "#ffdc2b",
+            Kind::Green => "#6cc463",
+            Kind::Purple => "#ab63da",
+            Kind::Slate => "#6f8290",
+            Kind::Boss => "#ff86bd",
+        }
+    }
+
+    /// Family whose shape marks the creep, so it can be told without colour.
+    pub fn family(self) -> Family {
+        match self {
+            Kind::Silver | Kind::Slate => Family::Silver,
+            Kind::Red => Family::Red,
+            Kind::Blue => Family::Blue,
+            Kind::Yellow => Family::Yellow,
+            Kind::Green => Family::Green,
+            Kind::Purple => Family::Purple,
+            Kind::Boss => Family::Pink,
         }
     }
 
     pub fn radius(self) -> f32 {
         match self {
             Kind::Boss => 0.42,
-            Kind::Armored => 0.34,
+            Kind::Slate => 0.34,
             _ => 0.28,
         }
     }
 
     pub fn name(self) -> &'static str {
         match self {
-            Kind::Normal => "Creep",
-            Kind::Fire => "Fireling",
-            Kind::Ice => "Frostbite",
-            Kind::Electric => "Spark",
-            Kind::Poison => "Venomling",
-            Kind::Arcane => "Wardling",
-            Kind::Armored => "Shellback",
-            Kind::Boss => "Boss",
+            Kind::Silver => "Silver creep",
+            Kind::Red => "Red creep",
+            Kind::Blue => "Blue creep",
+            Kind::Yellow => "Yellow creep",
+            Kind::Green => "Green creep",
+            Kind::Purple => "Purple creep",
+            Kind::Slate => "Slate shell",
+            Kind::Boss => "Pink boss",
         }
     }
 }
@@ -57,13 +71,13 @@ pub struct Def {
 }
 
 pub const DEFS: [Def; 8] = [
-    Def { kind: Kind::Normal, hp: 20.0, speed: 1.6, gold: 3, dmg: 1 },
-    Def { kind: Kind::Fire, hp: 26.0, speed: 1.6, gold: 4, dmg: 1 },
-    Def { kind: Kind::Ice, hp: 26.0, speed: 1.5, gold: 4, dmg: 1 },
-    Def { kind: Kind::Electric, hp: 24.0, speed: 2.0, gold: 4, dmg: 1 },
-    Def { kind: Kind::Poison, hp: 30.0, speed: 1.4, gold: 4, dmg: 1 },
-    Def { kind: Kind::Arcane, hp: 34.0, speed: 1.5, gold: 5, dmg: 2 },
-    Def { kind: Kind::Armored, hp: 55.0, speed: 1.1, gold: 6, dmg: 2 },
+    Def { kind: Kind::Silver, hp: 20.0, speed: 1.6, gold: 3, dmg: 1 },
+    Def { kind: Kind::Red, hp: 26.0, speed: 1.6, gold: 4, dmg: 1 },
+    Def { kind: Kind::Blue, hp: 26.0, speed: 1.5, gold: 4, dmg: 1 },
+    Def { kind: Kind::Yellow, hp: 24.0, speed: 2.0, gold: 4, dmg: 1 },
+    Def { kind: Kind::Green, hp: 30.0, speed: 1.4, gold: 4, dmg: 1 },
+    Def { kind: Kind::Purple, hp: 34.0, speed: 1.5, gold: 5, dmg: 2 },
+    Def { kind: Kind::Slate, hp: 55.0, speed: 1.1, gold: 6, dmg: 2 },
     Def { kind: Kind::Boss, hp: 400.0, speed: 0.8, gold: 50, dmg: 5 },
 ];
 
@@ -71,27 +85,20 @@ pub fn def(kind: Kind) -> &'static Def {
     &DEFS[DEFS.iter().position(|d| d.kind == kind).unwrap()]
 }
 
-pub fn resist_mult(kind: Kind, family: Family) -> f32 {
-    match (kind, family) {
-        (Kind::Fire, Family::Fire) => 0.5,
-        (Kind::Fire, Family::Ice) => 1.5,
-        (Kind::Fire, Family::Fragile) => 1.25,
-        (Kind::Ice, Family::Ice) => 0.5,
-        (Kind::Ice, Family::Fire) => 1.5,
-        (Kind::Ice, Family::Fragile) => 1.25,
-        (Kind::Electric, Family::Electric) => 0.5,
-        (Kind::Electric, Family::Arcane) => 1.5,
-        (Kind::Poison, Family::Poison) => 0.5,
-        (Kind::Poison, Family::Arcane) => 1.5,
-        (Kind::Arcane, Family::Arcane) => 0.5,
-        (Kind::Arcane, Family::Poison) => 1.5,
-        (Kind::Armored, Family::Normal) => 0.5,
-        (Kind::Armored, Family::Fragile) => 0.75,
-        (Kind::Armored, Family::Electric) => 1.5,
-        (Kind::Boss, Family::Fragile) => 1.2,
-        (Kind::Boss, _) => 0.6,
-        _ => 1.0,
-    }
+/// Bosses shrug off part of every hit.
+const BOSS_ARMOR: f32 = 0.6;
+
+/// Damage multiplier for a tower shade against a creep.
+pub fn colour_mult(kind: Kind, tower_color: &str) -> f32 {
+    match_mult(tower_color, kind.color()) * if kind == Kind::Boss { BOSS_ARMOR } else { 1.0 }
+}
+
+/// Families by damage against a creep, best first, judged by a new tower's shade.
+pub fn best_against(kind: Kind) -> Vec<(Family, f32)> {
+    let mut v: Vec<_> =
+        ALL_FAMILIES.into_iter().map(|f| (f, colour_mult(kind, f.shades()[0].1))).collect();
+    v.sort_by(|a, b| b.1.total_cmp(&a.1));
+    v
 }
 
 #[derive(Clone)]
@@ -151,5 +158,28 @@ impl Creep {
             s *= self.slow_factor;
         }
         s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn darker_silver_suits_slate() {
+        let shades = Family::Silver.shades().map(|(_, c)| colour_mult(Kind::Slate, c));
+        assert!(shades.windows(2).all(|w| w[1] >= w[0]), "{shades:?}");
+        assert!(shades[4] > 1.4 && shades[0] < 1.0, "{shades:?}");
+    }
+
+    #[test]
+    fn every_colour_is_best_against_its_own_creep() {
+        for kind in DEFS.iter().map(|d| d.kind) {
+            let best = best_against(kind);
+            // Slate is dark, so it takes an upgraded Silver tower to match it.
+            if kind != Kind::Slate {
+                assert_eq!(best[0].0, kind.family(), "{kind:?}: {best:?}");
+            }
+        }
     }
 }

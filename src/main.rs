@@ -2,6 +2,7 @@ mod app;
 #[cfg(test)]
 mod balance;
 mod cards;
+mod colour;
 mod creep;
 mod game;
 mod grid;

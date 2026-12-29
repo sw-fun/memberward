@@ -38,26 +38,26 @@ pub fn composition(wave: u32) -> Vec<Spawn> {
         }
     };
     match wave {
-        1 => push(&[Normal], 8, 0.8),
-        2 => push(&[Normal], 12, 0.8),
+        1 => push(&[Silver], 8, 0.8),
+        2 => push(&[Silver], 12, 0.8),
         3 => {
-            push(&[Normal], 8, 0.8);
-            push(&[Fire], 6, 0.8);
+            push(&[Silver], 8, 0.8);
+            push(&[Red], 6, 0.8);
         }
         4 => {
-            push(&[Ice], 8, 0.8);
-            push(&[Electric], 6, 0.8);
+            push(&[Blue], 8, 0.8);
+            push(&[Yellow], 6, 0.8);
         }
         5 => {
-            push(&[Normal], 6, 0.8);
+            push(&[Silver], 6, 0.8);
             push(&[Boss], 1, 1.0);
-            push(&[Poison], 4, 0.8);
+            push(&[Green], 4, 0.8);
         }
         n => {
             let pool: &[Kind] = match n {
-                16.. => &[Fire, Electric, Ice, Poison, Arcane],
-                _ if n % 2 == 0 => &[Normal, Fire, Ice],
-                _ => &[Electric, Poison, Arcane],
+                16.. => &[Red, Yellow, Blue, Green, Purple],
+                _ if n % 2 == 0 => &[Silver, Red, Blue],
+                _ => &[Yellow, Green, Purple],
             };
             // Bigger and tighter packs as waves go on.
             let gap = (0.75 - 0.015 * n as f32).max(0.45);
@@ -69,7 +69,7 @@ pub fn composition(wave: u32) -> Vec<Spawn> {
             let shells = if n >= 7 { 1 + (n - 7) / 2 } else { 0 };
             for i in 0..shells {
                 let delay = end * (i + 1) as f32 / (shells + 1) as f32;
-                out.push(Spawn { kind: Armored, delay, elite: false });
+                out.push(Spawn { kind: Slate, delay, elite: false });
             }
         }
     }

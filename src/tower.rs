@@ -2,64 +2,82 @@ use crate::upgrades::upgrade;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Family {
-    Normal,
-    Ice,
-    Fire,
-    Electric,
-    Poison,
-    Arcane,
-    Fragile,
+    Silver,
+    Blue,
+    Red,
+    Yellow,
+    Green,
+    Purple,
+    Pink,
 }
 
 pub const ALL_FAMILIES: [Family; 7] = [
-    Family::Normal,
-    Family::Ice,
-    Family::Fire,
-    Family::Electric,
-    Family::Poison,
-    Family::Arcane,
-    Family::Fragile,
+    Family::Silver,
+    Family::Blue,
+    Family::Red,
+    Family::Yellow,
+    Family::Green,
+    Family::Purple,
+    Family::Pink,
 ];
 
-impl Family {
-    /// "a" or "an", to go before the name.
-    pub fn article(self) -> &'static str {
-        if self.name().starts_with(['A', 'E', 'I']) { "an" } else { "a" }
-    }
+/// Number of shades a tower goes through: one, then one per tier.
+pub const SHADES: usize = 5;
 
+impl Family {
     pub fn name(self) -> &'static str {
         match self {
-            Family::Normal => "Normal",
-            Family::Ice => "Ice",
-            Family::Fire => "Fire",
-            Family::Electric => "Electric",
-            Family::Poison => "Poison",
-            Family::Arcane => "Arcane",
-            Family::Fragile => "Fragile",
+            Family::Silver => "Silver",
+            Family::Blue => "Blue",
+            Family::Red => "Red",
+            Family::Yellow => "Yellow",
+            Family::Green => "Green",
+            Family::Purple => "Purple",
+            Family::Pink => "Pink",
         }
     }
 
+    /// Names and colours from a new tower to a fully upgraded one.
+    pub fn shades(self) -> &'static [(&'static str, &'static str); SHADES] {
+        match self {
+            Family::Silver => &[("Pearl", "#eceff1"), ("Ash", "#d3d9dd"), ("Pewter", "#b7c1c7"), ("Steel", "#9aa8b1"), ("Gunmetal", "#7d8f9b")],
+            Family::Blue => &[("Aqua", "#86d9ff"), ("Sky", "#5fbcf8"), ("Azure", "#3a9cf2"), ("Cobalt", "#2a7be4"), ("Sapphire", "#2459cf")],
+            Family::Red => &[("Coral", "#ff8a75"), ("Scarlet", "#ff6248"), ("Cherry", "#f03c34"), ("Crimson", "#d81f35"), ("Ruby", "#b51230")],
+            Family::Yellow => &[("Lemon", "#fff27a"), ("Canary", "#ffe83c"), ("Gold", "#ffd21a"), ("Amber", "#ffbb00"), ("Topaz", "#f5a300")],
+            Family::Green => &[("Mint", "#a9ecb0"), ("Lime", "#86dc78"), ("Moss", "#62bf5a"), ("Emerald", "#37a552"), ("Jade", "#1a8a4c")],
+            Family::Purple => &[("Lilac", "#d6abf0"), ("Orchid", "#bf80e3"), ("Violet", "#a157d4"), ("Amethyst", "#843abf"), ("Indigo", "#6527a5")],
+            Family::Pink => &[("Blush", "#ffb8d4"), ("Flamingo", "#ff92c0"), ("Fuchsia", "#fb62ae"), ("Magenta", "#e93a98"), ("Cerise", "#c91f7e")],
+        }
+    }
+
+    /// The colour that stands for the family in menus and markers.
     pub fn color(self) -> &'static str {
+        self.shades()[1].1
+    }
+
+    /// Outline in a 24 by 24 box, so a family can be told without its colour.
+    pub fn shape(self) -> &'static str {
         match self {
-            Family::Normal => "#e0e0e0",
-            Family::Ice => "#64b5f6",
-            Family::Fire => "#ff7043",
-            Family::Electric => "#ffeb3b",
-            Family::Poison => "#8bc34a",
-            Family::Arcane => "#ab47bc",
-            Family::Fragile => "#f06292",
+            Family::Silver => "M4 4H20V20H4Z",
+            Family::Blue => "M12 2L21 7V17L12 22L3 17V7Z",
+            Family::Red => "M12 1C13 6 20 9 20 15A8 8 0 0 1 4 15C4 11 7 10 8 6C10 7 10 9 11 10C12 7 12 4 12 1Z",
+            Family::Yellow => "M12 1L14.5 8L21 4L17 10.5L23 13L16.5 14.5L18 21L12 17L6 21L7.5 14.5L1 13L7 10.5L3 4L9.5 8Z",
+            Family::Green => "M12 3C16 1 21 4 20 9C23 12 22 18 17 18C16 22 9 23 7 19C2 19 1 13 4 10C3 5 8 1 12 3Z",
+            Family::Purple => "M12 1L22 12L12 23L2 12Z",
+            Family::Pink => "M13 1L19 15L12 23L6 13Z",
         }
     }
 
-    pub fn letter(self) -> &'static str {
+    /// Lines drawn on the shape, in the same box.
+    pub fn texture(self) -> &'static str {
         match self {
-            Family::Normal => "N",
-            Family::Ice => "I",
-            Family::Fire => "F",
-            Family::Electric => "E",
-            Family::Poison => "P",
-            Family::Arcane => "A",
-            Family::Fragile => "G",
+            Family::Silver => "M4 9.5H20M4 14.5H20",
+            Family::Blue => "M12 2V22M3 7L21 17M21 7L3 17",
+            Family::Red => "M12 11C15 14 15 17 12 19C9 17 9 14 12 11Z",
+            Family::Yellow => "M13 7L10 12H14L11 17",
+            Family::Green => "M7 9a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0 -2.6 0M14 8a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0 -2.6 0M10 14a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0 -2.6 0M15.5 13.5a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0 -2.6 0",
+            Family::Purple => "M12 7L16.5 12L12 17L7.5 12Z",
+            Family::Pink => "M13 1L12 23M6 13L19 15",
         }
     }
 }
@@ -75,13 +93,13 @@ pub struct TowerDef {
 }
 
 pub const TOWER_DEFS: [TowerDef; 7] = [
-    TowerDef { family: Family::Normal, cost: 15, range: 2.6, dmg: 8.0, cd: 0.9, desc: "baseline dps" },
-    TowerDef { family: Family::Ice, cost: 25, range: 2.4, dmg: 5.0, cd: 0.9, desc: "slows 60%" },
-    TowerDef { family: Family::Fire, cost: 25, range: 2.5, dmg: 10.0, cd: 0.9, desc: "splash + burn 3s" },
-    TowerDef { family: Family::Electric, cost: 35, range: 3.0, dmg: 10.0, cd: 0.9, desc: "chains x2" },
-    TowerDef { family: Family::Poison, cost: 25, range: 2.8, dmg: 6.0, cd: 0.8, desc: "poison stacks" },
-    TowerDef { family: Family::Arcane, cost: 40, range: 3.1, dmg: 23.0, cd: 1.2, desc: "pierces 50% resist" },
-    TowerDef { family: Family::Fragile, cost: 20, range: 1.8, dmg: 22.0, cd: 1.6, desc: "x2 vs boss, short range" },
+    TowerDef { family: Family::Silver, cost: 15, range: 2.6, dmg: 7.0, cd: 0.9, desc: "baseline dps" },
+    TowerDef { family: Family::Blue, cost: 25, range: 2.4, dmg: 5.0, cd: 0.9, desc: "slows 60%" },
+    TowerDef { family: Family::Red, cost: 25, range: 2.5, dmg: 10.0, cd: 0.9, desc: "splash + burn 3s" },
+    TowerDef { family: Family::Yellow, cost: 35, range: 3.0, dmg: 10.0, cd: 0.9, desc: "chains x2" },
+    TowerDef { family: Family::Green, cost: 25, range: 2.8, dmg: 6.0, cd: 0.8, desc: "poison stacks" },
+    TowerDef { family: Family::Purple, cost: 40, range: 3.1, dmg: 23.0, cd: 1.2, desc: "halves colour mismatch" },
+    TowerDef { family: Family::Pink, cost: 20, range: 1.8, dmg: 22.0, cd: 1.6, desc: "x2 vs boss, short range" },
 ];
 
 pub fn tower_def(family: Family) -> &'static TowerDef {
@@ -90,29 +108,29 @@ pub fn tower_def(family: Family) -> &'static TowerDef {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Path {
-    Red,
-    Blue,
+    Power,
+    Reach,
 }
 
 impl Path {
     pub fn other(self) -> Path {
         match self {
-            Path::Red => Path::Blue,
-            Path::Blue => Path::Red,
+            Path::Power => Path::Reach,
+            Path::Reach => Path::Power,
         }
     }
 
     pub fn name(self) -> &'static str {
         match self {
-            Path::Red => "Red",
-            Path::Blue => "Blue",
+            Path::Power => "Power",
+            Path::Reach => "Reach",
         }
     }
 
     pub fn color(self) -> &'static str {
         match self {
-            Path::Red => "#e53935",
-            Path::Blue => "#1e88e5",
+            Path::Power => "#ff9a3c",
+            Path::Reach => "#4dd0c4",
         }
     }
 }
@@ -121,6 +139,8 @@ impl Path {
 #[derive(Clone, Copy)]
 pub struct Hit {
     pub family: Family,
+    /// Shade of the tower that fired, which sets damage per creep.
+    pub color: &'static str,
     pub dmg: f32,
     /// Radius around the target that also gets hit.
     pub splash: f32,
@@ -133,7 +153,7 @@ pub struct Hit {
     /// Poison dps added per hit, up to the cap.
     pub poison_dps: f32,
     pub poison_cap: f32,
-    /// Share of a creep's resistance that is ignored.
+    /// Share of the penalty for a poor colour match that is ignored.
     pub ignore_resist: f32,
     pub boss_mult: f32,
     /// Extra gold if this shot (or a dot it applied) lands the kill.
@@ -154,6 +174,7 @@ impl Stats {
         let d = tower_def(family);
         let mut hit = Hit {
             family,
+            color: family.shades()[0].1,
             dmg: d.dmg,
             splash: 0.0,
             chain: 0,
@@ -167,22 +188,22 @@ impl Stats {
             bounty: 0,
         };
         match family {
-            Family::Normal => {}
-            Family::Ice => {
+            Family::Silver => {}
+            Family::Blue => {
                 hit.slow_factor = 0.4;
                 hit.slow_secs = 1.5;
             }
-            Family::Fire => {
+            Family::Red => {
                 hit.burn_dps = 8.0;
                 hit.splash = 0.8;
             }
-            Family::Electric => hit.chain = 2,
-            Family::Poison => {
+            Family::Yellow => hit.chain = 2,
+            Family::Green => {
                 hit.poison_dps = 8.0;
                 hit.poison_cap = 48.0;
             }
-            Family::Arcane => hit.ignore_resist = 0.5,
-            Family::Fragile => hit.boss_mult = 2.0,
+            Family::Purple => hit.ignore_resist = 0.5,
+            Family::Pink => hit.boss_mult = 2.0,
         }
         Stats { hit, rate: 1.0 / d.cd, range: d.range, shots: 1 }
     }
@@ -209,7 +230,7 @@ pub struct Tower {
     pub family: Family,
     pub cell: (usize, usize),
     pub cd_left: f32,
-    /// Upgrades bought on the red and blue paths.
+    /// Upgrades bought on the power and reach paths.
     pub tiers: [u8; 2],
     /// Gold put in, for the sale price.
     pub spent: i32,
@@ -228,6 +249,16 @@ impl Tower {
         }
     }
 
+    /// Highest tier on either path; the look of the tower follows it.
+    pub fn rank(&self) -> usize {
+        self.tiers[0].max(self.tiers[1]) as usize
+    }
+
+    /// Name and colour of its current shade.
+    pub fn shade(&self) -> (&'static str, &'static str) {
+        self.family.shades()[self.rank()]
+    }
+
     pub fn sale_price(&self) -> i32 {
         self.spent / 2
     }
@@ -235,7 +266,8 @@ impl Tower {
     /// Stats from upgrades and card buffs, before boost tiles.
     pub fn stats(&self, time: f32) -> Stats {
         let mut s = Stats::base(self.family);
-        for path in [Path::Red, Path::Blue] {
+        s.hit.color = self.shade().1;
+        for path in [Path::Power, Path::Reach] {
             for tier in 1..=self.tiers[path as usize] {
                 for fx in upgrade(self.family, path, tier).fx {
                     fx.apply(&mut s);
@@ -263,6 +295,6 @@ pub struct Proj {
 
 impl Proj {
     pub fn color(&self) -> &'static str {
-        self.hit.family.color()
+        self.hit.color
     }
 }

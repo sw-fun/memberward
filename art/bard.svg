@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="The Bard, a grey-bearded alien evergreen on three legs">
+  <rect width="96" height="96" rx="8" fill="#1a1512"/>
+  <ellipse cx="48" cy="91" rx="30" ry="3" fill="#000" opacity=".4"/>
+  <g fill="#6b5778">
+    <path d="M39 64Q30 74 24 90H34Q38 78 47 68Z"/><path d="M57 64Q66 74 72 90H62Q58 78 49 68Z"/>
+    <path d="M43 68V91H53V68Z" fill="#57466a"/>
+  </g>
+  <path d="M36 48Q22 46 14 36L10 40Q18 54 35 57ZM60 48Q74 46 82 36L86 40Q78 54 61 57Z" fill="#7d6a8c"/>
+  <path d="M35 40H61L63 72Q48 78 33 72Z" fill="#8a7699"/>
+  <path d="M48 3L64 21H57L73 36H63L71 45Q48 50 25 45L33 36H23L39 21H32Z" fill="#3fae9a"/>
+  <path d="M48 3L54 20L48 24L60 37L48 47Q36 47 25 45L33 36H23L39 21H32Z" fill="#63cdb8" opacity=".6"/>
+  <path d="M35 57Q42 53 48 57Q54 53 61 57Q62 74 48 87Q34 74 35 57Z" fill="#c9ced2"/>
+  <path d="M41 61Q42 71 46 79M48 60V83M55 61Q54 71 50 79" fill="none" stroke="#98a0a6" stroke-width="1.5"/>
+  <g fill="#ffe082"><circle cx="40" cy="51" r="3.4"/><circle cx="48" cy="48" r="3.4"/><circle cx="56" cy="51" r="3.4"/></g>
+  <g fill="#14100e"><circle cx="40" cy="51" r="1.4"/><circle cx="48" cy="48" r="1.4"/><circle cx="56" cy="51" r="1.4"/></g>
+</svg>
