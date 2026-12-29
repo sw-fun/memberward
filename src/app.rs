@@ -58,7 +58,14 @@ fn lock_text(lock: Lock, family: Family) -> String {
 }
 
 /// Tooltip for an unlocked upgrade.
-fn upgrade_tip(f: Family, path: Path, tier: u8, cost: i32, owned: usize, built: usize) -> Html {
+fn upgrade_tip(
+    f: Family,
+    path: Path,
+    tier: u8,
+    cost: i32,
+    (owned, built): (usize, usize),
+    offer: &Result<(), String>,
+) -> Html {
     let up = upgrades::upgrade(f, path, tier);
     let mut t = Tower::new(f, (0, 0));
     t.tiers[path as usize] = tier - 1;
@@ -89,19 +96,23 @@ fn upgrade_tip(f: Family, path: Path, tier: u8, cost: i32, owned: usize, built: 
             if tier == 3 {
                 <div><small>{format!("Closes the {} path past tier 2.", path.other().name())}</small></div>
             }
-            <div class="tip-cost">{match (owned, built) {
-                (0, 0) => format!("{cost}g per tower. None on the board yet."),
-                (0, _) => format!("{cost}g per tower. Select a tower on the board to buy it."),
-                _ => format!("✓ On {owned} of {built} {} tower{}. {cost}g each.", f.name(),
-                    if built > 1 { "s" } else { "" }),
+            <div class="tip-cost">{if owned == 0 {
+                format!("{cost}g per tower.")
+            } else {
+                format!("✓ On {owned} of {built} {} tower{}. {cost}g each.", f.name(),
+                    if built > 1 { "s" } else { "" })
             }}</div>
+            {match offer {
+                Ok(()) => html! { <div class="tip-go">{"Click, then pick a tower on the board."}</div> },
+                Err(why) => html! { <div class="tip-no">{why}</div> },
+            }}
         </>
     }
 }
 
 /// One card per unlocked tower with its 8 upgrade slots. Locked slots and
 /// towers say what they need, not what they are.
-fn research_view(g: &Game) -> Html {
+fn research_view(g: &Game, pick: &Callback<(Family, Path, u8)>) -> Html {
     let p = &g.profile;
     let cards = ALL_FAMILIES.into_iter().filter(|f| p.has_tower(*f)).map(|f| {
         let slots = [Path::Red, Path::Blue].into_iter().flat_map(|path| {
@@ -119,17 +130,25 @@ fn research_view(g: &Game) -> Html {
                             <div class={side}>{lock_text(lock, f)}</div>
                         </div>
                     },
-                    Slot::Open { cost, owned, built } => html! {
-                        <div class="slot" style={format!("border-color:{}", path.color())}>
+                    Slot::Open { cost, owned, built } => {
+                        let up = (f, path, tier);
+                        let offer = g.upgrade_offer(up);
+                        html! {
+                        <button class={if offer.is_ok() { "slot" } else { "slot off" }}
+                            aria-disabled={offer.is_err().to_string()}
+                            style={format!("border-color:{}", path.color())}
+                            onclick={pick.reform(move |_: MouseEvent| up)}
+                        >
                             <span>{upgrades::upgrade(f, path, tier).name}</span>
                             if owned > 0 {
                                 <b class="owned">{"✓"}</b>
                             } else {
                                 <b class="price">{format!("{cost}g")}</b>
                             }
-                            <div class={side}>{upgrade_tip(f, path, tier, cost, owned, built)}</div>
-                        </div>
-                    },
+                            <div class={side}>{upgrade_tip(f, path, tier, cost, (owned, built), &offer)}</div>
+                        </button>
+                        }
+                    }
                 }
             })
         });
@@ -507,6 +526,16 @@ impl Component for App {
             let ui = Rc::clone(&self.ui);
             let game = Rc::clone(&game);
             let asking = self.ui.confirm_reset.get();
+            let pick = {
+                let game = Rc::clone(&game);
+                let ui = Rc::clone(&self.ui);
+                Callback::from(move |up| {
+                    if game.borrow_mut().start_upgrade(up) {
+                        ui.confirm_reset.set(false);
+                        ui.research.set(false);
+                    }
+                })
+            };
             html! {
                 <div class="research">
                     <div class="row">
@@ -529,7 +558,8 @@ impl Component for App {
                             })}
                         >{"Close"}</button>
                     </div>
-                    {research_view(&g)}
+                    <div class="howto">{"To buy an upgrade: click it here, then click a tower blinking green on the board."}</div>
+                    {research_view(&g, &pick)}
                 </div>
             }
         });
@@ -543,6 +573,7 @@ impl Component for App {
             let slot = g.grid.get(x, y).and_then(|c| c.tower);
             let tower = slot.and_then(|i| g.towers[i].as_ref()).map(|t| {
                 let stats = g.tower_stats(t);
+                let fit = g.pending_upgrade.map(|up| g.upgrade_fit(t, up));
                 let level = match t.tiers {
                     [0, 0] => String::new(),
                     [red, blue] => format!(" · Red {red} / Blue {blue}"),
@@ -554,6 +585,11 @@ impl Component for App {
                         </b>
                         <br />{tower_def(t.family).desc}
                         <br /><small>{format!("dmg {:.1} | {:.1}/s | range {:.1}", stats.hit.dmg, stats.rate, stats.range)}</small>
+                        {match fit {
+                            Some(Ok(())) => html! { <div class="tip-go">{"Click to upgrade this tower"}</div> },
+                            Some(Err(why)) => html! { <div class="tip-no">{why}</div> },
+                            None => html! {},
+                        }}
                     </div>
                 }
             });
@@ -585,6 +621,32 @@ impl Component for App {
                 {tower.unwrap_or_default()}
                 {boost_tip(&boosts)}
             </div> })
+        });
+
+        // Says what the board is waiting for. It moves out of the way of the mouse.
+        let mode = g.mode_text().map(|t| {
+            let low = g.ghost.map(|(_, y)| y < 4).unwrap_or(false);
+            html! {
+                <div class={if low { "mode low" } else { "mode" }}>
+                    <b>{t}</b><small>{" · Esc cancels"}</small>
+                </div>
+            }
+        });
+        let cursor = match g.ghost {
+            Some((x, y)) if g.armed() && g.is_target(x, y) => "cursor:copy",
+            _ if g.armed() => "cursor:crosshair",
+            _ => "",
+        };
+        let cancel_upgrade = g.pending_upgrade.and_then(|_| g.mode_text()).map(|t| {
+            let game = Rc::clone(&game);
+            html! {
+                <div class="box pending">
+                    <span>{t}</span>
+                    <button class="btn"
+                        onclick={Callback::from(move |_| game.borrow_mut().cancel_modes())}
+                    >{"Cancel [Esc]"}</button>
+                </div>
+            }
         });
 
         html! {
@@ -623,6 +685,7 @@ impl Component for App {
                 <div class="board">
                 <canvas
                     ref={self.canvas.clone()}
+                    style={cursor}
                     width={format!("{}", CANVAS_PX as i32)}
                     height={format!("{}", CANVAS_PX as i32)}
                     onmousedown={on_mouse_down}
@@ -630,6 +693,7 @@ impl Component for App {
                     onmouseleave={on_mouse_leave}
                     oncontextmenu={on_ctx}
                 ></canvas>
+                {mode.unwrap_or_default()}
                 {board_tip.unwrap_or_default()}
                 <div class="notices">{for g.notices.iter().map(|n| html! { <div>{&n.0}</div> })}</div>
                 {over_btn.unwrap_or_default()}
@@ -675,6 +739,7 @@ impl Component for App {
                         <div class="box actions"><span>{"Holding piece"}</span>{p}</div>
                     })}
                     <div class="grid2">{tower_buttons}</div>
+                    {cancel_upgrade.unwrap_or_default()}
                     {tower_panel.unwrap_or_default()}
                     <div class="grid2">{card_buttons}</div>
                     if g.selected_tower.is_none() {

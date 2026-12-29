@@ -95,6 +95,8 @@ pub struct Game {
     pub selected_tower: Option<usize>,
     pub card_targeting: Option<Card>,
     pub pending_bomb: bool,
+    /// Upgrade picked on the research screen, waiting for a tower.
+    pub pending_upgrade: Option<(Family, Path, u8)>,
     pub bombs: Vec<Bomb>,
     /// Recent blasts: cell and when to stop drawing.
     pub blasts: Vec<((usize, usize), f32)>,
@@ -148,6 +150,7 @@ impl Game {
             selected_tower: None,
             card_targeting: None,
             pending_bomb: false,
+            pending_upgrade: None,
             bombs: Vec::new(),
             blasts: Vec::new(),
             hand_cards: vec![Card::Kindling],
@@ -232,6 +235,9 @@ impl Game {
         }
         if self.gold < BOMB_COST {
             self.pending_bomb = false;
+        }
+        if self.pending_upgrade.map(|u| self.upgrade_offer(u).is_err()).unwrap_or(false) {
+            self.pending_upgrade = None;
         }
 
         self.update_bombs();
@@ -825,6 +831,108 @@ impl Game {
         }
     }
 
+    /// Whether this tower can take this upgrade next, or why not.
+    pub fn upgrade_fit(&self, t: &Tower, (family, path, tier): (Family, Path, u8)) -> Result<(), String> {
+        if t.family != family {
+            return Err(format!("Needs {} {} tower", family.article(), family.name()));
+        }
+        let have = t.tiers[path as usize];
+        if have >= tier {
+            return Err(format!("Already has {}", upgrades::upgrade(family, path, tier).name));
+        }
+        if tier >= 3 && t.tiers[path.other() as usize] >= 3 {
+            return Err(format!("{} path is past tier 2", path.other().name()));
+        }
+        if self.profile.lock(family, path, tier).is_some() {
+            return Err("Need XP".into());
+        }
+        if have + 1 < tier {
+            return Err(format!("Needs {} first", upgrades::upgrade(family, path, have + 1).name));
+        }
+        Ok(())
+    }
+
+    /// Whether an upgrade can be bought for some tower now, or what is missing.
+    pub fn upgrade_offer(&self, up: (Family, Path, u8)) -> Result<(), String> {
+        let (family, path, tier) = up;
+        let mut built: Vec<&Tower> =
+            self.towers.iter().flatten().filter(|t| t.family == family).collect();
+        if built.is_empty() {
+            return Err(format!("Build {} {} tower first.", family.article(), family.name()));
+        }
+        if !built.iter().any(|t| self.upgrade_fit(t, up).is_ok()) {
+            // Explain with the tower that is closest to taking it.
+            built.retain(|t| t.tiers[path as usize] < tier);
+            let closest = built.iter().max_by_key(|t| t.tiers[path as usize]);
+            return Err(match closest.map(|t| self.upgrade_fit(t, up)) {
+                Some(Err(why)) => format!("No tower is ready for it: {why}."),
+                _ => format!("Every {} tower has it.", family.name()),
+            });
+        }
+        let short = upgrades::cost(family, tier) - self.gold;
+        if short > 0 {
+            return Err(format!("You need {short}g more."));
+        }
+        Ok(())
+    }
+
+    /// Picks an upgrade; the next click on a fitting tower buys it.
+    pub fn start_upgrade(&mut self, up: (Family, Path, u8)) -> bool {
+        if self.over.is_some() || self.upgrade_offer(up).is_err() {
+            return false;
+        }
+        self.cancel_modes();
+        self.selected_tower = None;
+        self.pending_upgrade = Some(up);
+        true
+    }
+
+    /// Buys the picked upgrade for the clicked tower, or says why it can't.
+    fn apply_upgrade(&mut self, up: (Family, Path, u8), slot: usize) {
+        let Some(t) = self.towers[slot].as_ref() else { return };
+        let (x, y) = (t.cell.0 as f32 + 0.5, t.cell.1 as f32);
+        if let Err(why) = self.upgrade_fit(t, up) {
+            self.float(x, y, why, "#ff8a65");
+            return;
+        }
+        self.selected_tower = Some(slot);
+        self.upgrade_tower(up.1);
+        self.float(x, y, format!("{} ✓", upgrades::upgrade(up.0, up.1, up.2).name), "#66bb6a");
+        // One at a time, and the selected tower shows what it got.
+        self.pending_upgrade = None;
+    }
+
+    /// What the board is waiting for: an instruction for the player.
+    pub fn mode_text(&self) -> Option<String> {
+        if let Some((f, path, tier)) = self.pending_upgrade {
+            let name = upgrades::upgrade(f, path, tier).name;
+            return Some(format!("{name} ({}g): click a blinking {} tower",
+                upgrades::cost(f, tier), f.name()));
+        }
+        if let Some(f) = self.pending_family {
+            return Some(format!("{} tower ({}g): click a block to build on", f.name(), tower_def(f).cost));
+        }
+        if let Some(c) = self.card_targeting {
+            return Some(format!("{}: click a tower", c.name()));
+        }
+        self.pending_bomb.then(|| "Bomb: click a block or tower to clear that square".into())
+    }
+
+    /// Whether clicking the cell does what the current mode is waiting for.
+    pub fn is_target(&self, x: usize, y: usize) -> bool {
+        let Some(cell) = self.grid.get(x, y) else { return false };
+        let tower = cell.tower.and_then(|i| self.towers[i].as_ref());
+        if let Some(up) = self.pending_upgrade {
+            tower.map(|t| self.upgrade_fit(t, up).is_ok()).unwrap_or(false)
+        } else if self.pending_family.is_some() {
+            cell.piece.is_some() && tower.is_none()
+        } else if self.card_targeting.is_some() {
+            tower.is_some()
+        } else {
+            self.pending_bomb && cell.piece.is_some() && !self.bombs.iter().any(|b| b.cell == (x, y))
+        }
+    }
+
     pub fn upgrade_tower(&mut self, path: Path) {
         let Some(idx) = self.selected_tower else { return };
         let Some(t) = self.towers[idx].as_ref() else { return };
@@ -893,22 +1001,22 @@ impl Game {
     }
 
     pub fn toggle_pending_family(&mut self, family: Family) {
-        self.card_targeting = None;
-        self.pending_bomb = false;
+        let arm = self.pending_family != Some(family);
+        self.cancel_modes();
         self.selected_tower = None;
-        self.pending_family = if self.pending_family == Some(family) {
-            None
-        } else {
-            Some(family)
-        };
+        self.pending_family = arm.then_some(family);
     }
 
     /// A tower, card or bomb is waiting for a click on the board.
-    fn armed(&self) -> bool {
-        self.pending_family.is_some() || self.card_targeting.is_some() || self.pending_bomb
+    pub fn armed(&self) -> bool {
+        self.pending_family.is_some()
+            || self.card_targeting.is_some()
+            || self.pending_bomb
+            || self.pending_upgrade.is_some()
     }
 
     pub fn cancel_modes(&mut self) {
+        self.pending_upgrade = None;
         self.pending_bomb = false;
         self.card_targeting = None;
         self.pending_family = None;
@@ -1011,6 +1119,13 @@ impl Game {
             return;
         }
 
+        if let Some(up) = self.pending_upgrade {
+            if let Some(slot) = self.grid.get(gx, gy).and_then(|c| c.tower) {
+                self.apply_upgrade(up, slot);
+            }
+            return;
+        }
+
         if let Some(card) = self.card_targeting {
             if let Some(cell) = self.grid.get(gx, gy) {
                 if let Some(slot) = cell.tower {
@@ -1022,6 +1137,13 @@ impl Game {
         }
 
         if let Some(family) = self.pending_family {
+            // The shop stays armed after a purchase; clicking a tower that is
+            // already there means selecting it.
+            if let Some(slot) = self.grid.get(gx, gy).and_then(|c| c.tower) {
+                self.cancel_modes();
+                self.selected_tower = Some(slot);
+                return;
+            }
             self.buy_tower(family, gx, gy);
             return;
         }
@@ -1676,6 +1798,61 @@ mod tests {
         let mut hit: Vec<usize> = g.projs.iter().map(|p| p.target).collect();
         hit.sort();
         assert_eq!(hit, [0, 1]);
+    }
+
+    fn click_cell(g: &mut Game, x: usize, y: usize) {
+        g.click((x as f32 + 0.5) * CELL_PX, (y as f32 + 0.5) * CELL_PX);
+    }
+
+    #[test]
+    fn a_picked_upgrade_goes_to_the_clicked_tower() {
+        let mut g = with_tower(Profile::maxed(), Family::Normal);
+        g.grid.place(&dot(), 7, 5);
+        g.buy_tower(Family::Ice, 7, 5);
+        let up = (Family::Normal, Path::Red, 1);
+        assert!(g.start_upgrade(up));
+        assert!(g.is_target(5, 5) && !g.is_target(7, 5) && !g.is_target(6, 5));
+        let gold = g.gold;
+        // The wrong tower and open ground cost nothing and keep the upgrade.
+        click_cell(&mut g, 7, 5);
+        click_cell(&mut g, 6, 5);
+        assert_eq!((g.gold, g.pending_upgrade), (gold, Some(up)));
+        click_cell(&mut g, 5, 5);
+        assert_eq!(tiers(&g), [1, 0]);
+        assert_eq!(g.gold, gold - upgrades::cost(Family::Normal, 1));
+        assert!(!g.armed() && g.selected_tower == Some(0));
+    }
+
+    #[test]
+    fn escape_drops_a_picked_upgrade() {
+        let mut g = with_tower(Profile::maxed(), Family::Normal);
+        let gold = g.gold;
+        assert!(g.start_upgrade((Family::Normal, Path::Red, 1)));
+        g.escape();
+        assert!(!g.armed() && g.mode_text().is_none());
+        click_cell(&mut g, 5, 5);
+        assert_eq!((g.gold, tiers(&g), g.selected_tower), (gold, [0, 0], Some(0)));
+    }
+
+    #[test]
+    fn upgrades_without_a_target_say_what_is_missing() {
+        let mut g = with_tower(Profile::maxed(), Family::Normal);
+        let why = |g: &Game, f, tier| g.upgrade_offer((f, Path::Red, tier)).unwrap_err();
+        assert_eq!(why(&g, Family::Ice, 1), "Build an Ice tower first.");
+        assert!(why(&g, Family::Normal, 2).contains("Needs Heavy shot first"));
+        assert!(!g.start_upgrade((Family::Normal, Path::Red, 2)) && !g.armed());
+        g.upgrade_tower(Path::Red);
+        assert!(why(&g, Family::Normal, 1).contains("Every Normal tower has it"));
+        g.gold = 0;
+        assert!(why(&g, Family::Normal, 2).contains("more"));
+    }
+
+    #[test]
+    fn clicking_a_tower_selects_it_while_the_shop_is_armed() {
+        let mut g = with_tower(Profile::maxed(), Family::Normal);
+        g.toggle_pending_family(Family::Normal);
+        click_cell(&mut g, 5, 5);
+        assert!(g.selected_tower == Some(0) && !g.armed());
     }
 
     #[test]

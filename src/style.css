@@ -103,6 +103,20 @@
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   background: #2a221c; font-size: 12px; line-height: 1.15; text-align: center;
 }
+.slot { color: inherit; font-family: inherit; cursor: pointer; }
+.slot:hover:not(.off):not(.locked) { background: #3f3226; box-shadow: 0 0 0 1px #69f078; }
+.slot.off, .slot.locked { cursor: default; }
+.slot.off > span, .slot.off > .price { opacity: 0.5; }
+.howto { margin-top: 6px; color: #69f078; }
+.tip-go { margin-top: 2px; color: #69f078; }
+.tip-no { margin-top: 2px; color: #ff8a65; }
+.mode {
+  position: absolute; z-index: 5; left: 50%; top: 6px; transform: translateX(-50%); width: max-content; max-width: 94%;
+  box-sizing: border-box; padding: 4px 12px; border: 1px solid #69f078; border-radius: 4px;
+  background: rgba(20, 16, 14, 0.9); color: #69f078; font-size: 14px; text-align: center; pointer-events: none;
+}
+.mode.low { top: auto; bottom: 6px; }
+.pending { display: flex; gap: 8px; align-items: center; justify-content: space-between; border-color: #69f078; color: #69f078; }
 .slot.locked { background: none; border: 1px dashed #5a4632; }
 .slot.locked > small { opacity: 0.55; }
 .price { color: #ffd766; }

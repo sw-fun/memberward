@@ -32,6 +32,8 @@ then place towers on your pieces to defend the Flame at the center. Built with R
   - Every tower type that hit a creep before it died gains mastery, which unlocks that type's upgrades
     one at a time. The `Research` screen has a card per tower with 8 upgrade slots. A slot stays hidden until
     unlocked, then shows its gold price, or a green check once a tower on the board has it. Hover for details.
+    To buy an upgrade, click it, then click a tower blinking green on the board (`Esc` cancels). You can also
+    click a tower first and use the buttons in the sidebar.
 
     ![Research screen: bought upgrades have a green check, available ones show a price, locked ones say "need XP"](images/research.png)
 
@@ -53,7 +55,7 @@ then place towers on your pieces to defend the Flame at the center. Built with R
   | `P` | creeps can't break the piece (no tower needed) | `x` | Poison tower +25% damage |
 
 - **Cards** are drawn each wave clear: flame refill/chill conversion, global boosts, or target-a-tower power-ups.
-- Survive **20 waves** to win. `Space` starts the next wave, `Esc` cancels a selected tower, card or bomb.
+- Survive **20 waves** to win. `Space` starts the next wave, `Esc` cancels a selected tower, card, bomb or upgrade.
 
 ## Dev
 
