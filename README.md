@@ -46,12 +46,18 @@ The Research screen, where towers you use unlock upgrades:
 - **Next wave**: while you build, `IN` markers and moving dots show where creeps will enter and the
   route they'll take; the sidebar lists what's coming. From wave 6 there can be a second entrance.
 - **Turning the board**: every piece also has a hidden depth. Press `T` or click the small map to turn the board
-  between its front and side views; each piece, with its towers, slides along its row to its place in the other view.
+  between its front and side views; each piece, with its towers, slides along its row to its place in the other view
+  (or its column, after an odd number of rolls).
   - From wave 4, every third wave comes from the side, so both views need a good maze. The wave box says so.
   - The game picks each piece's depth and keeps a way to the Bard open in the other view if it can. If there is
     none, creeps chew through the walls. While you hold a piece, the small map shows in green where it would go.
   - When a wave is cleared, the board turns by itself to the view the next wave attacks, so you see the gaps before
     you spend anything. You can turn it to look at or build in the other view; `Next wave` then first turns it back.
+- **Rolling the board**: after some waves the whole board also rolls a quarter turn, clockwise or counterclockwise,
+  with every shape, tower and marker, and the Bard. The entrances stay, so creeps meet another side of your maze.
+  - Before waves 6 and 9 it rolls the way that makes the creeps' path longer. Before waves 12, 15 and 18 it rolls the
+    way that makes it shorter. If neither way would do that, it stays put.
+  - It rolls when a wave is cleared, never as one starts, and a note says how many steps the path gained or lost.
 - **Pieces** block creeps — your placements carve the channels they must walk.
   - The shop draws the offered piece. `Buy piece` → move the ghost → `R` / right-click rotates → click to drop.
   - `Esc` or `Put back` returns a held piece for a full refund.

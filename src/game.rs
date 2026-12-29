@@ -1,6 +1,6 @@
 use crate::cards::{Card, ALL_CARDS};
 use crate::creep::{self, Creep, Kind};
-use crate::grid::{Boost, Grid, Piece, View, CELL_PX, SPAWNS};
+use crate::grid::{Boost, Grid, Piece, Roll, View, CELL_PX, SPAWNS};
 use crate::path;
 use crate::profile::{Lock, Profile};
 use crate::rng::Rng;
@@ -9,7 +9,7 @@ use crate::tower::{tower_def, Buff, Family, Hit, Path, Proj, Stats, Tower};
 use crate::tune::{Tune, TUNE_BOOST};
 use crate::upgrades::{self, TIERS};
 use crate::voice::{self, Line, Moment};
-use crate::waves::{self, Spawn, SIDE_ENTRANCE_WAVE};
+use crate::waves::{self, Spawn, Tilt, SIDE_ENTRANCE_WAVE};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
@@ -53,6 +53,8 @@ const WALLED_IN: &str = "Walled in: the Bard strides over one block, but not ove
 
 /// How long the board takes to turn, in seconds.
 pub const TURN_SECS: f32 = 0.7;
+/// The same for a roll, which is harder to follow.
+const ROLL_SECS: f32 = 1.4;
 
 /// How long the Bard's words stay up, in seconds.
 const SPEECH_SECS: f32 = 9.0;
@@ -160,6 +162,8 @@ pub struct Game {
     climbed_from: Option<[(usize, usize); 2]>,
     /// When the board was last turned.
     pub turned_at: f32,
+    /// The board last moved by rolling this way, not by turning.
+    pub rolled: Option<Roll>,
     /// The Bard's latest words and when the bubble goes away.
     pub speech: (Line, f32),
     /// The Bard's colour, and the one to follow.
@@ -226,6 +230,7 @@ impl Game {
             banner: None,
             spawn_edges: [e1, e2],
             turned_at: -TURN_SECS,
+            rolled: None,
             speed: 1.0,
             goal: None,
             pending_walk: false,
@@ -340,7 +345,58 @@ impl Game {
             return;
         }
         let moves = self.grid.turn();
-        let to = |c: (usize, usize)| moves.iter().find(|m| m.0 == c).map_or(c, |m| m.1);
+        self.move_all(|c| moves.iter().find(|m| m.0 == c).map_or(c, |m| m.1));
+        self.rolled = None;
+        self.recompute();
+    }
+
+    /// Rolls the board a quarter turn for the coming wave, if that changes the
+    /// creeps' way as `tilt` wants. It happens as a wave is cleared, so that
+    /// everything is built with the new way in sight.
+    fn roll(&mut self, tilt: Tilt) {
+        self.recompute();
+        // The entrances stay, so each will lead to what rolls in front of it.
+        let steps = |way: Option<Roll>| -> Option<u32> {
+            self.entrances().into_iter().map(|e| {
+                let (x, y) = way.map_or(SPAWNS[e], |w| w.back().cell(SPAWNS[e]));
+                let d = self.dist[y * crate::grid::GRID_W + x];
+                (d != path::INF).then_some(d as u32)
+            }).sum()
+        };
+        let stay = steps(None);
+        let mut ways = [Roll::Clockwise, Roll::Counterclockwise].map(|w| (steps(Some(w)), w));
+        if self.time as u32 % 2 == 1 {
+            ways.reverse(); // neither way is always first in a tie
+        }
+        // A walled off way is nobody's favour: creeps would break the shapes.
+        let (best, way) = match tilt {
+            Tilt::Longer => ways.into_iter().max_by_key(|w| w.0).unwrap(),
+            Tilt::Shorter => ways.into_iter().min_by_key(|w| w.0.unwrap_or(u32::MAX)).unwrap(),
+        };
+        let Some(best) = best else { return };
+        let helps = stay.is_none_or(|stay| match tilt {
+            Tilt::Longer => best > stay,
+            Tilt::Shorter => best < stay,
+        });
+        if !helps {
+            return;
+        }
+        self.grid.roll(way);
+        self.move_all(|c| way.cell(c));
+        self.rolled = Some(way);
+        self.recompute();
+        self.banner = Some((format!("The board rolls {}", way.name()), self.time + 2.5));
+        let wave = self.wave + 1;
+        let all = if self.entrances().len() > 1 { " in all, over both entrances" } else { "" };
+        self.notify(match (stay, tilt) {
+            (None, _) => format!("Wave {wave}: the board rolled {}, and the creeps' way is open.", way.name()),
+            (Some(stay), Tilt::Longer) => format!("Wave {wave}: the board rolled {}. The creeps' way is {} steps longer{all}.", way.name(), best - stay),
+            (Some(stay), Tilt::Shorter) => format!("Wave {wave}: the board rolled {}. The creeps' way is {} steps shorter{all}!", way.name(), stay - best),
+        });
+    }
+
+    /// Takes everything that stands on the board along when it turns or rolls.
+    fn move_all(&mut self, to: impl Fn((usize, usize)) -> (usize, usize)) {
         for t in self.towers.iter_mut().flatten() {
             t.cell = to(t.cell);
         }
@@ -355,8 +411,13 @@ impl Game {
         self.blasts.clear();
         self.turned_at = self.time;
         self.pending_walk = false;
-        self.stride.1 = self.time - STRIDE_SECS; // now in the other view's cells
-        self.recompute();
+        self.stride.1 = self.time - STRIDE_SECS; // now in other cells
+    }
+
+    /// How far the board has turned or rolled, 0 to 1.
+    pub fn turned(&self) -> f32 {
+        let secs = if self.rolled.is_some() { ROLL_SECS } else { TURN_SECS };
+        ((self.time - self.turned_at) / secs).clamp(0.0, 1.0)
     }
 
     /// Where the held piece would go in the other view.
@@ -367,7 +428,7 @@ impl Game {
         }
         let cells: Vec<_> = p.cells.iter().map(|c| (gx + c.0 as usize, gy + c.1 as usize)).collect();
         let shift = self.grid.depth_for(&cells).unwrap_or(0);
-        cells.into_iter().map(|(x, y)| ((x as i32 + shift) as usize, y)).collect()
+        cells.into_iter().filter_map(|c| self.grid.along(c, shift)).collect()
     }
 
     /// Entrances of the wave being built for or fought: the main one, then the
@@ -499,6 +560,8 @@ impl Game {
                     self.turn();
                     let text = format!("Wave {}: {} view", self.wave + 1, self.grid.view.name());
                     self.banner = Some((text, self.time + 2.5));
+                } else if let Some(tilt) = waves::tilt(self.wave + 1) {
+                    self.roll(tilt);
                 }
             }
         }
@@ -1624,7 +1687,7 @@ impl Game {
 
     pub fn click(&mut self, px: f32, py: f32) {
         // Cells are on the move while the board turns; a click would miss.
-        if self.over.is_some() || self.time < self.turned_at + TURN_SECS {
+        if self.over.is_some() || self.turned() < 1.0 {
             return;
         }
         let gx = (px / CELL_PX) as isize;
@@ -2345,6 +2408,69 @@ mod tests {
         assert_eq!(g.dist[11 * crate::grid::GRID_W + 12], 0);
         assert!(!g.grid.can_place(&[(12, 11)]) && g.grid.can_place(&[FLAME]));
         assert_eq!(g.grid.other_bard, (10, 11), "same row in the other view");
+    }
+
+    /// A board whose way is long from the top and short from everywhere else,
+    /// with the coming wave entering at `edge`.
+    fn lopsided(edge: usize) -> Game {
+        let mut g = Game::new(3);
+        // A lid over the Bard, with arms down both sides.
+        let lid: Vec<_> = (6..=14).map(|x| (x, 8)).chain((9..=10).flat_map(|y| [(6, y), (14, y)])).collect();
+        wall(&mut g, &lid);
+        g.gold = 1000;
+        g.buy_tower(Family::White, 14, 8);
+        g.spawn_edges = [edge, edge];
+        g.wave = 5;
+        g
+    }
+
+    #[test]
+    fn early_rolls_lengthen_the_way_and_late_ones_shorten_it() {
+        for (tilt, edge) in [(Tilt::Longer, 3), (Tilt::Shorter, 0)] {
+            let mut g = lopsided(edge);
+            let steps = |g: &Game| g.dist[SPAWNS[edge].1 * crate::grid::GRID_W + SPAWNS[edge].0];
+            let before = steps(&g);
+            g.roll(tilt);
+            assert!(g.rolled.is_some() && g.notices.len() == 1, "{tilt:?} did not roll");
+            let t = g.towers[0].as_ref().unwrap();
+            assert_eq!(g.grid.get(t.cell.0, t.cell.1).unwrap().tower, Some(0), "the tower was left behind");
+            if tilt == Tilt::Longer {
+                assert!(steps(&g) > before && g.rolled == Some(Roll::Clockwise));
+            } else {
+                assert!(steps(&g) < before);
+            }
+            assert!(g.turned() < 1.0);
+            wait(&mut g, ROLL_SECS + 0.1);
+            assert!(g.turned() >= 1.0);
+        }
+        // No roll when neither way would do what it is for.
+        for (tilt, edge) in [(Tilt::Longer, 0), (Tilt::Shorter, 1)] {
+            let mut g = lopsided(edge);
+            g.roll(tilt);
+            assert!(g.rolled.is_none() && g.notices.is_empty(), "{tilt:?} rolled");
+        }
+    }
+
+    #[test]
+    fn the_board_rolls_when_a_wave_is_cleared_not_when_one_starts() {
+        let mut g = lopsided(3);
+        g.phase = Phase::Combat;
+        // Entrances are drawn as the wave ends, so try until one is long.
+        for seed in 1..60 {
+            g = lopsided(3);
+            g.rng = Rng::new(seed);
+            g.phase = Phase::Combat;
+            g.update(0.05);
+            assert!(g.phase == Phase::Build);
+            if g.rolled.is_some() {
+                break;
+            }
+        }
+        let quarters = g.grid.quarters;
+        assert!(quarters != 0);
+        wait(&mut g, 2.0);
+        g.next_wave();
+        assert!(g.phase == Phase::Combat && g.grid.quarters == quarters);
     }
 
     #[test]

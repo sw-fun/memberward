@@ -1,8 +1,8 @@
 #![allow(deprecated)]
 
 use crate::creep::Kind;
-use crate::game::{Game, Phase, BLAST_SECS, TURN_SECS};
-use crate::grid::{Boost, View, CELL_PX, FLAME, GRID_H, GRID_W, SPAWNS};
+use crate::game::{Game, Phase, BLAST_SECS};
+use crate::grid::{Boost, Roll, View, CELL_PX, FLAME, GRID_H, GRID_W, SPAWNS};
 use crate::path;
 use crate::colour::mix;
 use crate::tune::TUNE_SECS;
@@ -115,7 +115,10 @@ const BARK: [usize; 4] = [0, 1, 2, 4];
 
 fn draw_bard(g: &Game, ctx: &CanvasRenderingContext2d) {
     let ((x, y), height) = g.bard_at();
-    let x = x + swing(g, g.grid.other_bard.0, g.grid.bard.0);
+    let by = swing(g, g.grid.on_line(g.grid.other_bard).0, g.grid.on_line(g.grid.bard).0);
+    let (x, y) = if g.grid.upright() { (x, y + by) } else { (x + by, y) };
+    ctx.save();
+    spin(ctx, (x, y), -roll_angle(g));
     // A soft light underneath keeps it easy to find.
     let glow = (g.time * 2.0).sin() * 0.05 + 0.75;
     let (now, next) = (g.tune.now, g.tune.next);
@@ -153,6 +156,7 @@ fn draw_bard(g: &Game, ctx: &CanvasRenderingContext2d) {
             let _ = ctx.fill();
         }
     });
+    ctx.restore();
 }
 
 /// A boost marker: its family's shape, or a letter for general boosts.
@@ -174,22 +178,54 @@ fn boost_letter(ctx: &CanvasRenderingContext2d, letter: &str, x: usize, y: usize
     let _ = ctx.fill_text(letter, ((x as f32 + 0.5) * p).into(), ((y as f32 + 0.69) * p).into());
 }
 
-/// How far the board has turned, 0 to 1.
-fn turned(g: &Game) -> f32 {
-    ((g.time - g.turned_at) / TURN_SECS).clamp(0.0, 1.0)
+/// Angle the board still has to roll, in radians.
+fn roll_angle(g: &Game) -> f32 {
+    let t = g.turned();
+    let left = (1.0 - t * t * (3.0 - 2.0 * t)) * std::f32::consts::FRAC_PI_2;
+    match g.rolled {
+        Some(Roll::Clockwise) => -left,
+        Some(Roll::Counterclockwise) => left,
+        None => 0.0,
+    }
 }
 
-/// Columns a piece is away from its place while the board turns. Its depth
+/// Rotates what is drawn next around a board position.
+fn spin(ctx: &CanvasRenderingContext2d, (x, y): (f32, f32), angle: f32) {
+    if angle != 0.0 {
+        let _ = ctx.translate((x * CELL_PX).into(), (y * CELL_PX).into());
+        let _ = ctx.rotate(angle.into());
+        let _ = ctx.translate((-x * CELL_PX).into(), (-y * CELL_PX).into());
+    }
+}
+
+/// A boost marker that stays upright while the board rolls.
+fn upright_mark(g: &Game, ctx: &CanvasRenderingContext2d, b: Boost, (x, y): (usize, usize), color: &str) {
+    ctx.save();
+    spin(ctx, (x as f32 + 0.5, y as f32 + 0.5), -roll_angle(g));
+    boost_mark(ctx, b, x, y, color);
+    ctx.restore();
+}
+
+/// Moves what is drawn next along the depth line.
+fn slide(g: &Game, ctx: &CanvasRenderingContext2d, by: f32) {
+    let by = f64::from(by * CELL_PX);
+    let _ = if g.grid.upright() { ctx.translate(0.0, by) } else { ctx.translate(by, 0.0) };
+}
+
+/// Cells a piece is away from its place while the board turns. Its depth
 /// swings round into view as if the board were a solid block.
 fn swing_piece(g: &Game, pid: usize) -> f32 {
     let p = &g.grid.pieces[pid];
-    p.cells.first().map_or(0.0, |c| swing(g, (c.0 as i32 + p.shift) as usize, c.0))
+    p.cells.first().map_or(0.0, |&c| {
+        let to = g.grid.on_line(c).0;
+        swing(g, (to as i32 + p.shift) as usize, to)
+    })
 }
 
-/// The same for anything that goes from one column to another.
+/// The same for anything that goes from one place on the depth line to another.
 fn swing(g: &Game, from: usize, to: usize) -> f32 {
-    let t = turned(g);
-    if t >= 1.0 {
+    let t = g.turned();
+    if t >= 1.0 || g.rolled.is_some() {
         return 0.0;
     }
     let a = t * t * (3.0 - 2.0 * t) * std::f32::consts::FRAC_PI_2;
@@ -294,7 +330,10 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
     }
     text(ctx, if front { "FRONT VIEW" } else { "SIDE VIEW" }, 19.2, 20.72, 13.0, "rgba(232,220,200,0.45)", true);
 
-    ctx.set_global_alpha(turned(g).into());
+    // Everything on the board rolls with it; entrances and grid stay.
+    ctx.save();
+    spin(ctx, (GRID_W as f32 / 2.0, GRID_H as f32 / 2.0), roll_angle(g));
+    ctx.set_global_alpha(if g.rolled.is_some() { 1.0 } else { g.turned().into() });
 
     for y in 0..GRID_H {
         for x in 0..GRID_W {
@@ -303,7 +342,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
                 if cell.piece.is_none() {
                     ctx.set_fill_style(&b.color().into());
                     cell_rect(ctx, x, y, 5.0);
-                    boost_mark(ctx, b, x, y, "#14100e");
+                    upright_mark(g, ctx, b, (x, y), "#14100e");
                 }
             }
         }
@@ -316,7 +355,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
             continue; // destroyed
         }
         ctx.save();
-        let _ = ctx.translate((swing_piece(g, pid) * CELL_PX).into(), 0.0);
+        slide(g, ctx, swing_piece(g, pid));
         for (i, &(x, y)) in piece.cells.iter().enumerate() {
             let dmg_alpha = (piece.hp / piece.max_hp).clamp(0.25, 1.0);
             ctx.set_fill_style(&format!("rgba(90,70,50,{:.2})", dmg_alpha).into());
@@ -327,7 +366,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
             let map_boost = g.grid.get(x, y).and_then(|c| c.boost);
             let b = boost.or(map_boost);
             if let Some(b) = b {
-                boost_mark(ctx, b, x, y, b.color());
+                upright_mark(g, ctx, b, (x, y), b.color());
             }
         }
         if piece.hp < piece.max_hp {
@@ -357,7 +396,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
         }
     }
 
-    if g.phase == Phase::Build && turned(g) >= 1.0 {
+    if g.phase == Phase::Build && g.turned() >= 1.0 {
         if g.grid.view == g.wave_view() {
             draw_entrances(g, ctx);
             draw_walk(g, ctx);
@@ -373,8 +412,8 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
     for t in g.towers.iter().flatten() {
         let (x, y) = t.cell;
         ctx.save();
-        let slide = g.grid.get(x, y).and_then(|c| c.piece).map_or(0.0, |pid| swing_piece(g, pid));
-        let _ = ctx.translate((slide * CELL_PX).into(), 0.0);
+        slide(g, ctx, g.grid.get(x, y).and_then(|c| c.piece).map_or(0.0, |pid| swing_piece(g, pid)));
+        spin(ctx, (x as f32 + 0.5, y as f32 + 0.5), -roll_angle(g));
         if g.selected_tower.map(|s| g.towers[s].as_ref().map(|st| st.cell) == Some(t.cell)).unwrap_or(false) {
             let range = g.tower_stats(t).range;
             circle(ctx, x as f32 + 0.5, y as f32 + 0.5, range);
@@ -422,6 +461,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
         }
         ctx.restore();
     }
+    ctx.restore();
 
     if g.armed() {
         draw_targets(g, ctx);

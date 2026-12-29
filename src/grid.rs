@@ -230,9 +230,40 @@ impl View {
     }
 }
 
+/// A quarter turn of the whole board, like a wheel.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Roll {
+    Clockwise,
+    Counterclockwise,
+}
+
+impl Roll {
+    pub fn back(self) -> Roll {
+        match self {
+            Roll::Clockwise => Roll::Counterclockwise,
+            Roll::Counterclockwise => Roll::Clockwise,
+        }
+    }
+
+    /// Where a cell goes. Entrances land on entrances, the center stays.
+    pub fn cell(self, (x, y): (usize, usize)) -> (usize, usize) {
+        match self {
+            Roll::Clockwise => (GRID_H - 1 - y, x),
+            Roll::Counterclockwise => (y, GRID_W - 1 - x),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Roll::Clockwise => "clockwise",
+            Roll::Counterclockwise => "counterclockwise",
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct PlacedPiece {
-    /// Columns to move to be where the other view shows it: its depth.
+    /// Cells to move along the depth line to be where the other view shows it.
     pub shift: i32,
     pub cells: Vec<(usize, usize)>,
     pub boosts: Vec<Option<Boost>>,
@@ -258,12 +289,9 @@ pub struct Grid {
     pub other_bard: (usize, usize),
     /// Map markers of the other view.
     other_boosts: Vec<Option<Boost>>,
-}
-
-/// A cell some columns along, if that is still on the board.
-fn along((x, y): (usize, usize), shift: i32) -> Option<(usize, usize)> {
-    let x = x as i32 + shift;
-    (0..GRID_W as i32).contains(&x).then_some((x as usize, y))
+    /// Clockwise quarter turns so far, 0 to 3. After an odd number the depth
+    /// line, along which pieces move between the views, runs up and down.
+    pub quarters: u8,
 }
 
 fn reserved(cell: (usize, usize)) -> bool {
@@ -312,7 +340,50 @@ impl Grid {
             bard: FLAME,
             other_bard: FLAME,
             other_boosts,
+            quarters: 0,
         }
+    }
+
+    /// Whether the depth line runs up and down.
+    pub fn upright(&self) -> bool {
+        self.quarters % 2 == 1
+    }
+
+    /// A cell's place on the depth line, and which line that is.
+    pub fn on_line(&self, (x, y): (usize, usize)) -> (usize, usize) {
+        if self.upright() { (y, x) } else { (x, y) }
+    }
+
+    /// A cell some way along the depth line, if that is still on the board.
+    pub fn along(&self, (x, y): (usize, usize), shift: i32) -> Option<(usize, usize)> {
+        let (dx, dy) = if self.upright() { (0, shift) } else { (shift, 0) };
+        let (x, y) = (x as i32 + dx, y as i32 + dy);
+        let inside = (0..GRID_W as i32).contains(&x) && (0..GRID_H as i32).contains(&y);
+        inside.then_some((x as usize, y as usize))
+    }
+
+    /// Rolls the board a quarter turn, both views together as one solid block.
+    pub fn roll(&mut self, way: Roll) {
+        let was = std::mem::replace(&mut self.cells, vec![Cell::default(); GRID_W * GRID_H]);
+        let markers = std::mem::replace(&mut self.other_boosts, vec![None; GRID_W * GRID_H]);
+        for (i, (c, m)) in was.into_iter().zip(markers).enumerate() {
+            let (x, y) = way.cell((i % GRID_W, i / GRID_W));
+            self.cells[y * GRID_W + x] = c;
+            self.other_boosts[y * GRID_W + x] = m;
+        }
+        // On screen, right becomes down and down becomes left when clockwise.
+        let flips = self.upright() == (way == Roll::Clockwise);
+        for p in &mut self.pieces {
+            for c in &mut p.cells {
+                *c = way.cell(*c);
+            }
+            if flips {
+                p.shift = -p.shift;
+            }
+        }
+        self.bard = way.cell(self.bard);
+        self.other_bard = way.cell(self.other_bard);
+        self.quarters = (self.quarters + if way == Roll::Clockwise { 1 } else { 3 }) % 4;
     }
 
     /// Cells of the other view that hold a piece, with the tower on them.
@@ -321,7 +392,7 @@ impl Grid {
         for p in &self.pieces {
             for &c in &p.cells {
                 let tower = self.get(c.0, c.1).and_then(|c| c.tower);
-                out.extend(along(c, p.shift).map(|o| (o, tower)));
+                out.extend(self.along(c, p.shift).map(|o| (o, tower)));
             }
         }
         out
@@ -340,7 +411,7 @@ impl Grid {
         let blocked = self.other_blocked();
         let free = |c| !SPAWNS.contains(&c) && c != self.other_bard && !blocked[c.1 * GRID_W + c.0];
         let w = GRID_W as i32;
-        (1 - w..w).filter(|&s| cells.iter().all(|&c| along(c, s).is_some_and(free))).collect()
+        (1 - w..w).filter(|&s| cells.iter().all(|&c| self.along(c, s).is_some_and(free))).collect()
     }
 
     pub fn has_depth(&self, cells: &[(usize, usize)]) -> bool {
@@ -353,10 +424,10 @@ impl Grid {
     pub fn depth_for(&self, cells: &[(usize, usize)]) -> Option<i32> {
         let blocked = self.other_blocked();
         let here = walk(&path::flow_where(self.bard, |x, y| self.blocked(x, y) || cells.contains(&(x, y))));
-        let mid = cells.iter().map(|c| c.0 as f32).sum::<f32>() / cells.len() as f32;
-        let off = |x: f32, bard: (usize, usize)| (x - bard.0 as f32).abs();
+        let mid = cells.iter().map(|&c| self.on_line(c).0 as f32).sum::<f32>() / cells.len() as f32;
+        let off = |x: f32, bard: (usize, usize)| (x - self.on_line(bard).0 as f32).abs();
         let cost = |s: i32| {
-            let put: Vec<_> = cells.iter().filter_map(|&c| along(c, s)).collect();
+            let put: Vec<_> = cells.iter().filter_map(|&c| self.along(c, s)).collect();
             let there = walk(&path::flow_where(self.other_bard, |x, y| blocked[y * GRID_W + x] || put.contains(&(x, y))));
             let uneven = match (here, there) {
                 (_, None) => 1000.0,
@@ -382,9 +453,10 @@ impl Grid {
         for (c, b) in cells.iter_mut().zip(&self.other_boosts) {
             c.boost = *b;
         }
-        for (id, p) in self.pieces.iter_mut().enumerate() {
+        let mut pieces = std::mem::take(&mut self.pieces);
+        for (id, p) in pieces.iter_mut().enumerate() {
             for (j, c) in p.cells.iter_mut().enumerate() {
-                let Some(to) = along(*c, p.shift) else { continue };
+                let Some(to) = self.along(*c, p.shift) else { continue };
                 let new = &mut cells[to.1 * GRID_W + to.0];
                 new.piece = Some(id);
                 new.piece_cell_idx = Some(j);
@@ -394,6 +466,7 @@ impl Grid {
             }
             p.shift = -p.shift;
         }
+        self.pieces = pieces;
         self.other_boosts = self.cells.iter().map(|c| c.boost).collect();
         self.cells = cells;
         self.view = self.view.other();
@@ -409,16 +482,16 @@ impl Grid {
         c.0.abs_diff(FLAME.0) <= GROVE && c.1.abs_diff(FLAME.1) <= GROVE && !self.blocked(c.0, c.1)
     }
 
-    /// Moves the Bard. In the other view it goes to the same row, or as near
+    /// Moves the Bard. In the other view it goes to the same line, or as near
     /// to it as there is room.
     pub fn move_bard(&mut self, to: (usize, usize)) {
         self.bard = to;
         let blocked = self.other_blocked();
-        let (ox, oy) = (self.other_bard.0, to.1);
+        let (at, line) = (self.on_line(self.other_bard).0, self.on_line(to).1);
         self.other_bard = (0..GRID_W * GRID_H)
             .map(|i| (i % GRID_W, i / GRID_W))
             .filter(|&c| !blocked[c.1 * GRID_W + c.0] && !SPAWNS.contains(&c))
-            .min_by_key(|c| c.0.abs_diff(ox) + 3 * c.1.abs_diff(oy))
+            .min_by_key(|&c| self.on_line(c).0.abs_diff(at) + 3 * self.on_line(c).1.abs_diff(line))
             .unwrap_or(self.other_bard);
     }
 
@@ -568,6 +641,52 @@ mod tests {
             g.turn();
             assert_eq!(look(&g), before);
         }
+    }
+
+    #[test]
+    fn a_roll_turns_both_views_alike_and_four_undo_it() {
+        for seed in 1..20 {
+            for way in [Roll::Clockwise, Roll::Counterclockwise] {
+                let mut g = filled(seed, 18);
+                let look = |g: &Grid| -> Vec<_> { g.cells.iter().map(|c| (c.piece, c.piece_cell_idx, c.boost)).collect() };
+                let spots = |g: &Grid| {
+                    let mut v: Vec<_> = g.other_cells().into_iter().map(|c| c.0).collect();
+                    v.sort();
+                    v
+                };
+                let (before, other) = (look(&g), spots(&g));
+                for n in 1..=4 {
+                    let mut want: Vec<_> = spots(&g).into_iter().map(|c| way.cell(c)).collect();
+                    want.sort();
+                    g.roll(way);
+                    assert_eq!(spots(&g), want, "the other view rolled differently");
+                    assert_eq!(look(&g) == before, n == 4);
+                    // The board still turns, and shapes can still be added.
+                    let here = look(&g);
+                    g.turn();
+                    g.turn();
+                    assert_eq!(look(&g), here);
+                }
+                assert_eq!((spots(&g), g.quarters), (other, 0));
+                g.roll(way);
+                g.roll(way.back());
+                assert_eq!(look(&g), before);
+            }
+        }
+        assert!(SPAWNS.iter().all(|&s| SPAWNS.contains(&Roll::Clockwise.cell(s))) && Roll::Clockwise.cell(FLAME) == FLAME);
+        assert_eq!(Roll::Clockwise.cell((10, 0)), (20, 10), "top goes to the right");
+    }
+
+    #[test]
+    fn shapes_get_a_depth_on_a_rolled_board() {
+        let mut g = filled(3, 10);
+        g.roll(Roll::Clockwise);
+        let dot = Piece { cells: vec![(0, 0)], boosts: vec![None] };
+        let spot = (4..17).flat_map(|x| (4..17).map(move |y| (x, y))).find(|&c| g.can_place(&[c]) && g.has_depth(&[c])).unwrap();
+        let id = g.place(&dot, spot.0, spot.1);
+        g.turn();
+        let to = g.pieces[id].cells[0];
+        assert!(to.0 == spot.0 && to.1 != spot.1, "it moves up or down: {spot:?} to {to:?}");
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! `cargo test --release balance -- --ignored --nocapture`
 
 use crate::game::{Game, Phase, UpgradeState};
-use crate::grid::{Piece, View, FLAME};
+use crate::grid::{Piece, Roll, View, FLAME};
 use crate::profile::Profile;
 use crate::tower::{tower_def, Family, Path, Tower, ALL_FAMILIES};
 use crate::waves::WIN_WAVE;
@@ -103,6 +103,14 @@ fn play(seed: u64, profile: Profile, mix: &[Family]) -> Game {
             if g.grid.view == View::Side {
                 g.turn();
             }
+            // Its plan rolls with the board.
+            let turned = |mut c| {
+                for _ in 0..g.grid.quarters {
+                    c = Roll::Clockwise.cell(c);
+                }
+                c
+            };
+            let spots: Vec<_> = spots.iter().map(|&c| turned(c)).collect();
             build(&mut g, mix, &spots);
             while g.gold >= 40 + 60 && g.flame_hp < 15 {
                 g.repair_flame();
