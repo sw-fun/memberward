@@ -595,5 +595,6 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
         let msg = if won { "THE BARD SINGS ON!" } else { "THE BARD FALLS SILENT" };
         text(ctx, msg, 10.5, 10.0, 36.0, if won { "#ffd54f" } else { "#ef5350" }, true);
         text(ctx, &format!("waves: {}  kills: {}", g.wave, g.kills), 10.5, 11.2, 18.0, "#e8dcc8", true);
+        text(ctx, crate::story::ending(won), 10.5, 12.1, 18.0, "#efe6d2", true);
     }
 }

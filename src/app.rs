@@ -13,6 +13,7 @@ use crate::grid::{Boost, Piece, View, SPAWNS, ALL_BOOSTS, CANVAS_PX, CELL_PX, GR
 use crate::profile::{unlock_level, xp_for_level, Lock, Profile};
 use crate::render;
 use crate::sound::Sound;
+use crate::story::{self, Scene};
 use crate::tower::{tower_def, Family, Path, Tower, ALL_FAMILIES};
 use crate::upgrades::{self, TIERS};
 use crate::voice::Line;
@@ -46,6 +47,8 @@ struct Ui {
     road: Cell<bool>,
     /// Past the title screen, whose click also lets the browser play sound.
     started: Cell<bool>,
+    /// The page of the story on show; the game is paused meanwhile.
+    story: Cell<Option<usize>>,
     /// Sound is on. Without it the song waits instead of playing silently.
     sound: Cell<bool>,
     song: Cell<Song>,
@@ -58,6 +61,8 @@ struct Ui {
     confirm_reset: Cell<bool>,
 }
 
+/// Set once the story was read or skipped.
+const STORY_KEY: &str = "the-bard-dimensional-story";
 const SOUND_KEY: &str = "the-bard-dimensional-sound";
 const EFFECTS_KEY: &str = "the-bard-dimensional-effects";
 const EFFECTS_VOLUME: f32 = 0.7;
@@ -112,6 +117,33 @@ impl Ui {
         self.audio.set_volume(volume);
         if let Some(s) = storage() {
             let _ = s.set_item(EFFECTS_KEY, &volume.to_string());
+        }
+    }
+
+    /// Before the first game the story comes by itself.
+    fn begin(&self) {
+        self.started.set(true);
+        let told = storage().and_then(|s| s.get_item(STORY_KEY).ok().flatten()).is_some();
+        if !told {
+            self.story.set(Some(0));
+        }
+    }
+
+    /// Turns the story's pages; past the last one it ends.
+    fn turn_page(&self, by: isize) {
+        let Some(page) = self.story.get() else { return };
+        let to = page.saturating_add_signed(by);
+        if to < story::PAGES.len() {
+            self.story.set(Some(to));
+        } else {
+            self.end_story();
+        }
+    }
+
+    fn end_story(&self) {
+        self.story.set(None);
+        if let Some(s) = storage() {
+            let _ = s.set_item(STORY_KEY, "told");
         }
     }
 
@@ -296,7 +328,7 @@ fn tower_menu(g: &Game, t: &Tower, game: &Rc<RefCell<Game>>) -> Html {
             }
         });
     html! {
-        <div class={if y < GRID_H / 2 { "tower-menu" } else { "tower-menu up" }} role="dialog"
+        <div class={if y < 14 { "tower-menu" } else { "tower-menu up" }} role="dialog"
             aria-label={format!("{} tower", f.name())}
             style={format!("{}:calc({}% + 4px);--row:{y}", h.0, h.1)}>
             <div class="row">
@@ -572,7 +604,7 @@ impl Component for App {
         let key_link = ctx.link().clone();
         let keys: Closure<dyn FnMut(KeyboardEvent)> = Closure::wrap(Box::new(
             move |e: KeyboardEvent| {
-                if e.key() == " " && key_ui.started.get() {
+                if e.key() == " " && (key_ui.started.get() || key_ui.story.get().is_some()) {
                     // Don't also scroll or press the focused button.
                     e.prevent_default();
                 }
@@ -625,7 +657,7 @@ impl Component for App {
                 self.prev_time.set(now);
                 {
                     let mut g = self.game.borrow_mut();
-                    if self.ui.started.get() && !self.ui.research.get() && !self.ui.bard.get() && !self.ui.menu.get() {
+                    if self.ui.started.get() && self.ui.story.get().is_none() && !self.ui.research.get() && !self.ui.bard.get() && !self.ui.menu.get() {
                         g.advance(dt);
                     }
                     let heard = g.take_sounds();
@@ -644,6 +676,15 @@ impl Component for App {
                 }
                 self.schedule();
                 true
+            }
+            Msg::Key(k) if self.ui.story.get().is_some() => {
+                match k.as_str() {
+                    "Escape" => self.ui.end_story(),
+                    "ArrowRight" | " " => self.ui.turn_page(1),
+                    "ArrowLeft" => self.ui.turn_page(-1),
+                    _ => {}
+                }
+                false
             }
             Msg::Key(_) if !self.ui.started.get() => false,
             Msg::Key(k) => {
@@ -1247,7 +1288,7 @@ impl Component for App {
                     <button class={classes!("btn", last.then_some("accent"))} ref={if last { self.choice.clone() } else { NodeRef::default() }}
                         onclick={Callback::from(move |_| {
                             ui.set_sound(on);
-                            ui.started.set(true);
+                            ui.begin();
                         })}>{text}</button>
                 }
             };
@@ -1261,6 +1302,50 @@ impl Component for App {
                             {choice(true, "🔊 Play with sound")}
                             {choice(false, "🔇 Play without sound")}
                         </div>
+                        <div class="row">
+                            <button class="btn" onclick={Callback::from({
+                                let ui = Rc::clone(&self.ui);
+                                move |_| ui.story.set(Some(0))
+                            })}>{"📖 The story"}</button>
+                        </div>
+                    </div>
+                </div>
+            }
+        });
+
+        let story = self.ui.story.get().map(|n| {
+            let page = &story::PAGES[n];
+            let last = n + 1 == story::PAGES.len();
+            let act = |f: fn(&Ui)| {
+                let ui = Rc::clone(&self.ui);
+                Callback::from(move |_: MouseEvent| f(&ui))
+            };
+            let scene = match page.scene {
+                Scene::Standing => html! { <img src="art/bard-standing.webp" alt="The Bard, playing a lute" /> },
+                Scene::Walking => html! { <img src="art/bard-walking.webp" alt="The Bard, walking on" /> },
+                Scene::Pests => html! { for creep::DEFS.iter().map(|d| pest_icon(d.kind)) },
+                Scene::Towers => html! { for story::CHORUS.into_iter().map(tower_picture) },
+            };
+            html! {
+                <div class="stage title story" role="dialog" aria-label="The story">
+                    <div class="performance">
+                        <div class="scene">{scene}</div>
+                        <h1>{page.title}</h1>
+                        {for page.text.iter().map(|t| html! { <p>{*t}</p> })}
+                        <div class="row">
+                            <button class="btn" disabled={n == 0} onclick={act(|ui| ui.turn_page(-1))}>{"‹ Back"}</button>
+                            <small>{format!("{} of {}", n + 1, story::PAGES.len())}</small>
+                            if !last {
+                                <button class="btn" onclick={act(Ui::end_story)}>{"Skip [Esc]"}</button>
+                            }
+                            <button class="btn accent" onclick={act(|ui| ui.turn_page(1))}>
+                                {match (last, self.ui.started.get()) {
+                                    (false, _) => "Next ›",
+                                    (true, true) => "Defend the Bard",
+                                    (true, false) => "Done",
+                                }}
+                            </button>
+                        </div>
                     </div>
                 </div>
             }
@@ -1269,6 +1354,7 @@ impl Component for App {
         html! {
             <div class="game">
                 {title.unwrap_or_default()}
+                {story.unwrap_or_default()}
                 {performance.unwrap_or_default()}
                 <div class="hud">
                     <span class="flame" title="The Bard's health">{format!("♥ {}", g.flame_hp)}</span>
@@ -1350,6 +1436,7 @@ impl Component for App {
                 <div class="board">
                 <canvas
                     ref={self.canvas.clone()}
+                    class={(g.over == Some(false)).then_some("faded")}
                     style={cursor}
                     width={format!("{}", CANVAS_PX as i32)}
                     height={format!("{}", CANVAS_PX as i32)}
