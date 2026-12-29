@@ -124,6 +124,9 @@ pub struct Game {
     pub shelved_offer: Option<Piece>,
     pub ghost: Option<(usize, usize)>,
     pub mouse: (f32, f32),
+    /// Played with a finger, so a held shape waits on the board, here.
+    pub touch: bool,
+    pub stage: Option<(usize, usize)>,
     pub pending_family: Option<Family>,
     pub selected_tower: Option<usize>,
     pub card_targeting: Option<Card>,
@@ -145,6 +148,8 @@ pub struct Game {
     pub gold_bonus: i32,
     pub overcharge_until: f32,
     pub chill_flame_until: f32,
+    /// A Frost Nova played before a wave, for the creeps that come first.
+    pub frost_until: f32,
     pub floats: Vec<FloatText>,
     /// What there was to hear since the player last took it.
     sounds: Vec<Sound>,
@@ -214,6 +219,8 @@ impl Game {
             shelved_offer: None,
             ghost: None,
             mouse: (-1.0, -1.0),
+            touch: false,
+            stage: None,
             pending_family: None,
             selected_tower: None,
             card_targeting: None,
@@ -231,6 +238,7 @@ impl Game {
             gold_bonus: 0,
             overcharge_until: 0.0,
             chill_flame_until: 0.0,
+            frost_until: 0.0,
             floats: Vec::new(),
             sounds: Vec::new(),
             banner: None,
@@ -456,6 +464,9 @@ impl Game {
         let mut c = Creep::new(kind, sx as f32 + 0.5, sy as f32 + 0.5, hp_mult);
         c.elite = elite;
         c.speed_mult = waves::wave_speed_mult(self.wave);
+        if self.time < self.frost_until {
+            (c.slow_until, c.slow_factor) = (self.frost_until, 0.5);
+        }
         self.creeps.push(Some(c));
         if kind == Kind::Boss {
             self.say(Moment::BossArrives);
@@ -477,6 +488,17 @@ impl Game {
             return;
         }
         self.time += dt;
+        // Cards run down only while there is a wave to use them on.
+        if self.phase == Phase::Build {
+            let time = self.time;
+            let timers = [&mut self.overcharge_until, &mut self.chill_flame_until, &mut self.frost_until];
+            let cards = self.towers.iter_mut().flatten().flat_map(|t| t.temporary.iter_mut().map(|(_, until)| until));
+            for until in timers.into_iter().chain(cards) {
+                if *until > time - dt {
+                    *until += dt;
+                }
+            }
+        }
         for t in self.towers.iter_mut().flatten() {
             t.temporary.retain(|(_, until)| *until > self.time);
         }
@@ -1702,6 +1724,7 @@ impl Game {
             }
             Card::ChillFlame => self.chill_flame_until = self.time + card.secs().unwrap_or(0.0),
             Card::Overcharge => self.overcharge_until = self.time + card.secs().unwrap_or(0.0),
+            Card::FrostNova if self.phase == Phase::Build => self.frost_until = self.time + card.secs().unwrap_or(0.0),
             Card::FrostNova => {
                 for c in self.creeps.iter_mut().flatten() {
                     c.slow_until = self.time + card.secs().unwrap_or(0.0);
@@ -2900,6 +2923,42 @@ mod tests {
         g.click((x as f32 + 0.5) * CELL_PX, (y as f32 + 0.5) * CELL_PX);
     }
 
+    /// A wave with a creep still to come, so that it goes on.
+    fn long_wave(g: &mut Game) {
+        g.wave = g.wave.max(1);
+        g.phase = Phase::Combat;
+        g.spawn_queue = vec![Spawn { kind: Kind::White, delay: 999.0, elite: false }];
+    }
+
+    #[test]
+    fn cards_wait_between_waves_and_run_down_during_them() {
+        let mut g = with_tower(Profile::maxed(), Family::White);
+        for c in [Card::Overcharge, Card::ChillFlame, Card::FrostNova] {
+            g.play_card(c, None);
+        }
+        g.play_card(Card::Haste, Some(0));
+        g.play_card(Card::GravityWell, Some(0));
+        let left = |g: &Game| {
+            let cards: Vec<f32> = g.towers[0].as_ref().unwrap().temporary.iter().map(|c| c.1).collect();
+            let all = [&[g.overcharge_until, g.chill_flame_until, g.frost_until][..], &cards].concat();
+            all.into_iter().map(|until| until - g.time).collect::<Vec<_>>()
+        };
+        let full: Vec<f32> = [Card::Overcharge, Card::ChillFlame, Card::FrostNova, Card::Haste, Card::GravityWell]
+            .iter().map(|c| c.secs().unwrap()).collect();
+        let near = |a: &[f32], b: &[f32]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.1);
+        wait(&mut g, 100.0);
+        assert!(near(&left(&g), &full), "{:?}", left(&g));
+        long_wave(&mut g);
+        g.spawn_creep(Kind::White, false);
+        assert_eq!(g.creeps[0].as_ref().unwrap().slow_factor, 0.5);
+        wait(&mut g, 2.0);
+        assert!(near(&left(&g), &full.iter().map(|s| s - 2.0).collect::<Vec<_>>()), "{:?}", left(&g));
+        // What is left waits for the next wave.
+        g.phase = Phase::Build;
+        wait(&mut g, 100.0);
+        assert!(near(&left(&g), &full.iter().map(|s| s - 2.0).collect::<Vec<_>>()), "{:?}", left(&g));
+    }
+
     #[test]
     fn tower_cards_run_out_and_a_new_one_replaces_the_old() {
         let mut g = with_tower(Profile::maxed(), Family::White);
@@ -2917,6 +2976,7 @@ mod tests {
         g.play_card(Card::GravityWell, Some(0));
         g.play_card(Card::GravityWell, Some(1));
         assert_eq!((has(&g, 0), has(&g, 1)), (vec![Card::Haste], vec![Card::Farsight, Card::GravityWell]));
+        long_wave(&mut g);
         wait(&mut g, Card::GravityWell.secs().unwrap() + 0.1);
         assert_eq!(has(&g, 1), [Card::Farsight]);
         wait(&mut g, Card::Haste.secs().unwrap());
