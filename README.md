@@ -1,8 +1,9 @@
 # The Bard Dimensional
 
-A 2D tower defense game inspired by **Bloons TD 6**, **Emberward** and other TD games. Rotate and drop
-pieces to build the maze, place towers on them to defend the Flame at the center, and unlock new towers and
-upgrades as you play. Built with Rust + Yew + WASM.
+A 2D tower defense game. Rotate and drop pieces to build the maze, place towers on them to defend the Flame
+at the center, and unlock new towers and upgrades as you play. Built with Rust + Yew + WASM.
+
+Inspired by Desktop Tower Defense, Vector Tower Defense, Bloons Tower Defense, Emberward and others.
 
 **[▶ Play the live demo](https://sw-fun.github.io/the-bard-dimensional/)** in your browser. No install needed.
 
@@ -68,14 +69,19 @@ cargo test --release balance -- --ignored --nocapture   # bot-played balance rep
 trunk serve         # dev server
 trunk serve --address 0.0.0.0   # reachable from other machines on your network
 trunk build         # dist/
-trunk build --release --public-url "/the-bard-dimensional/"   # gh-pages build
 ```
 
 ## Deploy
 
-Pushing to `main` runs `.github/workflows/deploy.yml`, which runs the tests, builds with trunk and publishes
-`dist/` to [GitHub Pages](https://sw-fun.github.io/the-bard-dimensional/). A failing test stops the deploy.
-On a fork, enable Pages first (Settings → Pages → Source: GitHub Actions).
+```sh
+scripts/publish-pages.sh             # from an up-to-date main
+scripts/publish-pages.sh --dry-run   # test and build only
+```
+
+The script runs the tests, builds with trunk and replaces the `gh-pages` branch, which
+[GitHub Pages](https://sw-fun.github.io/the-bard-dimensional/) serves. A failing test stops it. Merging to `main`
+does not publish by itself. On a fork, set Pages to serve the `gh-pages` branch
+(Settings → Pages → Deploy from a branch) and change the path in the script.
 
 ## License
 
