@@ -2,7 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use wasm_bindgen::{prelude::Closure, JsCast};
-use web_sys::{HtmlCanvasElement, HtmlSelectElement, KeyboardEvent, MouseEvent};
+use web_sys::{HtmlCanvasElement, HtmlSelectElement, HtmlVideoElement, KeyboardEvent, MouseEvent};
 use yew::prelude::*;
 
 use crate::creep::{self, colour_mult, Kind};
@@ -19,6 +19,15 @@ pub enum Msg {
     Key(String),
 }
 
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Song {
+    /// Not begun, or held back by the browser.
+    #[default]
+    Waiting,
+    Playing,
+    Ended,
+}
+
 /// Interface state that isn't part of the game.
 #[derive(Default)]
 struct Ui {
@@ -26,12 +35,16 @@ struct Ui {
     research: Cell<bool>,
     /// The Bard was clicked and performs; the game is paused meanwhile.
     bard: Cell<bool>,
-    /// The performance plays with sound.
-    bard_sound: Cell<bool>,
+    /// Past the title screen, whose click also lets the browser play sound.
+    started: Cell<bool>,
+    /// Sound is on. Without it the song waits instead of playing silently.
+    sound: Cell<bool>,
+    song: Cell<Song>,
     /// Reset was clicked once and waits for a second click.
     confirm_reset: Cell<bool>,
 }
 
+const SOUND_KEY: &str = "the-bard-dimensional-sound";
 const SAVE_KEY: &str = "the-bard-dimensional-profile";
 /// Where progress was kept before the game was renamed.
 const OLD_SAVE_KEY: &str = "memberward-profile";
@@ -54,6 +67,25 @@ fn load_profile() -> Profile {
 fn save_profile(p: &Profile) {
     if let Some(s) = storage() {
         let _ = s.set_item(SAVE_KEY, &p.to_save());
+    }
+}
+
+fn load_sound() -> bool {
+    let saved = storage().and_then(|s| s.get_item(SOUND_KEY).ok()?);
+    saved.as_deref() != Some("off")
+}
+
+impl Ui {
+    fn set_sound(&self, on: bool) {
+        self.sound.set(on);
+        if let Some(s) = storage() {
+            let _ = s.set_item(SOUND_KEY, if on { "on" } else { "off" });
+        }
+    }
+
+    fn open_song(&self) {
+        self.song.set(Song::Waiting);
+        self.bard.set(true);
     }
 }
 
@@ -221,6 +253,9 @@ pub struct App {
     link: yew::html::Scope<Self>,
     game: Rc<RefCell<Game>>,
     canvas: NodeRef,
+    video: NodeRef,
+    /// The title screen button that Enter and Space press.
+    choice: NodeRef,
     raf: Rc<RefCell<Option<Closure<dyn FnMut()>>>>,
     prev_time: Rc<Cell<f64>>,
     ui: Rc<Ui>,
@@ -364,10 +399,13 @@ impl Component for App {
         let raf: Rc<RefCell<Option<Closure<dyn FnMut()>>>> = Rc::new(RefCell::new(None));
         let prev: Rc<Cell<f64>> = Rc::new(Cell::new(0.0));
 
+        let ui = Rc::new(Ui::default());
+        ui.sound.set(load_sound());
+        let key_ui = Rc::clone(&ui);
         let key_link = ctx.link().clone();
         let keys: Closure<dyn FnMut(KeyboardEvent)> = Closure::wrap(Box::new(
             move |e: KeyboardEvent| {
-                if e.key() == " " {
+                if e.key() == " " && key_ui.started.get() {
                     // Don't also scroll or press the focused button.
                     e.prevent_default();
                 }
@@ -383,15 +421,20 @@ impl Component for App {
             link: ctx.link().clone(),
             game,
             canvas: NodeRef::default(),
+            video: NodeRef::default(),
+            choice: NodeRef::default(),
             raf,
             prev_time: prev,
-            ui: Rc::default(),
+            ui,
             _keys: keys,
         }
     }
 
     fn rendered(&mut self, _ctx: &Context<Self>, first: bool) {
         if first {
+            if let Some(b) = self.choice.cast::<web_sys::HtmlElement>() {
+                let _ = b.focus();
+            }
             let link = self.link.clone();
             let raf = Rc::clone(&self.raf);
             let f: Closure<dyn FnMut()> = Closure::wrap(Box::new(move || {
@@ -411,7 +454,7 @@ impl Component for App {
                 self.prev_time.set(now);
                 {
                     let mut g = self.game.borrow_mut();
-                    if !self.ui.research.get() && !self.ui.bard.get() {
+                    if self.ui.started.get() && !self.ui.research.get() && !self.ui.bard.get() {
                         g.advance(dt);
                     }
                     if g.profile_dirty {
@@ -427,6 +470,7 @@ impl Component for App {
                 self.schedule();
                 true
             }
+            Msg::Key(_) if !self.ui.started.get() => false,
             Msg::Key(k) => {
                 if self.ui.bard.get() {
                     if k == "Escape" {
@@ -469,8 +513,7 @@ impl Component for App {
                     let on_bard = ((x / CELL_PX) as usize, (y / CELL_PX) as usize) == g.grid.bard;
                     // While building, a click picks where it walks.
                     if on_bard && g.phase == Phase::Combat && !g.armed() && g.hand.is_none() && g.over.is_none() {
-                        ui.bard_sound.set(false);
-                        ui.bard.set(true);
+                        ui.open_song();
                     }
                     g.click(x, y);
                 }
@@ -849,8 +892,7 @@ impl Component for App {
                     })}>{"Stay"}</button>
                     <button class="btn" onclick={Callback::from(move |_| {
                         sing.borrow_mut().cancel_modes();
-                        ui.bard_sound.set(false);
-                        ui.bard.set(true);
+                        ui.open_song();
                     })}>{"♪ Song"}</button>
                     <button class="btn" onclick={Callback::from(move |_| cancel.borrow_mut().cancel_modes())}>{"Cancel [Esc]"}</button>
                 </div>
@@ -869,25 +911,79 @@ impl Component for App {
         };
 
         let performance = self.ui.bard.get().then(|| {
-            let (ui, close, back) = (Rc::clone(&self.ui), Rc::clone(&self.ui), Rc::clone(&self.ui));
-            let sound = self.ui.bard_sound.get();
+            let (close, back) = (Rc::clone(&self.ui), Rc::clone(&self.ui));
+            let (playing, ended) = (Rc::clone(&self.ui), Rc::clone(&self.ui));
+            let sound = self.ui.sound.get();
+            // Playing right in the click is what browsers want to see.
+            let play = {
+                let (ui, video) = (Rc::clone(&self.ui), self.video.clone());
+                Callback::from(move |_: MouseEvent| {
+                    ui.set_sound(true);
+                    if let Some(v) = video.cast::<HtmlVideoElement>() {
+                        v.set_current_time(0.0);
+                        let _ = v.play();
+                    }
+                })
+            };
+            let mute = {
+                let (ui, video) = (Rc::clone(&self.ui), self.video.clone());
+                Callback::from(move |_: MouseEvent| {
+                    ui.set_sound(false);
+                    ui.song.set(Song::Waiting);
+                    if let Some(v) = video.cast::<HtmlVideoElement>() {
+                        v.set_autoplay(false);
+                        v.load(); // stop, and show the still picture again
+                    }
+                })
+            };
             html! {
                 <div class="stage" onclick={Callback::from(move |_| back.bard.set(false))}>
                     <div class="performance" onclick={Callback::from(|e: MouseEvent| e.stop_propagation())}>
-                        // A new key starts the song from the top when the sound is switched.
-                        // Browsers only heed `muted` as a property, hence the `~`.
-                        <video key={sound.to_string()} width="480" height="480" poster="art/bard-standing.webp"
-                            ~muted={!sound} autoplay=true loop=true playsinline=true>
+                        <video ref={self.video.clone()} width="480" height="480" poster="art/bard-standing.webp"
+                            autoplay={sound} playsinline=true
+                            onplaying={Callback::from(move |_| playing.song.set(Song::Playing))}
+                            onended={Callback::from(move |_| ended.song.set(Song::Ended))}>
                             <source src="art/bard-song.webm" type="video/webm" />
                             <source src="art/bard-song.mp4" type="video/mp4" />
                         </video>
                         <div class="row">
                             <b>{"The Bard"}</b>
-                            <small>{"Game paused"}</small>
-                            <button class="btn accent" onclick={Callback::from(move |_| ui.bard_sound.set(!sound))}>
-                                {if sound { "🔇 Mute" } else { "🔊 Play with sound" }}
-                            </button>
+                            <small>{if sound { "Game paused" } else { "Sound is off" }}</small>
+                            {match (sound, self.ui.song.get()) {
+                                (false, _) => html! { <button class="btn accent" onclick={play}>{"🔊 Unmute and play"}</button> },
+                                (_, Song::Waiting) => html! { <button class="btn accent" onclick={play}>{"▶ Play"}</button> },
+                                (_, Song::Playing) => html! { <button class="btn" onclick={mute}>{"🔇 Mute"}</button> },
+                                (_, Song::Ended) => html! { <button class="btn accent" onclick={play}>{"↻ Replay"}</button> },
+                            }}
                             <button class="btn" onclick={Callback::from(move |_| close.bard.set(false))}>{"Close [Esc]"}</button>
+                        </div>
+                    </div>
+                </div>
+            }
+        });
+
+        // Asked on every visit: browsers allow sound only after a click.
+        let title = (!self.ui.started.get()).then(|| {
+            let choice = |on: bool, text: &'static str| {
+                let ui = Rc::clone(&self.ui);
+                let last = on == self.ui.sound.get();
+                html! {
+                    <button class={classes!("btn", last.then_some("accent"))} ref={if last { self.choice.clone() } else { NodeRef::default() }}
+                        onclick={Callback::from(move |_| {
+                            ui.set_sound(on);
+                            ui.started.set(true);
+                        })}>{text}</button>
+                }
+            };
+            html! {
+                <div class="stage title" role="dialog" aria-label="Sound">
+                    <div class="performance">
+                        <img src="art/bard-standing.webp" alt="The Bard, playing a lute" />
+                        <h1>{"The Bard Dimensional"}</h1>
+                        <p>{"The Bard would sing for thee. Shall there be sound?"}</p>
+                        <div class="row">
+                            {choice(true, "🔊 Play with sound")}
+                            {choice(false, "🔇 Play without sound")}
                         </div>
                     </div>
                 </div>
@@ -896,6 +992,7 @@ impl Component for App {
 
         html! {
             <div class="game">
+                {title.unwrap_or_default()}
                 {performance.unwrap_or_default()}
                 <div class="hud">
                     <span class="flame" title="The Bard's health">{format!("♥ {}", g.flame_hp)}</span>

@@ -16,6 +16,8 @@ web-sys = { version = "0.3", features = [
   "HtmlElement",
   "HtmlCanvasElement",
   "HtmlSelectElement",
+  "HtmlMediaElement",
+  "HtmlVideoElement",
   "CanvasRenderingContext2d",
   "CanvasGradient",
   "Performance",

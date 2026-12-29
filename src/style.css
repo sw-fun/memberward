@@ -143,9 +143,14 @@ footer .sep { opacity: 0.6; }
   background: rgba(10, 8, 6, 0.75);
 }
 .performance { padding: 10px; border: 1px solid #8a6d4f; border-radius: 6px; background: #14100e; }
-.performance video { display: block; width: min(480px, 100vw - 40px, 100vh - 90px); height: auto; }
+.performance video { display: block; width: min(480px, 100vw - 40px, 100vh - 90px); height: auto; aspect-ratio: 1; object-fit: contain; }
 .performance .row { margin-top: 8px; }
 .performance .row small { margin-right: auto; opacity: 0.7; }
+.title { background: #0e0b09; }
+.title .performance { padding: 18px 26px; text-align: center; }
+.title img { height: min(300px, 45vh); }
+.title h1 { margin: 8px 0 4px; font: italic 30px Georgia, serif; color: #efe6d2; }
+.title .row { justify-content: center; }
 .elite { color: #ffd54f; }
 .notices { position: absolute; left: 8px; bottom: 8px; pointer-events: none; font-size: 14px; }
 .notices div {
