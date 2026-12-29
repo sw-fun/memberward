@@ -32,9 +32,9 @@ The Research screen, where towers you use unlock upgrades:
   - **Songs**: a lute song at rest, and a walking song while it is on the move or after a creep hit it in this wave.
     Each plays once, with a replay button. The title screen asks whether you want sound; without it a song waits until
     you unmute it.
-- **Speed**: the list beside `Next wave` runs waves at 0.5x, 1x, 2x or 4x, creeps and towers alike. Building is not affected.
   - It speaks in verse: couplets of its own that hint at the next wave and the colour to build, and lines from
     Shakespeare. The words give way when you place something or move the mouse over them.
+- **Speed**: the list beside `Next wave` runs waves at 0.5x, 1x, 2x or 4x, creeps and towers alike. Building is not affected.
 - **Next wave**: while you build, `IN` markers and moving dots show where creeps will enter and the
   route they'll take; the sidebar lists what's coming. From wave 6 there can be a second entrance.
 - **Turning the board**: every piece also has a hidden depth. Press `T` or click the small map to turn the board

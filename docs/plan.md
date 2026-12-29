@@ -109,6 +109,7 @@ the-bard-dimensional/
 ├── scripts/gate.sh
 ├── scripts/publish-pages.sh
 ├── docs/plan.md
+├── docs/sound-plan.md   # soundtrack and effects, not built yet
 ├── art/             # pictures for pop-ups and docs
 ├── images/          # README pictures
 └── src/
