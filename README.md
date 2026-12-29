@@ -14,7 +14,7 @@ Inspired by Desktop Tower Defense, Vector Tower Defense, Bloons Tower Defense, E
 
 ![Rotating and placing blocks, adding towers, then starting a wave](images/demo.gif)
 
-![Wave 7 in progress: the Bard warns of the scale insect while pests close in on its towers](images/gameplay.png)
+![Wave 8 in progress: the Bard has turned orange, and its orange towers glow as pests close in](images/gameplay.png)
 
 The Research screen, where towers you use unlock upgrades:
 
@@ -50,6 +50,9 @@ The Research screen, where towers you use unlock upgrades:
 - **Colours decide damage.** The closer a tower's colour is to the creep's (by RGB distance), the harder it hits:
   from 1.5x for a match down to 0.5x. Hover a tower to see how it does against the wave, or a creep in the wave
   list to see which towers suit it. Creeps carry the shape of their colour too.
+- **The Bard changes colour** about every 20 seconds of a wave, among the colours you have unlocked. Towers of its
+  colour are in tune: they glow, show a `♪`, and get +25% damage and fire rate. The top bar shows the colour, the
+  next one and the time left. The colour holds while you build, so you can plan for what comes next.
 - **Creeps** are the pests that plague old wood:
 
   | Pest | Colour | Notes |

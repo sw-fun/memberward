@@ -4,6 +4,8 @@ use crate::creep::Kind;
 use crate::game::{Game, Phase, BLAST_SECS};
 use crate::grid::{Boost, CELL_PX, FLAME, GRID_H, GRID_W, SPAWNS};
 use crate::path;
+use crate::colour::mix;
+use crate::tune::TUNE_SECS;
 use crate::tower::{Family, Path, Tower};
 
 use web_sys::{CanvasRenderingContext2d, Path2d};
@@ -108,18 +110,40 @@ const BARD: [(&str, &str); 7] = [
     ("M16 31C18 26 26 26 29 30C28 36 20 39 17 36C15 35 15 33 16 31Z", "#c08345"),
 ];
 
+/// Which of those parts are bark: legs, crown, head and arms.
+const BARK: [usize; 4] = [0, 1, 2, 4];
+
 fn draw_bard(g: &Game, ctx: &CanvasRenderingContext2d) {
     let (x, y) = (FLAME.0 as f32 + 0.5, FLAME.1 as f32 + 0.5);
     // A soft light underneath keeps it easy to find.
     let glow = (g.time * 2.0).sin() * 0.05 + 0.75;
+    let (now, next) = (g.tune.now, g.tune.next);
+    let light = mix(now.ink(now.color()), next.ink(next.color()), g.tune.blend());
     circle(ctx, x, y, glow);
-    ctx.set_fill_style(&"rgba(255,224,130,0.20)".into());
+    ctx.set_global_alpha(0.32);
+    ctx.set_fill_style(&light.as_str().into());
     let _ = ctx.fill();
+    ctx.set_global_alpha(1.0);
+    // The ring runs down as the next colour nears.
+    let _ = ctx.begin_path();
+    let turn = std::f64::consts::TAU * (g.tune.left / TUNE_SECS) as f64;
+    let top = -std::f64::consts::FRAC_PI_2;
+    let _ = ctx.arc((x * CELL_PX).into(), (y * CELL_PX).into(), (0.86 * CELL_PX).into(), top, top + turn);
+    ctx.set_stroke_style(&light.as_str().into());
+    ctx.set_line_width(2.5);
+    let _ = ctx.stroke();
+    ctx.set_line_width(1.0);
+    let bark = mix(now.color(), next.color(), g.tune.blend());
     // Sways a little; feet stay on the cell.
     let sway = (g.time * 1.3).sin() * 0.02;
     boxed(ctx, (x + sway, y - 0.2), 1.45, 48.0, || {
-        for (d, color) in BARD {
-            fill_path(ctx, d, color);
+        for (i, (d, color)) in BARD.into_iter().enumerate() {
+            // Bark takes on the colour; robe and lute don't.
+            if BARK.contains(&i) {
+                fill_path(ctx, d, &mix(color, &bark, 0.5));
+            } else {
+                fill_path(ctx, d, color);
+            }
         }
         for ex in [21.6, 26.4] {
             let _ = ctx.begin_path();
@@ -296,7 +320,23 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
             stroke_rect(ctx, x, y, 1.0);
             ctx.set_line_width(1.0);
         }
+        let tuned = g.in_tune(t);
+        if tuned {
+            // A glow, and a note for those who can't tell the colour.
+            let color = t.family.ink(t.family.color());
+            ctx.save();
+            ctx.set_shadow_color(color);
+            ctx.set_shadow_blur(12.0 + 5.0 * (g.time as f64 * 4.0).sin());
+            ctx.set_stroke_style(&color.into());
+            ctx.set_line_width(2.0);
+            stroke_rect(ctx, x, y, 1.0);
+            ctx.restore();
+        }
         draw_tower(ctx, t);
+        if tuned {
+            let bob = (g.time * 4.0 + x as f32).sin() * 0.06;
+            text(ctx, "♪", x as f32 + 0.86, y as f32 + 0.3 + bob, 15.0, "#ffffff", true);
+        }
         // Upgrade pips: red along the left edge, blue along the right.
         for (path, px) in [(Path::Power, 0.06), (Path::Reach, 0.84)] {
             ctx.set_fill_style(&path.color().into());

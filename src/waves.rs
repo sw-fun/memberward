@@ -17,7 +17,7 @@ pub const SIDE_ENTRANCE_WAVE: u32 = 6;
 /// Creep hp grows a little faster every wave.
 pub fn wave_hp_mult(wave: u32) -> f32 {
     let w = wave as f32 - 1.0;
-    1.0 + 0.12 * w + 0.017 * w * w
+    1.0 + 0.12 * w + 0.0185 * w * w
 }
 
 /// Creeps also speed up from wave 6, by at most 30%.

@@ -54,6 +54,10 @@ impl Profile {
         l
     }
 
+    pub fn families(&self) -> Vec<Family> {
+        ALL_FAMILIES.into_iter().filter(|f| self.has_tower(*f)).collect()
+    }
+
     pub fn has_tower(&self, family: Family) -> bool {
         self.level() >= unlock_level(family)
     }

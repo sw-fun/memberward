@@ -26,7 +26,8 @@ fn spots() -> Vec<(usize, usize)> {
 
 /// Rough worth of a tower, for choosing what to buy.
 fn power(g: &Game, t: &Tower) -> f32 {
-    let s = g.tower_stats(t);
+    // The Bard's colour passes; judge a tower without it.
+    let s = g.untuned_stats(t);
     let h = &s.hit;
     let direct = h.dmg * s.rate * s.shots as f32 * (1.0 + 0.8 * h.splash + 0.35 * h.chain as f32);
     let dots = h.burn_dps * (1.0 + 0.8 * h.splash) + h.poison_cap.min(h.poison_dps * s.rate * 3.0);

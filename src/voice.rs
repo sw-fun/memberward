@@ -3,6 +3,7 @@
 
 use crate::creep::Kind;
 use crate::rng::Rng;
+use crate::tower::Family;
 use crate::waves;
 
 /// What just happened, or is about to.
@@ -15,6 +16,8 @@ pub enum Moment {
     /// A boss walked in.
     BossArrives,
     BossFalls,
+    /// The Bard took on this colour.
+    Tune(Family),
     /// A pest reached the Bard, who has this much health left.
     Hurt(i32),
     Won,
@@ -88,6 +91,19 @@ fn warning(kind: Kind) -> Line {
     })
 }
 
+/// Sung as the Bard takes on a colour.
+fn tune(family: Family) -> Line {
+    own(match family {
+        Family::White => "Now pale as birch I stand, in winter's light;\nSing with me, all ye towers clad in white.",
+        Family::Blue => "The evening's blue has settled in my grain;\nBlue towers, lift your voices in the strain.",
+        Family::Red => "My bark burns red as leaves when summer's fled;\nPlay louder, all ye towers robed in red.",
+        Family::Yellow => "A yellow morning wakes in every bough;\nYe yellow towers, strike the measure now.",
+        Family::Orange => "The orange of the harvest fills my crown;\nNow, orange towers, bring the vermin down.",
+        Family::Purple => "In purple dusk my branches find their song;\nYe purple towers, make the chorus strong.",
+        Family::Black => "As black as midnight's heart my timbers grow;\nBlack towers, let us play it deep and low.",
+    })
+}
+
 fn before(wave: u32, rng: &mut Rng) -> Line {
     let kinds = |w| waves::summary(w).into_iter().map(|(k, _)| k);
     let met = |k: Kind| (1..wave).any(|w| kinds(w).any(|m| m == k));
@@ -117,6 +133,7 @@ pub fn line(moment: Moment, rng: &mut Rng) -> Line {
         Moment::Before(wave) => before(wave, rng),
         Moment::BossArrives => *rng.choose(&BOSS_ARRIVES),
         Moment::BossFalls => BOSS_FALLS,
+        Moment::Tune(family) => tune(family),
         Moment::Hurt(..=5) => *rng.choose(&FAILING),
         Moment::Hurt(_) => *rng.choose(&HURT),
         Moment::Won => *rng.choose(&WON),
@@ -128,6 +145,7 @@ pub fn line(moment: Moment, rng: &mut Rng) -> Line {
 mod tests {
     use super::*;
     use crate::creep::DEFS;
+    use crate::tower::ALL_FAMILIES;
 
     #[test]
     fn boss_waves_always_get_a_warning() {
@@ -144,6 +162,13 @@ mod tests {
         assert_eq!(say(6), SIDE_GATE);
         assert_eq!(say(7), warning(Kind::Slate));
         assert_eq!(say(8), ELITES);
+    }
+
+    #[test]
+    fn tunes_name_their_colour() {
+        for f in ALL_FAMILIES {
+            assert!(tune(f).text.to_lowercase().contains(&f.name().to_lowercase()), "{f:?}");
+        }
     }
 
     #[test]
