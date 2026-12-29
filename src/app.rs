@@ -194,7 +194,8 @@ fn tower_extras(g: &Game, t: &Tower) -> Html {
     let kept: Vec<&str> = [Path::Power, Path::Reach].into_iter()
         .flat_map(|p| (1..=t.tiers[p as usize]).map(move |n| upgrades::upgrade(t.family, p, n).name))
         .collect();
-    let mut now: Vec<String> = t.temporary.iter().map(|c| format!("{} ({})", c.name(), c.desc())).collect();
+    let mut now: Vec<String> = t.temporary.iter()
+        .map(|(c, until)| format!("{} ({}, {:.0}s left)", c.name(), c.effect(), (until - g.time).ceil())).collect();
     if t.family == Family::Yellow && g.overcharge_until > g.time {
         now.push(format!("Overcharge (+50% dmg, {:.0}s left)", (g.overcharge_until - g.time).ceil()));
     }
@@ -282,7 +283,7 @@ fn tower_menu(g: &Game, t: &Tower, game: &Rc<RefCell<Game>>) -> Html {
     let h = if x < GRID_W / 2 { ("left", pct(x + 1, GRID_W)) } else { ("right", pct(GRID_W - x, GRID_W)) };
     // Cards in hand that this tower could take.
     let cards = ALL_CARDS.into_iter()
-        .filter(|c| c.needs_tower() && g.hand_cards.contains(c) && !t.temporary.contains(c))
+        .filter(|c| c.needs_tower() && g.hand_cards.contains(c))
         .map(|c| {
             let game = Rc::clone(game);
             html! {
@@ -785,18 +786,15 @@ impl Component for App {
             let buttons = cards.into_iter().map(|c| {
                 let game = Rc::clone(&game);
                 let n = g.hand_cards.iter().filter(|h| **h == c).count();
-                let wait = c.needs_wave() && g.phase == Phase::Build;
                 html! {
                     <button
                         class={if g.card_targeting == Some(c) { "btn card sel" } else { "btn card" }}
                         style={format!("border-color:{}", c.color())}
                         key={c.name()}
-                        disabled={wait}
                         onclick={Callback::from(move |_| game.borrow_mut().start_card(c))}
                     >
                         <b>{c.name()}{if n > 1 { format!(" ×{n}") } else { String::new() }}</b>
                         <small>{c.desc()}</small>
-                        if wait { <small>{"play it during a wave"}</small> }
                     </button>
                 }
             });
@@ -814,8 +812,8 @@ impl Component for App {
             all_now.push(format!("+{} gold per kill this wave", g.gold_bonus));
         }
         let cards_all = card_group(Group::Everything, "Everything at once · temporary", all_now);
-        let cards_tower = card_group(Group::Tower, "One tower · until the wave ends", g.towers.iter().flatten()
-            .flat_map(|t| t.temporary.iter().map(|c| format!("{} on {}", c.name(), t.family.name()))).collect());
+        let cards_tower = card_group(Group::Tower, "One tower · temporary", g.towers.iter().flatten()
+            .flat_map(|t| t.temporary.iter().filter_map(|(c, until)| left(&format!("{} on {}", c.name(), t.family.name()), *until))).collect());
         let cards_bard = card_group(Group::Bard, "The Bard", left("Lullaby", g.chill_flame_until).into_iter().collect());
 
         let tower_menu = g.selected_tower.filter(|_| g.over.is_none() && !self.ui.menu.get())

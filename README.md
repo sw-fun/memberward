@@ -133,10 +133,9 @@ The Research screen, where towers you use unlock upgrades:
 
 - **Cards**: you draw one each time you clear a wave. The sidebar groups them by what they act on:
   - **Everything at once**: Overcharge (Yellow towers), Frost Nova (all creeps), Gold Rush (all kills).
-  - **One tower**: Power Surge, Farsight, Haste and Gravity Well last until the wave ends. Played while building, they
-    last through the next wave. A tower can hold several different ones. Its menu has buttons for the cards you hold.
+  - **One tower**: Power Surge, Farsight and Haste, of which a tower holds one at a time, and Gravity Well. Its menu has
+    buttons for the cards you hold, and shows what is at work and for how long.
   - **The Bard**: Ballad heals it, Lullaby makes it slow the creeps near it.
-  - Timed cards only run down during waves.
 - Survive **20 waves** to win. `Space` starts the next wave, `T` turns the board, `M` mutes, `B` takes or drops the
   upgrade brush, `1` and `2` upgrade the selected tower, `Esc` cancels a selected tower, card, bomb or upgrade.
 

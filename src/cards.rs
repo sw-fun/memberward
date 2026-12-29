@@ -16,7 +16,7 @@ pub enum Card {
 pub enum Group {
     /// All creeps, all kills or all towers of a colour.
     Everything,
-    /// One chosen tower, for the rest of the wave.
+    /// One chosen tower, for a while.
     Tower,
     Bard,
 }
@@ -48,18 +48,36 @@ impl Card {
         }
     }
 
-    pub fn desc(self) -> &'static str {
+    /// How long it works, in seconds; none if it is instant or lasts for the
+    /// wave. For tuning the balance: the texts follow.
+    pub fn secs(self) -> Option<f32> {
+        match self {
+            Card::ChillFlame => Some(60.0),
+            Card::Overcharge => Some(45.0),
+            Card::PowerSurge | Card::Farsight | Card::Haste => Some(20.0),
+            Card::GravityWell => Some(12.0),
+            Card::FrostNova => Some(5.0),
+            Card::Kindling | Card::GoldRush => None,
+        }
+    }
+
+    /// What it does, without how long.
+    pub fn effect(self) -> &'static str {
         match self {
             Card::Kindling => "+5 Bard health",
-            Card::ChillFlame => "Bard slows nearby creeps 60s",
-            Card::Overcharge => "all Yellow towers +50% dmg 45s",
-            Card::PowerSurge => "+100% dmg this wave",
-            Card::Farsight => "+2 range this wave",
-            Card::Haste => "+100% fire rate this wave",
-            Card::FrostNova => "slow all creeps 5s",
-            Card::GravityWell => "halves nearby creeps' speed this wave",
+            Card::ChillFlame => "Bard slows nearby creeps",
+            Card::Overcharge => "all Yellow towers +50% dmg",
+            Card::PowerSurge => "+100% dmg",
+            Card::Farsight => "+2 range",
+            Card::Haste => "+100% fire rate",
+            Card::FrostNova => "slow all creeps",
+            Card::GravityWell => "aura slows creeps",
             Card::GoldRush => "+2 gold/kill this wave",
         }
+    }
+
+    pub fn desc(self) -> String {
+        self.secs().map_or(self.effect().into(), |s| format!("{} {s}s", self.effect()))
     }
 
     pub fn group(self) -> Group {
@@ -72,11 +90,6 @@ impl Card {
 
     pub fn needs_tower(self) -> bool {
         self.group() == Group::Tower
-    }
-
-    /// Of no use while there are no creeps.
-    pub fn needs_wave(self) -> bool {
-        self == Card::FrostNova
     }
 
     pub fn color(self) -> &'static str {

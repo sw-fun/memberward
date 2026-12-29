@@ -250,8 +250,8 @@ pub struct Tower {
     pub tiers: [u8; 2],
     /// Gold put in, for the sale price.
     pub spent: i32,
-    /// Cards on it until the wave is over.
-    pub temporary: Vec<Card>,
+    /// Cards at work on it, and until when.
+    pub temporary: Vec<(Card, f32)>,
 }
 
 impl Tower {
@@ -291,7 +291,7 @@ impl Tower {
                 }
             }
         }
-        for card in &self.temporary {
+        for (card, _) in &self.temporary {
             match card {
                 Card::PowerSurge => s.scale_dmg(2.0),
                 Card::Haste => s.rate *= 2.0,
