@@ -305,7 +305,7 @@ fn draw_targets(g: &Game, ctx: &CanvasRenderingContext2d) {
         for x in 0..GRID_W {
             if g.is_target(x, y) {
                 // Whole areas light up for blocks, so keep those calmer.
-                let (line, fill) = if g.pending_upgrade.is_some() || g.card_targeting.is_some() {
+                let (line, fill) = if g.pending_upgrade.is_some() || g.card_targeting.is_some() || g.pending_sell {
                     (3.0, 0.1 + 0.35 * on)
                 } else {
                     (1.5, 0.12 * on)
@@ -487,6 +487,15 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
 
     if g.armed() {
         draw_targets(g, ctx);
+    }
+
+    if g.pending_sell {
+        for t in g.towers.iter().flatten() {
+            let (x, y) = (t.cell.0 as f32 + 0.5, t.cell.1 as f32 + 0.72);
+            ctx.set_fill_style(&"rgba(20,16,14,0.8)".into());
+            cell_rect(ctx, t.cell.0, t.cell.1, 5.0);
+            text(ctx, &format!("+{}", t.sale_price()), x, y, 17.0, "#ffd54f", true);
+        }
     }
 
     for b in &g.bombs {
