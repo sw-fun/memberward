@@ -11,6 +11,7 @@ mod profile;
 mod render;
 mod rng;
 mod tower;
+mod tune;
 mod upgrades;
 mod voice;
 mod waves;

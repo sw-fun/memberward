@@ -486,7 +486,7 @@ impl Component for App {
                     })}
                 >
                     if g.profile.has_tower(f) {
-                        <b class="with-icon">{shape_icon(f, f.color(), 16)}{format!("{} ({}g)", f.name(), d.cost)}</b>
+                        <b class="with-icon">{shape_icon(f, f.color(), 16)}{format!("{} ({}g){}", f.name(), d.cost, if f == g.tune.now { " ♪" } else { "" })}</b>
                         <small>{d.desc}</small>
                     } else {
                         <b>{format!("🔒 {}", f.name())}</b>
@@ -703,7 +703,10 @@ impl Component for App {
                         <small>{format!(" · {} shade", t.shade().0)}</small>
                         <br />{tower_def(t.family).desc}
                         <br /><small>{format!("dmg {:.1} | {:.1}/s | range {:.1}", stats.hit.dmg, stats.rate, stats.range)}</small>
-                        <br />{matchups(t.shade().1, next)}
+                        if g.in_tune(t) {
+                            <div class="in-tune">{"♪ In tune with the Bard: +25% damage and fire rate"}</div>
+                        }
+                        {matchups(t.shade().1, next)}
                         {match fit {
                             Some(Ok(())) => html! { <div class="tip-go">{"Click to upgrade this tower"}</div> },
                             Some(Err(why)) => html! { <div class="tip-no">{why}</div> },
@@ -727,13 +730,15 @@ impl Component for App {
                 html! {
                     <>
                     <div class="bard">
-                        <img src="art/bard-standing.webp" alt="" height="150" />
+                        <img src="art/bard-standing.webp" alt="" height="150"
+                            style={format!("filter:drop-shadow(0 0 7px {})", g.tune.now.ink(g.tune.now.color()))} />
                         <div>
                             <b>{"The Bard"}</b>
                             <br />{format!("Health {hp} of {BARD_MAX_HP}")}
                             <i class="bar"><i style={format!("width:{}%", hp * 100 / BARD_MAX_HP)}></i></i>
                             {format!("Mood: {}", g.bard_mood())}
                             <br />{"Status: Standing"}
+                            <br />{format!("Colour: {}, then {}", g.tune.now.name(), g.tune.next.name())}
                             <br /><small>{"Click for a song"}</small>
                         </div>
                     </div>
@@ -830,6 +835,14 @@ impl Component for App {
                     <span class="gold">{format!("⛏ {}", g.gold)}</span>
                     <span class="wave">{format!("🌊 {}/{}", g.wave.max(1), crate::waves::WIN_WAVE)}</span>
                     <span>{format!("💀 {}", g.kills)}</span>
+                    <span class="tune" title={format!(
+                        "The Bard is {now}: {now} towers get +25% damage and fire rate. {next} is next. The colour only moves on during waves.",
+                        now = g.tune.now.name(), next = g.tune.next.name()
+                    )}>
+                        {"♪ "}{shape_icon(g.tune.now, g.tune.now.color(), 22)}
+                        <small>{" → "}</small>{shape_icon(g.tune.next, g.tune.next.color(), 15)}
+                        <small>{format!(" {}s", g.tune.left.ceil())}</small>
+                    </span>
                     <span>{if g.phase == Phase::Build { "BUILD" } else { "COMBAT" }}</span>
                     <button class="btn accent" disabled={g.phase != Phase::Build || g.over.is_some()}
                         onclick={Callback::from({

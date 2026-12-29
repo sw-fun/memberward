@@ -13,6 +13,13 @@ pub fn distance(a: &str, b: &str) -> f32 {
     (sum / 3.0).sqrt()
 }
 
+/// `a` with a share `t` of `b` mixed in.
+pub fn mix(a: &str, b: &str, t: f32) -> String {
+    let (a, b) = (rgb(a), rgb(b));
+    let c = |i: usize| ((a[i] + (b[i] - a[i]) * t) * 255.0).round() as u8;
+    format!("#{:02x}{:02x}{:02x}", c(0), c(1), c(2))
+}
+
 /// Damage multiplier: 1.5 for a close match, falling to 0.5 for far colours.
 pub fn match_mult(tower: &str, creep: &str) -> f32 {
     (1.65 - 2.0 * distance(tower, creep)).clamp(0.5, 1.5)
@@ -21,6 +28,13 @@ pub fn match_mult(tower: &str, creep: &str) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mixing_goes_from_one_colour_to_the_other() {
+        assert_eq!(mix("#102030", "#ffffff", 0.0), "#102030");
+        assert_eq!(mix("#102030", "#ffffff", 1.0), "#ffffff");
+        assert_eq!(mix("#000000", "#ffffff", 0.5), "#808080");
+    }
 
     #[test]
     fn closer_colours_hit_harder() {

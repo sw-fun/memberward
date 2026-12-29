@@ -41,6 +41,8 @@ This is the design outline. The [README](../README.md) has the current rules and
      lanternfly, scale insect, and a termite queen as boss. No birds, mammals or lizards.
 
 4. **The Bard**
+   - Changes colour every 20 seconds of combat, among the unlocked ones, each once before any repeats.
+     Towers of that colour get +25% damage and fire rate.
    - Speaks in bubbles: original couplets that hint at the next wave, and lines from Shakespeare.
    - 20 HP. Creeps reaching it deal damage.
    - Refill via **store purchase** or a **card**.

@@ -5,6 +5,7 @@ use crate::path;
 use crate::profile::{Lock, Profile};
 use crate::rng::Rng;
 use crate::tower::{tower_def, Buff, Family, Hit, Path, Proj, Stats, Tower};
+use crate::tune::{Tune, TUNE_BOOST};
 use crate::upgrades::{self, TIERS};
 use crate::voice::{self, Line, Moment};
 use crate::waves::{self, Spawn, SIDE_ENTRANCE_WAVE};
@@ -38,6 +39,12 @@ pub struct Bomb {
 
 /// How long the Bard's words stay up, in seconds.
 const SPEECH_SECS: f32 = 9.0;
+/// The same during a wave, when there is more to watch.
+const COMBAT_SPEECH_SECS: f32 = 4.5;
+/// How much longer the bubble stays once a wave starts.
+const SPEECH_TAIL_SECS: f32 = 1.5;
+/// How often a change of colour comes with a verse.
+const TUNE_VERSE_CHANCE: f32 = 0.35;
 
 pub struct FloatText {
     pub x: f32,
@@ -116,6 +123,8 @@ pub struct Game {
     pub spawn_edges: [usize; 2],
     /// The Bard's latest words and when the bubble goes away.
     pub speech: (Line, f32),
+    /// The Bard's colour, and the one to follow.
+    pub tune: Tune,
     /// Picks the Bard's words, apart from `rng` so that they never change a game.
     voice_rng: Rng,
 }
@@ -137,6 +146,7 @@ impl Game {
         let mut game = Game {
             speech: (voice::line(Moment::Start, &mut voice_rng), SPEECH_SECS * 2.0),
             voice_rng,
+            tune: Tune::new(seed ^ 0x7E11, &profile.families()),
             profile,
             profile_dirty: false,
             notices: Vec::new(),
@@ -188,7 +198,8 @@ impl Game {
     }
 
     fn say(&mut self, moment: Moment) {
-        self.speech = (voice::line(moment, &mut self.voice_rng), self.time + SPEECH_SECS);
+        let secs = if self.phase == Phase::Combat { COMBAT_SPEECH_SECS } else { SPEECH_SECS };
+        self.speech = (voice::line(moment, &mut self.voice_rng), self.time + secs);
     }
 
     /// The Bard's words while the bubble is up. It stays out of the way of
@@ -218,6 +229,7 @@ impl Game {
         self.phase = Phase::Combat;
         self.spawn_queue = waves::composition(self.wave);
         self.banner = Some((format!("Wave {}", self.wave), self.time + 2.5));
+        self.speech.1 = self.speech.1.min(self.time + SPEECH_TAIL_SECS);
     }
 
     /// Entrances of the wave being built for or fought: the main one, then the
@@ -267,6 +279,15 @@ impl Game {
         }
 
         self.update_bombs();
+
+        // The colour holds while building, so waiting for a good one is no use.
+        if self.phase == Phase::Combat
+            && self.tune.advance(dt, &self.profile.families())
+            && self.time >= self.speech.1
+            && self.voice_rng.chance(TUNE_VERSE_CHANCE)
+        {
+            self.say(Moment::Tune(self.tune.now));
+        }
 
         if self.phase == Phase::Combat {
             for s in self.spawn_queue.iter_mut() {
@@ -606,8 +627,23 @@ impl Game {
         boosts
     }
 
-    /// A tower's stats with upgrades, buffs and boost tiles.
+    /// Whether a tower has the Bard's colour.
+    pub fn in_tune(&self, t: &Tower) -> bool {
+        t.family == self.tune.now
+    }
+
+    /// A tower's stats right now, with the Bard's colour counted in.
     pub fn tower_stats(&self, t: &Tower) -> Stats {
+        let mut s = self.untuned_stats(t);
+        if self.in_tune(t) {
+            s.scale_dmg(TUNE_BOOST);
+            s.rate *= TUNE_BOOST;
+        }
+        s
+    }
+
+    /// A tower's stats with upgrades, buffs and boost tiles.
+    pub fn untuned_stats(&self, t: &Tower) -> Stats {
         let mut s = t.stats(self.time);
         for b in self.tower_boosts(t) {
             let family = match b {
@@ -1742,6 +1778,23 @@ mod tests {
 
     fn tiers(g: &Game) -> [u8; 2] {
         g.towers[0].as_ref().unwrap().tiers
+    }
+
+    #[test]
+    fn the_bards_colour_boosts_matching_towers_and_waits_while_building() {
+        let mut g = with_tower(Profile::maxed(), Family::Red);
+        let t = g.towers.iter().flatten().next().unwrap().clone();
+        (g.tune.now, g.tune.next) = (Family::Blue, Family::Red);
+        let plain = g.tower_stats(&t);
+        wait(&mut g, 60.0);
+        assert_eq!(g.tune.now, Family::Blue, "changed while building");
+        g.next_wave();
+        g.tune.left = 0.01;
+        g.update(0.05);
+        let tuned = g.tower_stats(&t);
+        assert_eq!(g.tune.now, Family::Red);
+        assert!((tuned.hit.dmg / plain.hit.dmg - TUNE_BOOST).abs() < 1e-4);
+        assert!((tuned.rate / plain.rate - TUNE_BOOST).abs() < 1e-4);
     }
 
     #[test]
