@@ -11,6 +11,9 @@ pub struct Spawn {
     pub elite: bool,
 }
 
+/// First wave that also uses the side entrance.
+pub const SIDE_ENTRANCE_WAVE: u32 = 6;
+
 /// Creep hp grows a little faster every wave.
 pub fn wave_hp_mult(wave: u32) -> f32 {
     let w = wave as f32 - 1.0;

@@ -349,7 +349,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
         }
     }
 
-    for c in g.creeps.iter().flatten() {
+    for (cid, c) in g.creeps.iter().enumerate().filter_map(|(i, c)| Some((i, c.as_ref()?))) {
         let r = c.kind.radius();
         if let Some((tx, ty)) = c.attacking {
             ctx.set_stroke_style(&"#ff5252".into());
@@ -360,10 +360,23 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
             ctx.set_fill_style(&"#ffd54f".into());
             let _ = ctx.fill();
         }
+        let dark = c.kind.family() == Family::Black;
+        let line = if dark { Family::Black.edge() } else { c.kind.color() };
+        boxed(ctx, (c.x, c.y), r * 48.0 / 14.0, 48.0, || {
+            // Pests waddle as they walk.
+            let _ = ctx.translate(24.0, 24.0);
+            let _ = ctx.rotate(((g.time * 9.0 + cid as f32).sin() * 0.12).into());
+            let _ = ctx.translate(-24.0, -24.0);
+            stroke_path(ctx, c.kind.legs(), line, 2.5);
+            fill_path(ctx, c.kind.wings(), c.kind.color());
+            stroke_path(ctx, c.kind.wings(), if dark { line } else { "rgba(20,16,14,0.7)" }, 1.5);
+        });
+        ctx.set_line_width(1.0);
         circle(ctx, c.x, c.y, r);
         ctx.set_fill_style(&c.kind.color().into());
         let _ = ctx.fill();
-        let dark = c.kind.family() == Family::Black;
+        ctx.set_stroke_style(&"rgba(20,16,14,0.7)".into());
+        let _ = ctx.stroke();
         if dark {
             ctx.set_stroke_style(&Family::Black.edge().into());
             let _ = ctx.stroke();

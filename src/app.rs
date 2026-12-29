@@ -5,13 +5,14 @@ use wasm_bindgen::{prelude::Closure, JsCast};
 use web_sys::{HtmlCanvasElement, KeyboardEvent, MouseEvent};
 use yew::prelude::*;
 
-use crate::creep::{self, colour_mult};
+use crate::creep::{self, colour_mult, Kind};
 use crate::game::{BARD_MAX_HP, Game, Phase, Slot, UpgradeState, BOMB_COST};
 use crate::grid::{Boost, Piece, ALL_BOOSTS, CANVAS_PX, CELL_PX, FLAME, GRID_H, GRID_W};
 use crate::profile::{unlock_level, xp_for_level, Lock, Profile};
 use crate::render;
 use crate::tower::{tower_def, Family, Path, Tower, ALL_FAMILIES};
 use crate::upgrades::{self, TIERS};
+use crate::voice::Line;
 
 pub enum Msg {
     Frame,
@@ -191,6 +192,16 @@ fn research_view(g: &Game, pick: &Callback<(Family, Path, u8)>) -> Html {
     }
 }
 
+/// The Bard's words, with the play they are from if they are borrowed.
+fn words(l: Line) -> Html {
+    html! {
+        <>
+            <span class="verse">{l.text}</span>
+            {for l.play.map(|p| html! { <small>{format!("Shakespeare, {p}")}</small> })}
+        </>
+    }
+}
+
 /// Copyright, license, repository and where this build came from (build.rs).
 fn footer() -> Html {
     let sep = || html! { <span class="sep">{"·"}</span> };
@@ -257,6 +268,20 @@ fn boost_mark(b: Boost, color: &'static str) -> Html {
             </svg>
         },
         None => html! { {b.letter()} },
+    }
+}
+
+/// A pest as drawn on the board, with its family's shape on the body.
+fn pest_icon(k: Kind) -> Html {
+    let (color, f) = (k.color(), k.family());
+    let line = if f == Family::Black { f.edge() } else { color };
+    html! {
+        <svg class="shape" viewBox="-3 -5 54 60" width="22" height="24">
+            <path d={k.legs()} fill="none" stroke={line} stroke-width="3" />
+            <path d={k.wings()} fill={color} stroke={f.edge()} stroke-width="1.5" />
+            <circle cx="24" cy="24" r="14" fill={color} stroke={f.edge()} stroke-width="1.5" />
+            <path transform="translate(14.4 14.4) scale(0.8)" d={f.shape()} fill={f.edge()} fill-opacity="0.75" />
+        </svg>
     }
 }
 
@@ -600,8 +625,8 @@ impl Component for App {
                 .map(|(f, m)| format!("{} x{m:.1}", f.name()))
                 .collect();
             html! {
-                <span class="creep" title={format!("Damage from new towers, best first: {}", best.join(", "))}>
-                    <i style={format!("background:{}", kind.color())}>{shape_icon(kind.family(), kind.color(), 14)}</i>
+                <span class="creep" title={format!("{}. Damage from new towers, best first: {}", kind.colour_name(), best.join(", "))}>
+                    <i>{pest_icon(kind)}</i>
                     {format!("{} {}", n, kind.name())}
                 </span>
             }
@@ -700,6 +725,7 @@ impl Component for App {
             let bard = ((x, y) == FLAME).then(|| {
                 let hp = g.flame_hp.max(0);
                 html! {
+                    <>
                     <div class="bard">
                         <img src="art/bard-standing.webp" alt="" height="150" />
                         <div>
@@ -711,6 +737,8 @@ impl Component for App {
                             <br /><small>{"Click for a song"}</small>
                         </div>
                     </div>
+                    <div class="last-words">{words(g.speech.0)}</div>
+                    </>
                 }
             });
             if boosts.is_empty() && tower.is_none() && bomb.is_none() && bard.is_none() {
@@ -734,6 +762,13 @@ impl Component for App {
                 {boost_tip(&boosts)}
             </div> })
         });
+
+        // The bubble gives way to the mouse, so the cells under it stay usable.
+        // Hovering the Bard shows its last words in the tooltip instead.
+        let under = |(x, y): (usize, usize)| {
+            (x, y) == FLAME || (y + 6 >= FLAME.1 && y < FLAME.1 && x.abs_diff(FLAME.0) <= 7)
+        };
+        let bubble = g.bubble().filter(|_| g.over.is_some() || !g.ghost.is_some_and(under));
 
         // Says what the board is waiting for. It moves out of the way of the mouse.
         let mode = g.mode_text().map(|t| {
@@ -851,6 +886,7 @@ impl Component for App {
                     oncontextmenu={on_ctx}
                 ></canvas>
                 {mode.unwrap_or_default()}
+                {for bubble.map(|l| html! { <div class="bubble">{words(l)}</div> })}
                 {board_tip.unwrap_or_default()}
                 <div class="notices">{for g.notices.iter().map(|n| html! { <div>{&n.0}</div> })}</div>
                 {over_btn.unwrap_or_default()}

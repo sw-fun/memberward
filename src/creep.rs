@@ -48,16 +48,50 @@ impl Kind {
         }
     }
 
+    /// Wings, caps or shell, in a 48 by 48 box. They show around the round
+    /// body, which has a radius of 14 and carries the family's shape.
+    pub fn wings(self) -> &'static str {
+        match self {
+            Kind::White => "M17 13C17 4 31 4 31 13Z",
+            Kind::Red => "M10 17L1 9L13 12L14 1L22 11L33 1L33 12L47 11L38 20L47 31L36 33L36 46L26 37L15 47L14 35L1 36L11 27Z",
+            Kind::Blue => "M21 18L3 3L0 25L13 30L5 44L22 37ZM27 18L45 3L48 25L35 30L43 44L26 37Z",
+            Kind::Yellow => "M12 28L24 48L36 28Z",
+            Kind::Orange => "M0 17C0 4 20 4 20 17ZM28 13C28 0 48 0 48 13ZM29 46C29 34 48 34 48 46ZM1 42C1 32 17 32 17 42Z",
+            Kind::Purple => "M20 12L24 0L28 12ZM19 17C2 14 0 30 5 45L21 37ZM29 17C46 14 48 30 43 45L27 37Z",
+            Kind::Slate => "M24 4C41 4 47 15 47 26C47 39 37 46 24 46C11 46 1 39 1 26C1 15 7 4 24 4Z",
+            Kind::Boss => "M13 11L10 -2L18 5L24 -4L30 5L38 -2L35 11ZM11 29C5 46 14 54 24 54C34 54 43 46 37 29Z",
+        }
+    }
+
+    /// Legs, feelers and threads, drawn as lines in the same box.
+    pub fn legs(self) -> &'static str {
+        match self {
+            Kind::White => "M12 17L3 11M10 24H0M12 31L3 38M36 17L45 11M38 24H48M36 31L45 38M20 7L15 0M28 7L33 0",
+            Kind::Red => "",
+            Kind::Blue => "M21 11L15 2M27 11L33 2",
+            Kind::Yellow => "M12 27L2 16L4 42M36 27L46 16L44 42M20 11L16 1M28 11L32 1",
+            Kind::Orange => "M10 17L16 22M38 13L32 18M38 34L32 30M9 32L15 29",
+            Kind::Purple => "M12 20L4 12M36 20L44 12",
+            Kind::Slate => "M24 4V11M9 11L14 16M39 11L34 16M9 40L14 34M39 40L34 34M24 46V38",
+            Kind::Boss => "M12 17L2 11M10 24H-2M12 31L1 37M36 17L46 11M38 24H50M36 31L47 37",
+        }
+    }
+
+    /// The colour's name, for tooltips.
+    pub fn colour_name(self) -> &'static str {
+        if self == Kind::Slate { "Slate" } else { self.family().name() }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
-            Kind::White => "White creep",
-            Kind::Red => "Red creep",
-            Kind::Blue => "Blue creep",
-            Kind::Yellow => "Yellow creep",
-            Kind::Orange => "Orange creep",
-            Kind::Purple => "Purple creep",
-            Kind::Slate => "Slate shell",
-            Kind::Boss => "Black boss",
+            Kind::White => "Termite",
+            Kind::Red => "Fire blight",
+            Kind::Blue => "Winter moth",
+            Kind::Yellow => "Leafhopper",
+            Kind::Orange => "Honey fungus",
+            Kind::Purple => "Lanternfly",
+            Kind::Slate => "Scale insect",
+            Kind::Boss => "Termite queen",
         }
     }
 }

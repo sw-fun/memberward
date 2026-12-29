@@ -37,7 +37,11 @@ This is the design outline. The [README](../README.md) has the current rules and
    - Damage depends on the RGB distance between the tower's shade and the creep's colour.
    - Periodic **bosses**: big HP, and every hit does less.
 
+   - Pests of old wood, one per colour: termite, fire blight, winter moth, leafhopper, honey fungus,
+     lanternfly, scale insect, and a termite queen as boss. No birds, mammals or lizards.
+
 4. **The Bard**
+   - Speaks in bubbles: original couplets that hint at the next wave, and lines from Shakespeare.
    - 20 HP. Creeps reaching it deal damage.
    - Refill via **store purchase** or a **card**.
 
