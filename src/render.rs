@@ -84,6 +84,33 @@ fn draw_entrances(g: &Game, ctx: &CanvasRenderingContext2d) {
     }
 }
 
+/// Blinks the squares the current mode can be used on in green, and dims
+/// towers that can't take the picked upgrade.
+fn draw_targets(g: &Game, ctx: &CanvasRenderingContext2d) {
+    let on = (g.time * 6.0).sin() * 0.5 + 0.5;
+    for y in 0..GRID_H {
+        for x in 0..GRID_W {
+            if g.is_target(x, y) {
+                // Whole areas light up for blocks, so keep those calmer.
+                let (line, fill) = if g.pending_upgrade.is_some() || g.card_targeting.is_some() {
+                    (3.0, 0.1 + 0.35 * on)
+                } else {
+                    (1.5, 0.12 * on)
+                };
+                ctx.set_fill_style(&format!("rgba(105,240,120,{fill:.2})").into());
+                cell_rect(ctx, x, y, 1.5);
+                ctx.set_stroke_style(&format!("rgba(105,240,120,{:.2})", 0.35 + 0.65 * on).into());
+                ctx.set_line_width(line);
+                stroke_rect(ctx, x, y, 1.5);
+                ctx.set_line_width(1.0);
+            } else if g.pending_upgrade.is_some() && g.grid.get(x, y).map(|c| c.tower.is_some()).unwrap_or(false) {
+                ctx.set_fill_style(&"rgba(20,16,14,0.6)".into());
+                cell_rect(ctx, x, y, 1.5);
+            }
+        }
+    }
+}
+
 pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
     ctx.set_fill_style(&"#1a1512".into());
     let _ = ctx.fill_rect(0.0, 0.0, (GRID_W as f32 * CELL_PX).into(), (GRID_H as f32 * CELL_PX).into());
@@ -174,7 +201,9 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
             ctx.set_fill_style(&"rgba(255,255,255,0.07)".into());
             let _ = ctx.fill();
             ctx.set_stroke_style(&tower_def(t.family).family.color().into());
-            stroke_rect(ctx, x, y, 0.0);
+            ctx.set_line_width(3.0);
+            stroke_rect(ctx, x, y, 1.0);
+            ctx.set_line_width(1.0);
         }
         ctx.set_fill_style(&t.family.color().into());
         circle(ctx, x as f32 + 0.5, y as f32 + 0.5, 0.3);
@@ -198,6 +227,10 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
             circle(ctx, x as f32 + 0.5, y as f32 + 0.08, 0.08);
             let _ = ctx.fill();
         }
+    }
+
+    if g.armed() {
+        draw_targets(g, ctx);
     }
 
     for b in &g.bombs {
@@ -297,12 +330,6 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
 
     if g.phase == Phase::Build && g.wave == 0 {
         text(ctx, "Buy a piece, place it, add towers, then NEXT WAVE", 10.5, 3.2, 16.0, "#e8dcc8", true);
-    }
-    if g.pending_bomb {
-        text(ctx, "Click a block or tower to bomb that square", 10.5, 2.0, 15.0, "#ff8a65", true);
-    }
-    if g.card_targeting.is_some() {
-        text(ctx, "Click a tower to target the card", 10.5, 2.0, 15.0, "#ffd54f", true);
     }
     if let Some((banner, until)) = &g.banner {
         if g.time < *until {

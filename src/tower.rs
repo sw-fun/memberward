@@ -22,6 +22,11 @@ pub const ALL_FAMILIES: [Family; 7] = [
 ];
 
 impl Family {
+    /// "a" or "an", to go before the name.
+    pub fn article(self) -> &'static str {
+        if self.name().starts_with(['A', 'E', 'I']) { "an" } else { "a" }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Family::Normal => "Normal",
