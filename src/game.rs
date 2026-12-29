@@ -42,14 +42,14 @@ pub struct Bomb {
 const MAX_STEP: f32 = 0.05;
 /// Speeds to choose from.
 pub const SPEEDS: [f32; 4] = [0.5, 1.0, 2.0, 4.0];
-/// Squares the Bard can walk in a wave.
+/// Steps the Bard can walk in a wave. Striding over a block is one step.
 pub const WALK_STEPS: u16 = 3;
 /// Seconds between those steps, and how long each takes to show.
 const STEP_SECS: f32 = 2.5;
 const STRIDE_SECS: f32 = 1.2;
 
-/// Squares the Bard can cover in a climb, walls included.
-const CLIMB_REACH: i32 = 4;
+/// Why there is no square to walk to.
+const WALLED_IN: &str = "Walled in: the Bard strides over one block, but not over two in a row.";
 
 /// How long the board takes to turn, in seconds.
 pub const TURN_SECS: f32 = 0.7;
@@ -245,8 +245,12 @@ impl Game {
         if self.grid.view != self.wave_view() {
             return; // the goal is in the view of the wave
         }
+        if !self.pending_walk && self.goal.is_none() {
+            return;
+        }
+        let steps = path::stride_flow(&self.grid, self.grid.bard);
         if self.pending_walk {
-            for (i, &d) in self.dist.iter().enumerate() {
+            for (i, &d) in steps.iter().enumerate() {
                 let c = (i % crate::grid::GRID_W, i / crate::grid::GRID_W);
                 if (1..=WALK_STEPS).contains(&d) && self.grid.bard_fits(c) {
                     self.walk_cells.push(c);
@@ -254,7 +258,7 @@ impl Game {
             }
         }
         if let Some(goal) = self.goal {
-            if self.dist[goal.1 * crate::grid::GRID_W + goal.0] > WALK_STEPS {
+            if steps[goal.1 * crate::grid::GRID_W + goal.0] > WALK_STEPS {
                 self.goal = None;
                 let (x, y) = self.grid.bard;
                 self.float(x as f32 + 0.5, y as f32, "My way is barred!".into(), "#ff8a65");
@@ -631,6 +635,9 @@ impl Game {
                 }
             }
             if cur == path::INF {
+                // Protected shapes hold until there is nothing else to break,
+                // or a sealed Bard would leave the wave without an end.
+                let spare = self.grid.pieces.iter().any(|p| !p.protected && !p.cells.is_empty());
                 let mut target = None;
                 for (dx, dy) in [(1i32, 0), (-1, 0), (0, 1), (0, -1)] {
                     let nx = cx as i32 + dx;
@@ -641,7 +648,7 @@ impl Game {
                     let (nx, ny) = (nx as usize, ny as usize);
                     if let Some(cell) = self.grid.get(nx, ny) {
                         if let Some(pid) = cell.piece {
-                            if !self.grid.pieces[pid].protected {
+                            if !(spare && self.grid.pieces[pid].protected) {
                                 target = Some((nx, ny));
                                 break;
                             }
@@ -674,7 +681,7 @@ impl Game {
                 } else {
                     let mut nearest: Option<((f32, f32), f32)> = None;
                     for piece in self.grid.pieces.iter() {
-                        if piece.protected {
+                        if spare && piece.protected {
                             continue;
                         }
                         for &(x, y) in &piece.cells {
@@ -744,7 +751,8 @@ impl Game {
             if self.goal == Some(next) {
                 self.goal = None;
             }
-            self.step_to(next, false);
+            let (x, y) = self.grid.bard;
+            self.step_to(next, x.abs_diff(next.0) + y.abs_diff(next.1) > 1);
         } else {
             self.goal = None;
         }
@@ -761,6 +769,11 @@ impl Game {
             self.turn();
         }
         self.selected_tower = None;
+        if self.walk_barred().is_some() {
+            self.notify(WALLED_IN.into());
+            self.hear(Sound::Refused);
+            return;
+        }
         self.pending_walk = true;
         self.recompute();
     }
@@ -773,8 +786,38 @@ impl Game {
     /// Cells from the Bard to its goal, both included.
     pub fn walk_route(&self) -> Vec<(usize, usize)> {
         let Some(goal) = self.goal else { return Vec::new() };
+        path::stride_route(&self.grid, self.grid.bard, goal)
+    }
+
+    /// No creep of the next wave can walk to the goal, so they will attack shapes.
+    pub fn goal_is_sealed(&self) -> bool {
+        let Some(goal) = self.goal else { return false };
         let dist = path::flow_to(&self.grid, goal);
-        path::route(&self.grid, &dist, self.grid.bard).unwrap_or_default()
+        self.entrances().into_iter().all(|e| dist[SPAWNS[e].1 * crate::grid::GRID_W + SPAWNS[e].0] == path::INF)
+    }
+
+    /// Why the Bard can't be sent for a walk now, if it can't.
+    pub fn walk_barred(&self) -> Option<&'static str> {
+        if self.over.is_some() {
+            return Some("The game is over.");
+        }
+        if self.phase != Phase::Build {
+            return Some(if self.goal.is_some() {
+                "It is on its walk now. Choose the next one when this wave is over."
+            } else {
+                "A walk is chosen between waves. Wait until this wave is over."
+            });
+        }
+        // The board turns to the wave's view before the choice.
+        if self.grid.view != self.wave_view() {
+            return None;
+        }
+        let steps = path::stride_flow(&self.grid, self.grid.bard);
+        let any = steps.iter().enumerate().any(|(i, d)| {
+            (1..=WALK_STEPS).contains(d)
+                && self.grid.bard_fits((i % crate::grid::GRID_W, i / crate::grid::GRID_W))
+        });
+        (!any).then_some(WALLED_IN)
     }
 
     /// Steps the nearest creep would need to a cell, counting those yet to come.
@@ -786,24 +829,17 @@ impl Game {
         here.chain(coming.map(|e| at(SPAWNS[e]))).min().unwrap_or(0)
     }
 
-    /// Once a wave, a Bard under attack climbs over a wall near it, if that
-    /// takes it further from the creeps.
+    /// Once a wave, a Bard under attack strides over a block next to it, if
+    /// that takes it further from the creeps.
     fn climb(&mut self) {
         if self.climbed_from.is_some() || self.flame_hp <= 0 {
             return;
         }
         let (x, y) = self.grid.bard;
-        let over = [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)].into_iter().filter_map(|(dx, dy)| {
-            let cell = |n: i32| ((x as i32 + n * dx) as usize, (y as i32 + n * dy) as usize);
-            let walled = |n: i32| {
-                let (x, y) = cell(n);
-                self.grid.get(x, y).is_some_and(|c| c.piece.is_some())
-            };
-            // The first wall this way, and the first cell beyond it.
-            let wall = (1..=CLIMB_REACH).find(|&n| walled(n))?;
-            let to = (wall..=CLIMB_REACH).find(|&n| !walled(n)).map(cell)?;
-            self.grid.bard_fits(to).then(|| (to, self.safety(to)))
-        });
+        let over = path::strides(&self.grid, (x, y))
+            .into_iter()
+            .filter(|&c| x.abs_diff(c.0) + y.abs_diff(c.1) > 1 && self.grid.bard_fits(c))
+            .map(|to| (to, self.safety(to)));
         let Some((to, safe)) = over.max_by_key(|c| c.1) else { return };
         if safe > self.safety((x, y)).saturating_add(2) {
             self.climbed_from = Some([self.grid.bard, self.grid.other_bard]);
@@ -2414,13 +2450,67 @@ mod tests {
     }
 
     #[test]
-    fn a_walled_off_goal_is_dropped() {
+    fn the_bard_strides_over_one_block_but_not_two() {
         let mut g = Game::new(3);
-        g.goal = Some((13, 10));
+        // One block to the right, two to the left.
+        wall(&mut g, &[(11, 10), (9, 10), (8, 10)]);
+        g.goal = Some((12, 10));
         g.recompute();
-        assert!(g.goal.is_some());
+        assert_eq!(g.walk_route(), [(10, 10), (12, 10)], "one step over the block");
+        g.goal = Some((7, 10));
+        g.recompute();
+        assert_eq!(g.goal, None, "around it is more than 3 steps");
+        // A second block behind the first bars the way.
+        g.goal = Some((12, 10));
         wall(&mut g, &[(12, 10)]);
-        assert!(g.goal.is_none());
+        assert_eq!(g.goal, None);
+    }
+
+    #[test]
+    fn the_bard_walks_into_a_sealed_pocket_and_creeps_attack_the_shapes() {
+        let mut g = Game::new(3);
+        // A ring of blocks around (12, 10).
+        let ring: Vec<_> = (11..=13).flat_map(|x| (9..=11).map(move |y| (x, y))).filter(|&c| c != (12, 10)).collect();
+        wall(&mut g, &ring);
+        g.choose_walk();
+        assert!(g.is_target(12, 10));
+        click_cell(&mut g, 12, 10);
+        assert!(g.goal_is_sealed());
+        g.next_wave();
+        wait(&mut g, 2.0);
+        assert_eq!(g.grid.bard, (12, 10));
+        wait(&mut g, 25.0);
+        assert!(g.grid.pieces.iter().any(|p| p.hp < p.max_hp) || ring.iter().any(|&(x, y)| !g.grid.blocked(x, y)));
+    }
+
+    #[test]
+    fn creeps_break_protected_shapes_when_nothing_else_is_left() {
+        let mut g = Game::new(3);
+        wall(&mut g, &[(9, 10), (11, 10), (10, 9), (10, 11)]);
+        for p in &mut g.grid.pieces {
+            p.protected = true;
+        }
+        g.next_wave();
+        wait(&mut g, 90.0);
+        assert!(g.phase == Phase::Build && g.flame_hp < BARD_MAX_HP, "the wave never ends");
+    }
+
+    #[test]
+    fn the_menu_knows_why_there_is_no_walk() {
+        let mut g = Game::new(3);
+        assert_eq!(g.walk_barred(), None);
+        // Two rings of blocks: too thick to stride over.
+        let rings: Vec<_> = (8..=12).flat_map(|x| (8..=12).map(move |y| (x, y))).filter(|&c| c != FLAME).collect();
+        wall(&mut g, &rings);
+        assert_eq!(g.walk_barred(), Some(WALLED_IN));
+        g.choose_walk();
+        assert!(!g.pending_walk);
+        let mut g = Game::new(3);
+        g.goal = Some((12, 10));
+        g.next_wave();
+        assert!(g.walk_barred().unwrap().contains("on its walk"));
+        g.goal = None;
+        assert!(g.walk_barred().unwrap().contains("between waves"));
     }
 
     #[test]
@@ -2445,10 +2535,11 @@ mod tests {
     }
 
     #[test]
-    fn the_bard_climbs_a_thick_wall_a_step_away_but_not_a_thicker_one() {
-        for (thick, to) in [(2, (14, 10)), (3, FLAME)] {
+    fn a_hurt_bard_climbs_only_a_single_block_beside_it() {
+        // (nearest block, thickness, where it ends up)
+        for (near, thick, to) in [(11, 1, (12, 10)), (11, 2, FLAME), (12, 1, FLAME)] {
             let mut g = Game::new(3);
-            for x in 12..12 + thick {
+            for x in near..near + thick {
                 for y in 6..15 {
                     wall(&mut g, &[(x, y)]);
                 }
@@ -2458,7 +2549,7 @@ mod tests {
             g.creeps.push(Some(Creep::new(Kind::White, 10.5, 10.5, 1.0)));
             g.creeps.push(Some(Creep::new(Kind::White, 6.5, 10.5, 1.0)));
             g.update(0.05);
-            assert_eq!(g.grid.bard, to, "{thick} thick");
+            assert_eq!(g.grid.bard, to, "{thick} thick at {near}");
         }
     }
 

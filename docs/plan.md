@@ -48,7 +48,7 @@ This is the design outline. The [README](../README.md) has the current rules and
      lanternfly, scale insect, and a termite queen as boss. No birds, mammals or lizards.
 
 4. **The Bard**
-   - Walks up to 3 squares in a wave, to a spot chosen while building; climbs one wall a wave when hurt,
+   - Walks up to 3 squares in a wave, to a spot chosen while building; strides over single blocks on the way; climbs one block a wave when hurt,
      and climbs back afterwards. It has a cell in each view, in the same row where there is room.
    - Changes colour every 20 seconds of combat, among the unlocked ones, each once before any repeats.
      Towers of that colour get +25% damage and fire rate.

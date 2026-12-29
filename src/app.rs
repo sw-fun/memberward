@@ -996,7 +996,7 @@ impl Component for App {
             let (back, menu) = (Rc::clone(&game), Rc::clone(&self.ui));
             html! {
                 <div class="box pending">
-                    <span>{format!("Up to {WALK_STEPS} steps. Creeps will follow it.")}</span>
+                    <span>{format!("Up to {WALK_STEPS} steps. Striding over one block is one step. Creeps will follow it.")}</span>
                     <button class="btn" onclick={Callback::from(move |_| {
                         let mut g = stay.borrow_mut();
                         g.goal = None;
@@ -1017,7 +1017,11 @@ impl Component for App {
             let road = g.bard_troubled();
             html! {
                 <div class="mode walk-set">
-                    <span>{"The Bard will walk there."}</span>
+                    <span>{if g.goal_is_sealed() {
+                        "The Bard will walk there. No creep can reach it, so they will attack the shapes."
+                    } else {
+                        "The Bard will walk there."
+                    }}</span>
                     <button class="btn" onclick={Callback::from(move |_| {
                         sing.walk_set.set(false);
                         sing.open_song(road);
@@ -1032,7 +1036,7 @@ impl Component for App {
             let (game, place) = (Rc::clone(&game), Rc::clone(&game));
             let placed = Rc::clone(&self.ui);
             let road = g.bard_troubled();
-            let building = g.phase == Phase::Build;
+            let barred = g.walk_barred();
             let (bx, by) = g.grid.bard;
             // Over or under the Bard, wherever there is more room.
             let up = if by * 2 >= GRID_H { GRID_H as f32 - by as f32 + 0.6 } else { by as f32 + 1.6 };
@@ -1057,17 +1061,18 @@ impl Component for App {
                         {"♪ Hear a song"}
                         <small>{if road { "the walking song" } else { "the lute song" }}</small>
                     </button>
-                    <button class="btn" role="menuitem" disabled={!building} onclick={Callback::from(move |_| {
+                    <button class="btn" role="menuitem" disabled={barred.is_some()} onclick={Callback::from(move |_| {
                         walk.menu.set(false);
                         game.borrow_mut().choose_walk();
                     })}>
                         {"👣 Choose where I walk"}
                         <small>{match g.goal {
-                            _ if !building => "only between waves",
+                            _ if barred.is_some() => "not now",
                             Some(_) => "change the plan for the next wave",
                             None => "during the next wave",
                         }}</small>
                     </button>
+                    {for barred.map(|why| html! { <small class="why">{why}</small> })}
                     <button class="btn" role="menuitem" onclick={Callback::from(move |_| close.menu.set(false))}>{"Close [Esc]"}</button>
                 </div>
             }
@@ -1160,14 +1165,14 @@ impl Component for App {
                                 (_, Song::Ended) => html! { <button class="btn accent" onclick={play}>{"↻ Replay"}</button> },
                             }}
                         </div>
+                        {for g.walk_barred().map(|why| html! { <small class="why">{why}</small> })}
                         // On to the other choice, back to both, or back to the game.
                         <div class="row">
                             <button class="btn" onclick={Callback::from(move |_| {
                                 again.bard.set(false);
                                 again.menu.set(true);
                             })}>{"‹ Back"}</button>
-                            <button class="btn" disabled={g.phase != Phase::Build}
-                                title={if g.phase == Phase::Build { "" } else { "Only between waves" }}
+                            <button class="btn" disabled={g.walk_barred().is_some()}
                                 onclick={Callback::from(move |_| {
                                     walk.bard.set(false);
                                     walker.borrow_mut().choose_walk();
