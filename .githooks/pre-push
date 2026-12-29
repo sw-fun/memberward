@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Full gate if one is due, else the quick one unless the commit hook ran it.
+# Checks the files as they are here.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+code=
+while read -r _ sha ref _; do
+  # gh-pages holds built files; publish-pages.sh runs the tests for those.
+  [ "$ref" != refs/heads/gh-pages ] || continue
+  [[ "$sha" =~ ^0+$ ]] || code=1   # all zeros: a branch is being deleted
+done
+[ -n "$code" ] || exit 0
+passed="$(cat "$(git rev-parse --git-path gate-quick)" 2>/dev/null || true)"
+if scripts/gate.sh due; then
+  scripts/gate.sh full
+elif [ "$passed" != "$(git rev-parse 'HEAD^{tree}')" ]; then
+  scripts/gate.sh quick
+fi

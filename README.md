@@ -121,6 +121,20 @@ trunk serve --address 0.0.0.0   # reachable from other machines on your network
 trunk build         # dist/
 ```
 
+### Gates
+
+Checks run on your own machine, from git hooks. Turn them on once per clone:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+- **Commit**: a quick gate for the files in the commit. Game rules run all tests (seconds), drawing code only has to
+  compile, and docs, pictures and styles run nothing.
+- **Push**: a full gate (tests, bot games and web build, side by side) if game code changed and the last one was over a
+  day or 400 changed lines ago. Otherwise nothing more than the commit already checked.
+- `scripts/gate.sh full` runs the full gate at any time.
+
 ## Deploy
 
 ```sh
