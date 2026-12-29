@@ -28,9 +28,12 @@ The Research screen, where towers you use unlock upgrades:
   - **Walking**: between waves, choose it in the menu, then click a square up to 3 steps away. The Bard walks there
     slowly during the next wave, and creeps turn to follow. Faint dots show the way they will take once it arrives.
     It never strays more than 6 squares from the center in any direction, and gives up the walk if a piece bars the
-    way, if it has to climb, or when the wave ends.
-  - **Climbing**: once a wave, when a creep reaches it, the Bard climbs over a nearby wall if that gets it further
-    from the others. It climbs back after the wave.
+    way, if it has to climb, or when the wave ends. If it can't walk, its menu says why.
+  - **Escape routes**: the Bard strides over a single block in one step, though never over two in a row, and creeps
+    can't. So a walk can end on another lane, which turns the creeps around, or in a sealed pocket, where they stop to
+    break the shapes in their way.
+  - **Climbing**: once a wave, when a creep reaches it, the Bard strides over a single block beside it if that gets
+    it further from the others. It climbs back after the wave.
   - **Songs**: a lute song at rest, and a walking song while it is on the move or after a creep hit it in this wave.
     Each plays once, with a replay button. From the song you can go on to choose a walk, or back to the menu, and
     after choosing a walk you can still ask for the song. The title screen asks whether you want sound; without it a song waits until
@@ -120,7 +123,7 @@ The Research screen, where towers you use unlock upgrades:
   | <img src="images/icons/marker-f.svg" alt="F" height="20"> | +20% fire rate | <img src="images/icons/marker-red.svg" alt="Teardrop" height="20"> | Red tower +25% damage |
   | <img src="images/icons/marker-d.svg" alt="D" height="20"> | +20% damage | <img src="images/icons/marker-yellow.svg" alt="Star" height="20"> | Yellow tower +25% damage |
   | <img src="images/icons/marker-g.svg" alt="G" height="20"> | +1 gold per kill | <img src="images/icons/marker-purple.svg" alt="Diamond" height="20"> | Purple tower +25% damage |
-  | <img src="images/icons/marker-p.svg" alt="P" height="20"> | creeps can't break the piece (no tower needed) | <img src="images/icons/marker-orange.svg" alt="Blob" height="20"> | Orange tower +25% damage |
+  | <img src="images/icons/marker-p.svg" alt="P" height="20"> | creeps can't break the piece while others stand (no tower needed) | <img src="images/icons/marker-orange.svg" alt="Blob" height="20"> | Orange tower +25% damage |
 
 - **Cards** are drawn each wave clear: healing the Bard, slowing creeps, global boosts, or target-a-tower power-ups.
 - Survive **20 waves** to win. `Space` starts the next wave, `T` turns the board, `M` mutes, `B` takes or drops the

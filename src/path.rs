@@ -70,3 +70,60 @@ pub fn flow_where(goal: (usize, usize), blocked: impl Fn(usize, usize) -> bool) 
     }
     dist
 }
+
+/// Where the Bard can go in one step: the open cells next to it, and those
+/// just beyond a single block, which it strides over. Two blocks stop it.
+pub fn strides(grid: &Grid, (x, y): (usize, usize)) -> Vec<(usize, usize)> {
+    let cell = |dx: i32, dy: i32| {
+        let (x, y) = (x as i32 + dx, y as i32 + dy);
+        let inside = x >= 0 && y >= 0 && x < GRID_W as i32 && y < GRID_H as i32;
+        inside.then_some((x as usize, y as usize))
+    };
+    let open = |c: &(usize, usize)| !grid.blocked(c.0, c.1);
+    let dirs = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+    let ground = dirs.iter().filter_map(|&(dx, dy)| cell(dx, dy).filter(open));
+    let over = dirs.iter().filter_map(|&(dx, dy)| {
+        cell(dx, dy).filter(|c| !open(c))?;
+        cell(2 * dx, 2 * dy).filter(open)
+    });
+    ground.chain(over).collect()
+}
+
+/// Steps the Bard needs from `start` to every cell.
+pub fn stride_flow(grid: &Grid, start: (usize, usize)) -> Vec<u16> {
+    let mut dist = vec![INF; GRID_W * GRID_H];
+    dist[start.1 * GRID_W + start.0] = 0;
+    let mut queue = std::collections::VecDeque::from([start]);
+    while let Some(c) = queue.pop_front() {
+        for n in strides(grid, c) {
+            let i = n.1 * GRID_W + n.0;
+            if dist[i] == INF {
+                dist[i] = dist[c.1 * GRID_W + c.0] + 1;
+                queue.push_back(n);
+            }
+        }
+    }
+    dist
+}
+
+/// The Bard's way from `start` to `goal`, both included; empty if there is none.
+pub fn stride_route(grid: &Grid, start: (usize, usize), goal: (usize, usize)) -> Vec<(usize, usize)> {
+    if grid.blocked(goal.0, goal.1) {
+        return Vec::new();
+    }
+    // Strides work both ways, so measure from the goal and walk down to it.
+    let dist = stride_flow(grid, goal);
+    let at = |c: (usize, usize)| dist[c.1 * GRID_W + c.0];
+    if at(start) == INF {
+        return Vec::new();
+    }
+    let mut way = vec![start];
+    let mut cur = start;
+    while cur != goal {
+        // On the ground first, where that is as short.
+        let Some(next) = strides(grid, cur).into_iter().find(|&n| at(n) < at(cur)) else { break };
+        way.push(next);
+        cur = next;
+    }
+    way
+}

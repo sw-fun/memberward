@@ -107,6 +107,9 @@ footer .sep { opacity: 0.6; }
 .tune small { opacity: 0.8; font-variant-numeric: tabular-nums; }
 .in-tune { color: #ffe9a8; }
 
+.why { display: block; color: #ff8a65; opacity: 1 !important; line-height: 1.35; }
+.performance > .why { max-width: 480px; margin-top: 8px; font-size: 13px; }
+
 /* Boost markers: chips, tooltips and legend */
 .chip {
   display: inline-block; width: 16px; height: 16px; line-height: 16px; margin-right: 6px;
@@ -218,6 +221,7 @@ footer .sep { opacity: 0.6; }
   box-sizing: border-box; padding: 4px 12px; border: 1px solid #69f078; border-radius: 4px;
   background: rgba(20, 16, 14, 0.9); color: #69f078; font-size: 14px; text-align: center; pointer-events: none;
 }
+.mode.walk-set .btn { flex: none; }
 .mode.walk-set { display: flex; gap: 8px; align-items: center; pointer-events: auto; }
 .mode.low { top: auto; bottom: 6px; }
 .pending { display: flex; gap: 8px; align-items: center; justify-content: space-between; border-color: #69f078; color: #69f078; }
