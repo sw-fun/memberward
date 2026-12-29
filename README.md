@@ -56,7 +56,11 @@ it at any time. The last lesson sends the Bard for a walk. **Tutorial** on the t
     after choosing a walk you can still ask for the song. Without sound, a song waits until you unmute it.
   - It speaks in verse: couplets of its own that hint at the next wave and the colour to build, and lines from
     Shakespeare. The words give way when you place something or move the mouse over them.
-- **Sound**: the speaker button in the top bar sets how loud the effects are, and `M` mutes everything. The effects are
+- **Music**: in the manner of Shakespeare's time, for lute, recorder, viols and drum. Greensleeves on the title screen,
+  a pavan for the story, an almain for the lessons; one piece while you build and another during a wave. From wave 11
+  a wave gets a jig while the Bard is well and a war march once its health is 10 or less. Winning and losing have their
+  own music, and a few notes lead from each piece to the next.
+- **Sound**: the speaker button in the top bar sets how loud the music and the effects are, and `M` mutes everything. The effects are
   simple placeholders for now.
 - **Speed**: the list beside `Next wave` runs waves at 0.5x, 1x, 2x or 4x, creeps and towers alike. Building is not affected.
 - **Next wave**: while you build, `IN` markers and moving dots show where creeps will enter and the
