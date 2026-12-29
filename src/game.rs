@@ -6,7 +6,8 @@ use crate::profile::{Lock, Profile};
 use crate::rng::Rng;
 use crate::tower::{tower_def, Buff, Family, Hit, Path, Proj, Stats, Tower};
 use crate::upgrades::{self, TIERS};
-use crate::waves::{self, Spawn};
+use crate::voice::{self, Line, Moment};
+use crate::waves::{self, Spawn, SIDE_ENTRANCE_WAVE};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
@@ -20,8 +21,6 @@ const DOT_SECS: f32 = 3.0;
 pub const SPREAD: f32 = 0.6;
 /// Xp for winning a run.
 const WIN_XP: u32 = 400;
-/// First wave that also uses the side entrance.
-const SIDE_ENTRANCE_WAVE: u32 = 6;
 /// Extra gold per kill for each gold boost under a tower.
 const GOLD_BOOST: i32 = 1;
 
@@ -36,6 +35,9 @@ pub struct Bomb {
     pub cell: (usize, usize),
     pub explode_at: f32,
 }
+
+/// How long the Bard's words stay up, in seconds.
+const SPEECH_SECS: f32 = 9.0;
 
 pub struct FloatText {
     pub x: f32,
@@ -112,6 +114,10 @@ pub struct Game {
     pub floats: Vec<FloatText>,
     pub banner: Option<(String, f32)>,
     pub spawn_edges: [usize; 2],
+    /// The Bard's latest words and when the bubble goes away.
+    pub speech: (Line, f32),
+    /// Picks the Bard's words, apart from `rng` so that they never change a game.
+    voice_rng: Rng,
 }
 
 impl Game {
@@ -127,7 +133,10 @@ impl Game {
         let offer = crate::grid::random_piece(&mut rng);
         let e1 = rng.range(0, 3) as usize;
         let e2 = rng.range(0, 3) as usize;
+        let mut voice_rng = Rng::new(seed ^ 0xBA2D);
         let mut game = Game {
+            speech: (voice::line(Moment::Start, &mut voice_rng), SPEECH_SECS * 2.0),
+            voice_rng,
             profile,
             profile_dirty: false,
             notices: Vec::new(),
@@ -178,6 +187,17 @@ impl Game {
         self.wave
     }
 
+    fn say(&mut self, moment: Moment) {
+        self.speech = (voice::line(moment, &mut self.voice_rng), self.time + SPEECH_SECS);
+    }
+
+    /// The Bard's words while the bubble is up. It stays out of the way of
+    /// placing things.
+    pub fn bubble(&self) -> Option<Line> {
+        let quiet = self.armed() || self.hand.is_some();
+        (self.time < self.speech.1 && !quiet).then_some(self.speech.0)
+    }
+
     fn float(&mut self, x: f32, y: f32, text: String, color: &'static str) {
         self.floats.push(FloatText {
             x,
@@ -224,6 +244,9 @@ impl Game {
         c.elite = elite;
         c.speed_mult = waves::wave_speed_mult(self.wave);
         self.creeps.push(Some(c));
+        if kind == Kind::Boss {
+            self.say(Moment::BossArrives);
+        }
     }
 
     pub fn update(&mut self, dt: f32) {
@@ -289,6 +312,7 @@ impl Game {
             if self.wave >= waves::WIN_WAVE {
                 self.over = Some(true);
                 self.gain_xp(WIN_XP, 0);
+                self.say(Moment::Won);
             } else {
                 self.phase = Phase::Build;
                 self.offer = crate::grid::random_piece(&mut self.rng);
@@ -296,6 +320,7 @@ impl Game {
                 // Picked now so the build phase can show them.
                 self.spawn_edges =
                     [self.rng.range(0, 3) as usize, self.rng.range(0, 3) as usize];
+                self.say(Moment::Before(self.wave + 1));
             }
         }
 
@@ -310,6 +335,7 @@ impl Game {
         if self.flame_hp <= 0 && self.over.is_none() {
             self.over = Some(false);
             self.profile_dirty = true;
+            self.say(Moment::Lost);
         }
     }
 
@@ -397,6 +423,10 @@ impl Game {
                     "#ff5252",
                 );
                 self.creeps[cid] = None;
+                // One cry at a time.
+                if self.time >= self.speech.1 {
+                    self.say(Moment::Hurt(self.flame_hp));
+                }
                 continue;
             }
             let cur = self.dist[cy * crate::grid::GRID_W + cx];
@@ -714,6 +744,9 @@ impl Game {
         self.gold += g;
         self.kills += 1;
         self.float(x, y, format!("+{}", g), "#ffd54f");
+        if c.kind == Kind::Boss {
+            self.say(Moment::BossFalls);
+        }
     }
 
     pub fn buy_offer(&mut self) {

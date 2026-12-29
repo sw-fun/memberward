@@ -14,7 +14,7 @@ Inspired by Desktop Tower Defense, Vector Tower Defense, Bloons Tower Defense, E
 
 ![Rotating and placing blocks, adding towers, then starting a wave](images/demo.gif)
 
-![Wave 10 in progress: towers on blocks around the Bard as a boss closes in](images/gameplay.png)
+![Wave 7 in progress: the Bard warns of the scale insect while pests close in on its towers](images/gameplay.png)
 
 The Research screen, where towers you use unlock upgrades:
 
@@ -22,7 +22,9 @@ The Research screen, where towers you use unlock upgrades:
 
 ## How to play
 
-- **The Bard** (center) starts at 20 health. Hover it for its health and mood, or click it for a song. Creeps walk from the map edges toward it. If it hits 0, you lose.
+- **The Bard** (center) starts at 20 health. Hover it for its health, mood and last words, or click it for a song. Creeps walk from the map edges toward it. If it hits 0, you lose.
+  - It speaks in verse: couplets of its own that hint at the next wave and the colour to build, and lines from
+    Shakespeare. The words give way when you place something or move the mouse over them.
 - **Next wave**: while you build, `IN` markers and moving dots show where creeps will enter and the
   route they'll take; the sidebar lists what's coming. From wave 6 there can be a second entrance.
 - **Pieces** block creeps — your placements carve the channels they must walk.
@@ -48,6 +50,19 @@ The Research screen, where towers you use unlock upgrades:
 - **Colours decide damage.** The closer a tower's colour is to the creep's (by RGB distance), the harder it hits:
   from 1.5x for a match down to 0.5x. Hover a tower to see how it does against the wave, or a creep in the wave
   list to see which towers suit it. Creeps carry the shape of their colour too.
+- **Creeps** are the pests that plague old wood:
+
+  | Pest | Colour | Notes |
+  |---|---|---|
+  | Termite | White | the first to arrive |
+  | Fire blight | Red | |
+  | Winter moth | Blue | |
+  | Leafhopper | Yellow | fastest |
+  | Honey fungus | Orange | |
+  | Lanternfly | Purple | hurts the Bard twice as much |
+  | Scale insect | Slate, suits Black | slow, with a thick shell; also hurts twice as much |
+  | Termite queen | Black | the boss, every 5th wave |
+
 - **Upgrades**: every tower has a **Power** and a **Reach** path with 4 tiers each. Taking tier 3 on one path
   caps the other at tier 2. Selling returns half of everything spent.
   Each tier also deepens the tower's shade and makes it bigger, which shifts what it is best against.

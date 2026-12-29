@@ -12,6 +12,7 @@ mod render;
 mod rng;
 mod tower;
 mod upgrades;
+mod voice;
 mod waves;
 
 fn main() {
