@@ -105,7 +105,15 @@ footer .sep { opacity: 0.6; }
 .level { display: flex; align-items: center; gap: 6px; font-size: 15px; }
 .bar { width: 60px; height: 7px; border: 1px solid #5a4632; border-radius: 4px; overflow: hidden; }
 .bar i { display: block; height: 100%; background: #ffd54f; }
-.bard > img { flex: none; border-radius: 6px; }
+.bard > img { flex: none; }
+.stage {
+  position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+  background: rgba(10, 8, 6, 0.75);
+}
+.performance { padding: 10px; border: 1px solid #8a6d4f; border-radius: 6px; background: #14100e; }
+.performance video { display: block; width: min(480px, 100vw - 40px, 100vh - 90px); height: auto; }
+.performance .row { margin-top: 8px; }
+.performance .row small { margin-right: auto; opacity: 0.7; }
 .elite { color: #ffd54f; }
 .notices { position: absolute; left: 8px; bottom: 8px; pointer-events: none; font-size: 14px; }
 .notices div {

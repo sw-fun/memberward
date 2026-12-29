@@ -7,7 +7,7 @@ use yew::prelude::*;
 
 use crate::creep::{self, colour_mult};
 use crate::game::{BARD_MAX_HP, Game, Phase, Slot, UpgradeState, BOMB_COST};
-use crate::grid::{Boost, Piece, ALL_BOOSTS, CANVAS_PX, FLAME, GRID_H, GRID_W};
+use crate::grid::{Boost, Piece, ALL_BOOSTS, CANVAS_PX, CELL_PX, FLAME, GRID_H, GRID_W};
 use crate::profile::{unlock_level, xp_for_level, Lock, Profile};
 use crate::render;
 use crate::tower::{tower_def, Family, Path, Tower, ALL_FAMILIES};
@@ -23,6 +23,10 @@ pub enum Msg {
 struct Ui {
     /// The research screen is open; the game is paused meanwhile.
     research: Cell<bool>,
+    /// The Bard was clicked and performs; the game is paused meanwhile.
+    bard: Cell<bool>,
+    /// The performance plays with sound.
+    bard_sound: Cell<bool>,
     /// Reset was clicked once and waits for a second click.
     confirm_reset: Cell<bool>,
 }
@@ -349,7 +353,7 @@ impl Component for App {
                 self.prev_time.set(now);
                 {
                     let mut g = self.game.borrow_mut();
-                    if !self.ui.research.get() {
+                    if !self.ui.research.get() && !self.ui.bard.get() {
                         g.update(dt);
                     }
                     if g.profile_dirty {
@@ -366,6 +370,12 @@ impl Component for App {
                 true
             }
             Msg::Key(k) => {
+                if self.ui.bard.get() {
+                    if k == "Escape" {
+                        self.ui.bard.set(false);
+                    }
+                    return false;
+                }
                 if self.ui.research.get() {
                     if k == "Escape" {
                         self.ui.research.set(false);
@@ -391,11 +401,17 @@ impl Component for App {
         let on_mouse_down = {
             let game = Rc::clone(&game);
             let canvas = self.canvas.clone();
+            let ui = Rc::clone(&self.ui);
             Callback::from(move |e: MouseEvent| {
                 let (x, y) = canvas_pos(&e, &canvas);
                 let mut g = game.borrow_mut();
                 // Right-click rotation is handled by oncontextmenu.
                 if e.button() == 0 {
+                    let on_bard = ((x / CELL_PX) as usize, (y / CELL_PX) as usize) == FLAME;
+                    if on_bard && !g.armed() && g.hand.is_none() && g.over.is_none() {
+                        ui.bard_sound.set(false);
+                        ui.bard.set(true);
+                    }
                     g.click(x, y);
                 }
             })
@@ -672,13 +688,14 @@ impl Component for App {
                 let hp = g.flame_hp.max(0);
                 html! {
                     <div class="bard">
-                        <img src="art/bard.svg" alt="" width="96" height="96" />
+                        <img src="art/bard-standing.webp" alt="" height="150" />
                         <div>
                             <b>{"The Bard"}</b>
                             <br />{format!("Health {hp} of {BARD_MAX_HP}")}
                             <i class="bar"><i style={format!("width:{}%", hp * 100 / BARD_MAX_HP)}></i></i>
                             {format!("Mood: {}", g.bard_mood())}
                             <br />{"Status: Standing"}
+                            <br /><small>{"Click for a song"}</small>
                         </div>
                     </div>
                 }
@@ -731,8 +748,35 @@ impl Component for App {
             }
         });
 
+        let performance = self.ui.bard.get().then(|| {
+            let (ui, close, back) = (Rc::clone(&self.ui), Rc::clone(&self.ui), Rc::clone(&self.ui));
+            let sound = self.ui.bard_sound.get();
+            html! {
+                <div class="stage" onclick={Callback::from(move |_| back.bard.set(false))}>
+                    <div class="performance" onclick={Callback::from(|e: MouseEvent| e.stop_propagation())}>
+                        // A new key starts the song from the top when the sound is switched.
+                        // Browsers only heed `muted` as a property, hence the `~`.
+                        <video key={sound.to_string()} width="480" height="480" poster="art/bard-standing.webp"
+                            ~muted={!sound} autoplay=true loop=true playsinline=true>
+                            <source src="art/bard-song.webm" type="video/webm" />
+                            <source src="art/bard-song.mp4" type="video/mp4" />
+                        </video>
+                        <div class="row">
+                            <b>{"The Bard"}</b>
+                            <small>{"Game paused"}</small>
+                            <button class="btn accent" onclick={Callback::from(move |_| ui.bard_sound.set(!sound))}>
+                                {if sound { "🔇 Mute" } else { "🔊 Play with sound" }}
+                            </button>
+                            <button class="btn" onclick={Callback::from(move |_| close.bard.set(false))}>{"Close [Esc]"}</button>
+                        </div>
+                    </div>
+                </div>
+            }
+        });
+
         html! {
             <div class="game">
+                {performance.unwrap_or_default()}
                 <div class="hud">
                     <span class="flame" title="The Bard's health">{format!("♥ {}", g.flame_hp)}</span>
                     <span class="gold">{format!("⛏ {}", g.gold)}</span>
