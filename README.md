@@ -130,7 +130,11 @@ The game tells this before your first game, and again from the title screen.
   gold and xp) from wave 8, and two bosses on wave 20.
 - **Bomb** (60g): click a block or tower; after a 3s fuse that one square is cleared, tower included, no
   refund. It works on protected pieces. Open a path with it and block another to turn creeps around mid-wave.
-- **Bosses** take 40% less from everything, on top of the colour match.
+- **Bosses** take 40% less from every tower, on top of the colour match.
+- <img src="images/icons/crescendo.svg" alt="" height="24"> **Crescendo**: a last stand against a boss, all seven
+  colours in one tower. You can raise it only while a boss wave is on, on a free block, for 75g. Every 1.5s it
+  takes 6% of the full health of the boss nearest the Bard, anywhere on the board. It ignores other creeps, can't be
+  upgraded or sold, and is gone when the wave ends.
 - **Boost markers** appear on the map and on pieces. Hover one for details. A tower on the cell gets the
   effect; map and piece markers stack.
 
@@ -148,7 +152,7 @@ The game tells this before your first game, and again from the title screen.
     buttons for the cards you hold, and shows what is at work and for how long.
   - **The Bard**: Ballad heals it, Lullaby makes it slow the creeps near it.
 - Survive **20 waves** to win. `Space` starts the next wave, `T` turns the board, `M` mutes, `B` takes or drops the
-  upgrade brush, `1` and `2` upgrade the selected tower, `Esc` cancels a selected tower, card, bomb or upgrade.
+  upgrade brush, `1` and `2` upgrade the selected tower, `Esc` cancels a selected tower, card, bomb, Crescendo or upgrade.
 
 ## Dev
 

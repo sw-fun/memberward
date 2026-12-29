@@ -1,12 +1,13 @@
 #![allow(deprecated)]
 
+use crate::crescendo;
 use crate::creep::Kind;
 use crate::game::{Game, Phase, BLAST_SECS, WELL_RANGE};
 use crate::grid::{Boost, Roll, View, CELL_PX, FLAME, GRID_H, GRID_W, SPAWNS};
 use crate::path;
 use crate::colour::mix;
 use crate::tune::TUNE_SECS;
-use crate::tower::{Family, Path, Tower};
+use crate::tower::{Family, Path, Tower, ALL_FAMILIES};
 
 use web_sys::{CanvasRenderingContext2d, Path2d};
 
@@ -69,6 +70,12 @@ fn stroke_path(ctx: &CanvasRenderingContext2d, d: &str, color: &str, width: f64)
         ctx.set_line_width(width);
         ctx.stroke_with_path(&p);
     }
+}
+
+/// Where the Crescendo's colours circle it.
+fn ring(cell: (usize, usize), i: usize) -> (f32, f32) {
+    let turn = i as f32 * std::f32::consts::TAU / ALL_FAMILIES.len() as f32;
+    (cell.0 as f32 + 0.5 + turn.sin() * 0.62, cell.1 as f32 + 0.5 - turn.cos() * 0.62)
 }
 
 /// A tower: its family's shape and texture, bigger and richer with each tier.
@@ -461,6 +468,23 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
     }
     ctx.restore();
 
+    if let Some(c) = &g.crescendo {
+        let (x, y) = (c.cell.0 as f32 + 0.5, c.cell.1 as f32 + 0.5);
+        // The seven colours light up as it gathers strength.
+        let lit = (1.0 - c.cd / crescendo::RELOAD) * ALL_FAMILIES.len() as f32;
+        for (i, f) in ALL_FAMILIES.into_iter().enumerate() {
+            let (rx, ry) = ring(c.cell, i);
+            circle(ctx, rx, ry, if (i as f32) < lit { 0.11 } else { 0.05 });
+            ctx.set_fill_style(&f.ink(f.color()).into());
+            let _ = ctx.fill();
+        }
+        boxed(ctx, (x, y), 0.95, 24.0, || {
+            fill_path(ctx, crescendo::FRAME, "#ffd54f");
+            stroke_path(ctx, crescendo::STRINGS, "#ffffff", 1.0);
+            stroke_path(ctx, crescendo::FRAME, "#14100e", 1.0);
+        });
+    }
+
     if g.armed() {
         draw_targets(g, ctx);
     }
@@ -540,6 +564,27 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
         let _ = ctx.fill_rect(((c.x - w / 2.0) * CELL_PX).into(), ((c.y - r - 0.22) * CELL_PX).into(), (w * CELL_PX * hp_frac).into(), (0.1 * CELL_PX).into());
         if Kind::Boss == c.kind {
             text(ctx, "BOSS", c.x, c.y - r - 0.35, 11.0, "#ef5350", true);
+        }
+    }
+
+    if let Some((c, ((bx, by), at))) = g.crescendo.as_ref().and_then(|c| Some((c, c.shot?))) {
+        let fade = 1.0 - (g.time - at) / crescendo::SHOT_SECS;
+        if fade > 0.0 {
+            ctx.save();
+            ctx.set_global_alpha(fade.into());
+            for (i, f) in ALL_FAMILIES.into_iter().enumerate() {
+                let (x, y) = ring(c.cell, i);
+                let _ = ctx.begin_path();
+                ctx.move_to((x * CELL_PX).into(), (y * CELL_PX).into());
+                ctx.line_to((bx * CELL_PX).into(), (by * CELL_PX).into());
+                ctx.set_stroke_style(&f.ink(f.color()).into());
+                ctx.set_line_width(2.5);
+                let _ = ctx.stroke();
+            }
+            circle(ctx, bx, by, 0.4 + 0.6 * (1.0 - fade));
+            ctx.set_stroke_style(&"#ffffff".into());
+            let _ = ctx.stroke();
+            ctx.restore();
         }
     }
 

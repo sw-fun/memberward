@@ -17,6 +17,8 @@ pub enum Moment {
     /// A boss walked in.
     BossArrives,
     BossFalls,
+    /// The Crescendo was raised.
+    LastStand,
     /// The Bard took on this colour.
     Tune(Family),
     /// A pest reached the Bard, who has this much health left.
@@ -48,6 +50,8 @@ const TURNED: Line = own("The world turns sidewise, and my foes turn too;\nMend 
 const ELITES: Line = own("Some wear a ring of gold, and slow to fall;\nTwice rich are they, and toughest of them all.");
 const CLIMB: Line = own("Up, roots, and over! Walls are naught to bark;\nLet them that gnaw go round, and miss their mark.");
 const BOSS_FALLS: Line = own("The queen is felled, her chambers all undone!\nCome, tune the lute, and sing of what is won.");
+
+const LAST_STAND: Line = own("Now all ye stones, and every hue, as one!\nOne mighty chord, until the queen's undone.");
 
 const CALM: [Line; 9] = [
     quote("If music be the food of love, play on.", "Twelfth Night"),
@@ -145,6 +149,7 @@ pub fn line(moment: Moment, rng: &mut Rng) -> Line {
         Moment::Before(wave) => before(wave, rng),
         Moment::BossArrives => *rng.choose(&BOSS_ARRIVES),
         Moment::BossFalls => BOSS_FALLS,
+        Moment::LastStand => LAST_STAND,
         Moment::Tune(family) => tune(family),
         Moment::Hurt(..=5) => *rng.choose(&FAILING),
         Moment::Hurt(_) => *rng.choose(&HURT),

@@ -74,6 +74,7 @@ First the ones that tell the player something, then the rest.
 | `shot-white` to `shot-black` (7) | a tower fires | 0.12s each | yes |
 | `pest-die` | any pest dies | 0.08s | yes |
 | `bomb-fuse`, `bomb-blast` | | none | yes |
+| `crescendo` | the Crescendo shoots: one big chord | 0.3s | yes |
 | `tune-change` | the Bard takes a new colour | none | later |
 | `card-play`, `research-buy` | | none | later |
 | `pest-<name>-arrive` (8) | the first of its kind in a wave | once a wave | later |

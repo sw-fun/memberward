@@ -5,6 +5,7 @@ mod balance;
 mod cards;
 mod colour;
 mod creep;
+mod crescendo;
 mod game;
 mod grid;
 #[cfg(test)]
