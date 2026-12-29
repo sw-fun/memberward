@@ -2,14 +2,16 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use wasm_bindgen::{prelude::Closure, JsCast};
-use web_sys::{HtmlCanvasElement, HtmlSelectElement, HtmlVideoElement, KeyboardEvent, MouseEvent};
+use web_sys::{HtmlCanvasElement, HtmlInputElement, HtmlSelectElement, HtmlVideoElement, KeyboardEvent, MouseEvent};
 use yew::prelude::*;
 
+use crate::audio::Audio;
 use crate::creep::{self, colour_mult, Kind};
 use crate::game::{SPEEDS, WALK_STEPS, BARD_MAX_HP, Game, Phase, Slot, UpgradeState, BOMB_COST};
 use crate::grid::{Boost, Piece, View, SPAWNS, ALL_BOOSTS, CANVAS_PX, CELL_PX, GRID_H, GRID_W};
 use crate::profile::{unlock_level, xp_for_level, Lock, Profile};
 use crate::render;
+use crate::sound::Sound;
 use crate::tower::{tower_def, Family, Path, Tower, ALL_FAMILIES};
 use crate::upgrades::{self, TIERS};
 use crate::voice::Line;
@@ -44,11 +46,18 @@ struct Ui {
     /// Sound is on. Without it the song waits instead of playing silently.
     sound: Cell<bool>,
     song: Cell<Song>,
+    /// Loudness of the effects, 0 to 1.
+    effects: Cell<f32>,
+    /// The sound settings are open.
+    sound_box: Cell<bool>,
+    audio: Audio,
     /// Reset was clicked once and waits for a second click.
     confirm_reset: Cell<bool>,
 }
 
 const SOUND_KEY: &str = "the-bard-dimensional-sound";
+const EFFECTS_KEY: &str = "the-bard-dimensional-effects";
+const EFFECTS_VOLUME: f32 = 0.7;
 const SAVE_KEY: &str = "the-bard-dimensional-profile";
 /// Where progress was kept before the game was renamed.
 const OLD_SAVE_KEY: &str = "memberward-profile";
@@ -79,11 +88,27 @@ fn load_sound() -> bool {
     saved.as_deref() != Some("off")
 }
 
+fn load_effects() -> f32 {
+    let saved = storage().and_then(|s| s.get_item(EFFECTS_KEY).ok()?);
+    saved.and_then(|v| v.parse().ok()).filter(|v| (0.0..=1.0).contains(v)).unwrap_or(EFFECTS_VOLUME)
+}
+
 impl Ui {
     fn set_sound(&self, on: bool) {
         self.sound.set(on);
+        if on {
+            self.audio.start(self.effects.get());
+        }
         if let Some(s) = storage() {
             let _ = s.set_item(SOUND_KEY, if on { "on" } else { "off" });
+        }
+    }
+
+    fn set_effects(&self, volume: f32) {
+        self.effects.set(volume);
+        self.audio.set_volume(volume);
+        if let Some(s) = storage() {
+            let _ = s.set_item(EFFECTS_KEY, &volume.to_string());
         }
     }
 
@@ -406,6 +431,7 @@ impl Component for App {
 
         let ui = Rc::new(Ui::default());
         ui.sound.set(load_sound());
+        ui.effects.set(load_effects());
         let key_ui = Rc::clone(&ui);
         let key_link = ctx.link().clone();
         let keys: Closure<dyn FnMut(KeyboardEvent)> = Closure::wrap(Box::new(
@@ -462,6 +488,10 @@ impl Component for App {
                     if self.ui.started.get() && !self.ui.research.get() && !self.ui.bard.get() && !self.ui.menu.get() {
                         g.advance(dt);
                     }
+                    let heard = g.take_sounds();
+                    if self.ui.sound.get() {
+                        self.ui.audio.play(&heard);
+                    }
                     if g.profile_dirty {
                         g.profile_dirty = false;
                         save_profile(&g.profile);
@@ -492,8 +522,12 @@ impl Component for App {
                 if self.ui.menu.take() && k == "Escape" {
                     return false;
                 }
+                if k == "Escape" && self.ui.sound_box.take() {
+                    return false;
+                }
                 let mut g = self.game.borrow_mut();
                 match k.as_str() {
+                    "m" | "M" => self.ui.set_sound(!self.ui.sound.get()),
                     "r" | "R" => g.rotate_hand(),
                     "t" | "T" => g.turn(),
                     "Escape" => g.escape(),
@@ -518,6 +552,7 @@ impl Component for App {
                 let mut g = game.borrow_mut();
                 // Right-click rotation is handled by oncontextmenu.
                 if e.button() == 0 {
+                    ui.sound_box.set(false);
                     if ui.menu.take() {
                         return; // a click beside the menu only closes it
                     }
@@ -951,6 +986,29 @@ impl Component for App {
                 </div>
             }
         });
+        let sound_box = self.ui.sound_box.get().then(|| {
+            let on = self.ui.sound.get();
+            let (toggle, slide, sample) = (Rc::clone(&self.ui), Rc::clone(&self.ui), Rc::clone(&self.ui));
+            html! {
+                <div class="sound-box">
+                    <button class={classes!("btn", (!on).then_some("accent"))}
+                        onclick={Callback::from(move |_| toggle.set_sound(!on))}>
+                        {if on { "🔇 Mute all [M]" } else { "🔊 Turn sound on [M]" }}
+                    </button>
+                    <label>
+                        {"Effects"}
+                        <input type="range" min="0" max="100" step="5" disabled={!on}
+                            value={((self.ui.effects.get() * 100.0).round() as i32).to_string()}
+                            oninput={Callback::from(move |e: InputEvent| {
+                                let slider: HtmlInputElement = e.target_unchecked_into();
+                                slide.set_effects(slider.value_as_number() as f32 / 100.0);
+                            })}
+                            // Let go: hear how loud that is.
+                            onchange={Callback::from(move |_| sample.audio.play(&[Sound::TowerBuild]))} />
+                    </label>
+                </div>
+            }
+        });
         let on_speed = {
             let game = Rc::clone(&game);
             Callback::from(move |e: Event| {
@@ -1087,6 +1145,14 @@ impl Component for App {
                             move |_| { game.borrow_mut().repair_flame(); }
                         })}
                     >{"♥ +5 (40g)"}</button>
+                    <span class="sound">
+                        <button class="btn" title="Sound [M mutes]" aria-label="Sound" aria-expanded={self.ui.sound_box.get().to_string()}
+                            onclick={Callback::from({
+                                let ui = Rc::clone(&self.ui);
+                                move |_| ui.sound_box.set(!ui.sound_box.get())
+                            })}>{if self.ui.sound.get() { "🔊" } else { "🔇" }}</button>
+                        {sound_box.unwrap_or_default()}
+                    </span>
                     <span class="level" title="Player level, kept between games">
                         {format!("Lv {}", level)}
                         <i class="bar"><i style={format!("width:{level_pct}%")}></i></i>

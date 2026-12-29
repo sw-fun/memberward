@@ -4,6 +4,7 @@ use crate::grid::{Boost, Grid, Piece, View, CELL_PX, SPAWNS};
 use crate::path;
 use crate::profile::{Lock, Profile};
 use crate::rng::Rng;
+use crate::sound::Sound;
 use crate::tower::{tower_def, Buff, Family, Hit, Path, Proj, Stats, Tower};
 use crate::tune::{Tune, TUNE_BOOST};
 use crate::upgrades::{self, TIERS};
@@ -135,6 +136,8 @@ pub struct Game {
     pub chill_flame_until: f32,
     pub gravity: Option<((f32, f32), f32)>,
     pub floats: Vec<FloatText>,
+    /// What there was to hear since the player last took it.
+    sounds: Vec<Sound>,
     pub banner: Option<(String, f32)>,
     pub spawn_edges: [usize; 2],
     /// How fast waves run.
@@ -215,6 +218,7 @@ impl Game {
             chill_flame_until: 0.0,
             gravity: None,
             floats: Vec::new(),
+            sounds: Vec::new(),
             banner: None,
             spawn_edges: [e1, e2],
             turned_at: -TURN_SECS,
@@ -281,6 +285,17 @@ impl Game {
         });
     }
 
+    fn hear(&mut self, sound: Sound) {
+        // Without anyone taking them, as in tests, they must not pile up.
+        if self.sounds.len() < 64 {
+            self.sounds.push(sound);
+        }
+    }
+
+    pub fn take_sounds(&mut self) -> Vec<Sound> {
+        std::mem::take(&mut self.sounds)
+    }
+
     pub fn next_wave(&mut self) {
         if self.phase != Phase::Build || self.over.is_some() {
             return;
@@ -299,6 +314,7 @@ impl Game {
         self.banner = Some((format!("Wave {}", self.wave), self.time + 2.5 * self.speed));
         self.speech.1 = self.speech.1.min(self.time + SPEECH_TAIL_SECS * self.speed);
         self.step_cd = STEP_SECS / 2.0;
+        self.hear(Sound::WaveStart);
     }
 
     /// The view that the wave being built for, or fought, attacks.
@@ -327,6 +343,7 @@ impl Game {
             let (x, y) = to((at.0 as usize, at.1 as usize));
             *at = (x as f32 + 0.5, y as f32 + 0.5);
         }
+        self.hear(Sound::BoardTurn);
         self.blasts.clear();
         self.turned_at = self.time;
         self.pending_walk = false;
@@ -445,6 +462,7 @@ impl Game {
         {
             self.gold_bonus = 0;
             self.profile_dirty = true;
+            self.hear(Sound::WaveClear);
             let bonus = 25 + 10 * self.wave as i32;
             self.gold += bonus;
             self.float(
@@ -511,6 +529,7 @@ impl Game {
                 }
             }
             self.blasts.push(((x, y), time + BLAST_SECS));
+            self.hear(Sound::BombBlast);
         }
         self.recompute();
     }
@@ -527,9 +546,11 @@ impl Game {
         let taken = self.bombs.iter().any(|b| b.cell == (x, y));
         let on_piece = self.grid.get(x, y).map(|c| c.piece.is_some()).unwrap_or(false);
         if self.gold < BOMB_COST || taken || !on_piece {
+            self.hear(Sound::Refused);
             return;
         }
         self.gold -= BOMB_COST;
+        self.hear(Sound::BombFuse);
         self.bombs.push(Bomb { cell: (x, y), explode_at: self.time + BOMB_FUSE });
         // One at a time: a stray second click would be an expensive mistake.
         self.pending_bomb = false;
@@ -585,6 +606,7 @@ impl Game {
                     self.say(Moment::Hurt(self.flame_hp));
                 }
                 self.hurt_in = self.wave;
+                self.hear(Sound::BardHurt);
                 self.climb();
                 continue;
             }
@@ -703,6 +725,7 @@ impl Game {
 
     /// Takes the Bard to a cell; creeps turn to follow.
     fn step_to(&mut self, to: (usize, usize), climb: bool) {
+        self.hear(if climb { Sound::BardClimb } else { Sound::BardStep });
         self.stride = (self.grid.bard, self.time, climb);
         self.grid.move_bard(to);
         self.recompute();
@@ -860,6 +883,8 @@ impl Game {
         for (slot, cd, volley) in fires {
             if let Some(t) = self.towers[slot].as_mut() {
                 t.cd_left = cd;
+                let shot = Sound::Shot(t.family);
+                self.hear(shot);
             }
             self.projs.extend(volley);
         }
@@ -1033,6 +1058,7 @@ impl Game {
         self.gain_xp(worth as u32, c.hit_by);
         self.gold += g;
         self.kills += 1;
+        self.hear(Sound::PestDie);
         self.float(x, y, format!("+{}", g), "#ffd54f");
         if c.kind == Kind::Boss {
             self.say(Moment::BossFalls);
@@ -1081,6 +1107,7 @@ impl Game {
     pub fn rotate_hand(&mut self) {
         if let Some(p) = self.hand.as_mut() {
             p.rotate();
+            self.hear(Sound::PieceTurn);
         }
     }
 
@@ -1094,6 +1121,7 @@ impl Game {
             .map(|(dx, dy)| (x + *dx as usize, y + *dy as usize))
             .collect();
         if !self.can_place(&cells) {
+            self.hear(Sound::Refused);
             if self.grid.can_place(&cells) && !self.grid.has_depth(&cells) {
                 let text = format!("No room in the {} view", self.grid.view.other().name());
                 self.float(x as f32 + 0.5, y as f32, text, "#ff8a65");
@@ -1101,6 +1129,7 @@ impl Game {
             return;
         }
         self.grid.place(&piece, x, y);
+        self.hear(Sound::PiecePlace);
         self.hand = None;
         self.recompute();
     }
@@ -1108,6 +1137,7 @@ impl Game {
     pub fn buy_tower(&mut self, family: Family, x: usize, y: usize) {
         let d = tower_def(family);
         if self.gold < d.cost || !self.profile.has_tower(family) {
+            self.hear(Sound::Refused);
             return;
         }
         let info = self
@@ -1118,6 +1148,7 @@ impl Game {
             return;
         };
         if pid.is_none() || tower.is_some() {
+            self.hear(Sound::Refused);
             return;
         }
         let slot = self.towers.len();
@@ -1128,6 +1159,7 @@ impl Game {
             self.grid.pieces[pid.unwrap()].protected = true;
         }
         self.towers.push(Some(Tower::new(family, (x, y))));
+        self.hear(Sound::TowerBuild);
         self.gold -= d.cost;
     }
 
@@ -1219,6 +1251,7 @@ impl Game {
         let (x, y) = (t.cell.0 as f32 + 0.5, t.cell.1 as f32);
         if let Err(why) = self.upgrade_fit(t, up) {
             self.float(x, y, why, "#ff8a65");
+            self.hear(Sound::Refused);
             return;
         }
         self.selected_tower = Some(slot);
@@ -1276,6 +1309,7 @@ impl Game {
         let t = self.towers[idx].as_mut().unwrap();
         t.tiers[path as usize] = tier;
         t.spent += cost;
+        self.hear(Sound::TowerUpgrade);
     }
 
     pub fn sell_tower(&mut self) {
@@ -1292,6 +1326,7 @@ impl Game {
         if let Some(c) = self.grid.get_mut(x, y) {
             c.tower = None;
         }
+        self.hear(Sound::TowerSell);
         self.selected_tower = None;
     }
 
@@ -2220,6 +2255,52 @@ mod tests {
         assert!(g.asks_bard(at(10), at(10)) && g.asks_bard(at(11), at(10)));
         wait(&mut g, STRIDE_SECS + 0.1);
         assert!(!g.asks_bard(at(10), at(10)) && g.asks_bard(at(11), at(10)));
+    }
+
+    #[test]
+    fn what_happens_is_heard_once() {
+        let mut g = Game::new(3);
+        g.gold = 500;
+        g.offer = dot();
+        g.buy_offer();
+        g.rotate_hand();
+        g.place_hand(8, 8);
+        g.buy_tower(Family::White, 5, 5); // no block there
+        g.buy_tower(Family::White, 8, 8);
+        g.selected_tower = Some(0);
+        g.upgrade_tower(Path::Power);
+        g.sell_tower();
+        g.turn();
+        g.turn();
+        g.next_wave();
+        use Sound::*;
+        assert_eq!(g.take_sounds(), [
+            PieceTurn, PiecePlace, Refused, TowerBuild, TowerUpgrade, TowerSell, BoardTurn, BoardTurn, WaveStart
+        ]);
+        g.spawn_queue.clear();
+        g.creeps.push(Some(Creep::new(Kind::White, 10.5, 10.5, 1.0)));
+        g.update(0.05);
+        assert_eq!(g.take_sounds(), [BardHurt, WaveClear]);
+        assert!(g.take_sounds().is_empty());
+        g.grid.place(&dot(), 5, 5);
+        g.place_bomb(5, 5);
+        g.place_bomb(15, 15); // no block there
+        assert_eq!(g.take_sounds(), [BombFuse, Refused]);
+        wait(&mut g, BOMB_FUSE + 0.1);
+        assert_eq!(g.take_sounds(), [BombBlast]);
+    }
+
+    #[test]
+    fn towers_and_kills_are_heard() {
+        let mut g = Game::new(3);
+        g.gold = 500;
+        g.grid.place(&dot(), 9, 9);
+        g.buy_tower(Family::White, 9, 9);
+        g.next_wave();
+        g.creeps.push(Some(Creep::new(Kind::White, 8.5, 8.5, 0.01)));
+        wait(&mut g, 1.0);
+        let heard = g.take_sounds();
+        assert!(heard.contains(&Sound::Shot(Family::White)) && heard.contains(&Sound::PestDie), "{heard:?}");
     }
 
     #[test]

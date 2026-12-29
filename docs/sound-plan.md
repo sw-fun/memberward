@@ -9,7 +9,7 @@ in a file with the same name. No code changes are needed for a replacement.
 - **Sound never carries news alone.** Everything heard is also seen.
 - **The Bard's songs come first.** The soundtrack stops while a song plays, then picks up again.
 - **Busy waves stay bearable.** Each effect has a shortest gap between two plays, and at most 8 effects sound at once,
-  whatever the wave speed. Music does not speed up at 2x or 4x.
+  whatever the wave speed. Shots and dying pests use 5 of those, so the rest is always heard. Music does not speed up at 2x or 4x.
 - **Nothing sounds in a hidden tab.**
 
 ## How it fits in the code
@@ -22,7 +22,8 @@ in a file with the same name. No code changes are needed for a replacement.
 | `sound/` | The files, copied into the build like `art/`. |
 
 - One test checks that every file in the table exists, so a missing file fails the gate instead of the live site.
-- A **Sound** button in the top bar opens two sliders, Music and Effects, and a mute. `M` mutes. Choices are remembered.
+- A **Sound** button in the top bar opens a mute and an Effects slider; the Music slider comes with the music. `M` mutes.
+  Choices are remembered.
 - Files load after the title screen, effects first, so the game starts as fast as it does now.
 - Size budget: 3 MB of music and 0.5 MB of effects. `art/` is 3 MB today.
 
@@ -114,7 +115,7 @@ One clip per pest can supply three things: a picture for its pop-up, a short mov
 
 | # | Step | Needs from you |
 |---|---|---|
-| 1 | Sound list in the rules, player, Sound button, placeholder effects marked "yes" | nothing |
+| 1 | Sound list in the rules, player, Sound button, placeholder effects marked "yes" (built) | an opinion on them |
 | 2 | Soundtrack: loop trial in Safari, then six sets from music-pipe-rs | the tools below; a listen in Safari |
 | 3 | Better effects by code, replacing placeholders one at a time | opinions on which grate |
 | 4 | Pest pictures and sounds, as clips arrive; any order, any number | the clips |

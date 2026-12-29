@@ -34,6 +34,8 @@ The Research screen, where towers you use unlock upgrades:
     you unmute it.
   - It speaks in verse: couplets of its own that hint at the next wave and the colour to build, and lines from
     Shakespeare. The words give way when you place something or move the mouse over them.
+- **Sound**: the speaker button in the top bar sets how loud the effects are, and `M` mutes everything. The effects are
+  simple placeholders for now.
 - **Speed**: the list beside `Next wave` runs waves at 0.5x, 1x, 2x or 4x, creeps and towers alike. Building is not affected.
 - **Next wave**: while you build, `IN` markers and moving dots show where creeps will enter and the
   route they'll take; the sidebar lists what's coming. From wave 6 there can be a second entrance.
@@ -112,7 +114,7 @@ The Research screen, where towers you use unlock upgrades:
   | `P` | creeps can't break the piece (no tower needed) | blob | Orange tower +25% damage |
 
 - **Cards** are drawn each wave clear: healing the Bard, slowing creeps, global boosts, or target-a-tower power-ups.
-- Survive **20 waves** to win. `Space` starts the next wave, `T` turns the board, `Esc` cancels a selected tower, card, bomb or upgrade.
+- Survive **20 waves** to win. `Space` starts the next wave, `T` turns the board, `M` mutes, `Esc` cancels a selected tower, card, bomb or upgrade.
 
 ## Dev
 

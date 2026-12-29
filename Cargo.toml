@@ -8,6 +8,7 @@ repository = "https://github.com/sw-fun/the-bard-dimensional"
 [dependencies]
 yew = { version = "0.21", features = ["csr"] }
 wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 web-sys = { version = "0.3", features = [
   "Window",
@@ -18,6 +19,15 @@ web-sys = { version = "0.3", features = [
   "HtmlSelectElement",
   "HtmlMediaElement",
   "HtmlVideoElement",
+  "HtmlInputElement",
+  "AudioBuffer",
+  "AudioBufferSourceNode",
+  "AudioContext",
+  "AudioDestinationNode",
+  "AudioNode",
+  "AudioParam",
+  "GainNode",
+  "Response",
   "CanvasRenderingContext2d",
   "CanvasGradient",
   "Performance",

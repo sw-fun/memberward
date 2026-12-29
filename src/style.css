@@ -94,6 +94,14 @@ footer .sep { opacity: 0.6; }
 .last-words { margin-top: 6px; padding-top: 5px; border-top: 1px solid #5a4632; }
 
 .speed { padding-left: 6px; padding-right: 4px; }
+.sound { position: relative; }
+.sound-box {
+  position: absolute; z-index: 30; top: 100%; right: 0; margin-top: 6px; width: 190px; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 8px; padding: 10px; font-size: 14px;
+  border: 1px solid #8a6d4f; border-radius: 6px; background: #1c1511; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.6);
+}
+.sound-box label { display: flex; align-items: center; gap: 8px; }
+.sound-box input { flex: 1; min-width: 0; accent-color: #ff9a3c; }
 .speed option { background: #14100e; }
 .tune { white-space: nowrap; }
 .tune small { opacity: 0.8; font-variant-numeric: tabular-nums; }

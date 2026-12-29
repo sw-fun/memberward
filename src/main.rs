@@ -1,4 +1,5 @@
 mod app;
+mod audio;
 #[cfg(test)]
 mod balance;
 mod cards;
@@ -10,6 +11,7 @@ mod path;
 mod profile;
 mod render;
 mod rng;
+mod sound;
 mod tower;
 mod tune;
 mod upgrades;
