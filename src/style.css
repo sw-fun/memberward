@@ -79,6 +79,16 @@ footer .sep { opacity: 0.6; }
   content: ""; position: absolute; left: 50%; top: 100%; margin-left: -8px;
   border: 8px solid transparent; border-top-color: #efe6d2; border-bottom: 0;
 }
+.bard-menu {
+  position: absolute; z-index: 5; transform: translateX(-50%); width: 220px; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 5px; padding: 8px;
+  border: 1px solid #efe6d2; border-radius: 8px; background: #1c1511;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.6);
+}
+.bard-menu b { font: italic 14px Georgia, serif; color: #efe6d2; text-align: center; }
+.bard-menu .btn { text-align: left; }
+.bard-menu .btn:last-child { text-align: center; }
+.bard-menu small { display: block; margin-top: 1px; opacity: 0.75; }
 .verse { display: block; white-space: pre-line; font-family: Georgia, serif; font-style: italic; }
 .bubble small { opacity: 0.75; }
 .last-words { margin-top: 6px; padding-top: 5px; border-top: 1px solid #5a4632; }
