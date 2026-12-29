@@ -12,7 +12,7 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 MANY_LINES=400
-CODE=(src Cargo.toml Cargo.lock build.rs index.html)
+CODE=(src sound Cargo.toml Cargo.lock build.rs index.html)
 stamp="$(git rev-parse --git-path gate-full)"
 say() { echo "gate: $*"; }
 
@@ -22,7 +22,7 @@ quick() {
     case "$file" in
       src/app.rs | src/render.rs | src/main.rs)   # drawing: no tests of its own
         [ $need = tests ] || need=compile ;;
-      *.rs | Cargo.toml | Cargo.lock) need=tests ;;
+      *.rs | Cargo.toml | Cargo.lock | sound/*) need=tests ;;
       *) ;;                                       # docs, pictures, styles, scripts
     esac
   done
