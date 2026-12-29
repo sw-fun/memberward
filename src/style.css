@@ -37,7 +37,7 @@
 .shape { vertical-align: middle; }
 .with-icon { display: flex; align-items: center; gap: 5px; }
 .shades { display: flex; align-items: center; gap: 2px; }
-.tip.show { max-width: 340px; }
+.tip.show { max-width: 340px; box-sizing: border-box; }
 .with-picture { display: flex; gap: 10px; align-items: flex-start; }
 .with-picture > .framed { flex: none; width: 116px; }
 .framed {
@@ -204,6 +204,26 @@ footer .sep { opacity: 0.6; }
 .story .scene > .shape { width: 62px; height: 69px; margin: 0 min(28px, max(0px, 10vw - 60px)); }
 .story p { margin: 8px auto; max-width: 520px; min-height: 60px; font: 16px/1.4 Georgia, serif; }
 .story .row { justify-content: flex-end; }
+/* The lessons of the first waves, and what they point at. One size for every
+   step, so that nothing below it moves. */
+.lesson { flex: none; box-sizing: border-box; min-height: 130px; position: sticky; top: 0; z-index: 3; display: flex; flex-direction: column; background: #1f2a1c; border-color: #69f078; }
+.lesson b { font-size: 15px; color: #d6ffdc; }
+.lesson p { margin: 4px 0 6px; line-height: 1.4; }
+.lesson .btn { margin-top: auto; align-self: flex-end; }
+.lesson .btn:not(.accent) { padding: 3px 8px; font-size: 12px; }
+/* Leaves room for the glow after scrolling to a button. */
+.learn-buy .offer .actions .accent, .learn-choose .shop .tower { scroll-margin: 12px; }
+.glow { position: absolute; z-index: 2; box-sizing: border-box; pointer-events: none; }
+.glow, .learn-buy .offer .actions .accent, .learn-choose .shop .tower:first-child, .learn-start .hud > .accent,
+.learn-listen .tune, .learn-upgrade .tower-menu .slot:not(.off):not(.locked) {
+  outline: 3px solid #69f078; animation: glow 1.4s ease-in-out infinite;
+}
+.learn-listen .tune { outline-offset: 5px; border-radius: 4px; }
+@keyframes glow { 50% { outline-color: #d6ffdc; box-shadow: 0 0 14px 4px rgba(105, 240, 120, 0.8); } }
+@media (prefers-reduced-motion: reduce) {
+  .glow, .learn-buy .offer .actions .accent, .learn-choose .shop .tower:first-child, .learn-start .hud > .accent,
+  .learn-listen .tune, .learn-upgrade .tower-menu .slot { animation: none; }
+}
 /* The song is over: the colours go out of the world. */
 .faded { filter: grayscale(1); transition: filter 3s; }
 .elite { color: #ffd54f; }
@@ -282,4 +302,6 @@ footer .sep { opacity: 0.6; }
   .tower-menu { left: 0 !important; right: 0 !important; margin: 0 auto; transform: none; }
   .tower-menu:not(.up) { top: calc((var(--row) + 1) / 21 * 100% + 4px); }
   .tower-menu.up { top: auto; bottom: calc((21 - var(--row)) / 21 * 100% + 4px); }
+  /* Neither is there for a tooltip. */
+  .board > .tip.show { left: 4px !important; right: 4px !important; width: auto; max-width: none; }
 }

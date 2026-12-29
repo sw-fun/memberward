@@ -90,6 +90,10 @@ This is the design outline. The [README](../README.md) has the current rules and
    - The Research screen shows what is unlocked; pick an upgrade there, then brush it onto towers.
    - A tower's own menu on the board sells the same upgrades, several tiers at a time.
 
+10. **Learning by playing**
+   - New players are offered lessons in the first waves: a shape, towers, the Bard's colour, an upgrade. The next step
+     follows from the state of the game (`tutorial.rs`), so any way through it works.
+
 ## Milestones
 
 | # | Milestone | Done when |
