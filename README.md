@@ -27,7 +27,8 @@ The Research screen, where towers you use unlock upgrades:
     next wave, and creeps turn to follow. Faint dots show the way they will take once it arrives.
   - **Climbing**: once a wave, when a creep reaches it, the Bard climbs over a nearby wall if that gets it further
     from the others. It climbs back after the wave.
-  - The Bard's pop-up while building, or a click on it during a wave, plays a song.
+  - **Song**: click the Bard, then `♪ Song` while building; during a wave the click is enough. It plays once, with a
+    replay button. The title screen asks whether you want sound; without it the song waits until you unmute it.
 - **Speed**: the list beside `Next wave` runs waves at 0.5x, 1x, 2x or 4x, creeps and towers alike. Building is not affected.
   - It speaks in verse: couplets of its own that hint at the next wave and the colour to build, and lines from
     Shakespeare. The words give way when you place something or move the mouse over them.
