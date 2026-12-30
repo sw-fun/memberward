@@ -227,7 +227,7 @@ footer .sep { opacity: 0.6; }
 }
 .glow { position: absolute; z-index: 2; box-sizing: border-box; pointer-events: none; }
 .glow, .learn-buy .offer .actions .accent, .learn-choose .shop .tower:first-child, .learn-start .hud > .accent,
-.learn-listen .tune, .learn-upgrade .tower-menu .slot:not(.off):not(.locked), .learn-walk .bard-menu .walk {
+.learn-listen .tune, .learn-upgrade .tower-menu .slot:not(.off):not(.locked), .learn-walk .bard-menu .walk, .learn-turn .rotate-hand {
   outline: 3px solid #69f078; animation: glow 1.4s ease-in-out infinite;
 }
 .learn-listen .tune { outline-offset: 5px; border-radius: 4px; }

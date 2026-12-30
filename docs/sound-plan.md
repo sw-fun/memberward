@@ -45,6 +45,8 @@ below were not used. What plays when:
 | A wave, up to wave 10 | The Queen's Galliard |
 | A wave from 11 on, health above 10 | Will's Jig |
 | A wave from 11 on, health 10 or less | The Host Approaches |
+| Boss wave | a bell and drum roll, then "The Battell" |
+| Last wave, or a boss wave with the Bard at 10 health or less | "The Tyrant's Volta" |
 | Won | the triumphant ending once, then its march on a loop |
 | Lost | the music dies away over four seconds into tolling bells |
 
