@@ -364,7 +364,8 @@ fn diamond(ctx: &CanvasRenderingContext2d, x: usize, y: usize, up: f32) {
     ctx.close_path();
 }
 
-pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement) {
+/// Draws the board. `glows` are the squares a lesson points at.
+pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, glows: &[(usize, usize)]) {
     ctx.set_fill_style_str("#12100e");
     ctx.fill_rect(0.0, 0.0, WIDTH.into(), HEIGHT.into());
     if !sheet.complete() || sheet.natural_width() == 0 {
@@ -498,11 +499,15 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement) 
         let hop = if slide == 0.0 { 0.0 } else { (g.turned() * std::f32::consts::PI).sin() * HOP };
         (at, hop)
     };
+    // A shape's square with no tower on it shows its marker: drawn with the square, so that
+    // what stands in front of it covers it.
+    let mut marked: Vec<(f32, usize, usize)> = Vec::new();
     for (pid, piece) in g.grid.pieces.iter().enumerate() {
         let slide = if moving { render::swing_piece(g, pid) } else { 0.0 };
         for &(x, y) in &piece.cells {
             let (at, hop) = on_the_way(middle(x, y), slide);
             things.push((depth(at), Sprite::Block, at, hop, 1.0));
+            marked.push((depth(at), x, y));
         }
     }
     for t in g.towers.iter().flatten() {
@@ -552,7 +557,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement) 
         }
     }
     things.sort_by(|a, b| a.0.total_cmp(&b.0));
-    for (_, s, at, up, alpha) in things {
+    for (deep, s, at, up, alpha) in things {
         ctx.set_global_alpha(alpha);
         // The light is at the picture's upper left, so the shadow lies a little to the right.
         let wide = shadow(s);
@@ -562,15 +567,30 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement) 
             ctx.fill();
         }
         sprite(ctx, sheet, s, at, up + step(s, at));
-    }
-    ctx.set_global_alpha(1.0);
-    // Markers on shapes show where no tower stands on them.
-    for y in 0..GRID_H {
-        for x in 0..GRID_W {
-            if raised(x, y) && !moving && g.grid.get(x, y).is_some_and(|c| c.tower.is_none()) {
-                marker(x, y);
+        if matches!(s, Sprite::Block) && alpha == 1.0 && !moving {
+            if let Some(&(_, x, y)) = marked.iter().find(|m| m.0 == deep) {
+                if g.grid.get(x, y).is_some_and(|c| c.tower.is_none()) {
+                    marker(x, y);
+                    ctx.set_global_alpha(alpha);
+                }
             }
         }
+    }
+    ctx.set_global_alpha(1.0);
+    // The squares a lesson points at, over the board as its markers are.
+    let pulse = 0.55 + 0.45 * f64::from((g.time * 4.5).sin());
+    for &(x, y) in glows.iter().filter(|_| !moving) {
+        diamond(ctx, x, y, top(x, y));
+        ctx.set_fill_style_str("rgba(105, 240, 120, 0.25)");
+        ctx.fill();
+        ctx.set_global_alpha(0.35);
+        ctx.set_stroke_style_str("#d6ffdc");
+        ctx.set_line_width(3.0 + 5.0 * pulse);
+        ctx.stroke();
+        ctx.set_global_alpha(1.0);
+        ctx.set_stroke_style_str("#69f078");
+        ctx.set_line_width(2.5);
+        ctx.stroke();
     }
     aura(ctx, g, bard, height);
     for t in g.towers.iter().flatten().filter(|t| !moving && g.in_tune(t)) {

@@ -1065,7 +1065,12 @@ impl Component for App {
                         }
                         if let (Some(sheet), Some(canvas)) = (sheet.as_ref(), self.iso_canvas.cast::<HtmlCanvasElement>()) {
                             if let Some(ctx) = ctx_from(&canvas) {
-                                iso::draw(&g, &ctx, sheet);
+                                // The squares a lesson points at glow here as they do on the flat board.
+                                let glows = (self.ui.started.get() && self.ui.story.get().is_none() && self.ui.lessons.get() == Lessons::On && g.over.is_none())
+                                    .then(|| tutorial::step(&g))
+                                    .map(|s| tutorial::squares(&g, s))
+                                    .unwrap_or_default();
+                                iso::draw(&g, &ctx, sheet, &glows);
                             }
                         }
                     }
