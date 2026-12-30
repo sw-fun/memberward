@@ -66,6 +66,8 @@ struct Ui {
     met: Cell<u16>,
     /// Hints are wanted.
     tips: Cell<bool>,
+    /// The trial isometric board is shown in place of the flat one.
+    iso: Cell<bool>,
     /// The step whose target was last scrolled to.
     shown: Cell<Option<tutorial::Step>>,
     /// The last touch or click was a finger's.
@@ -727,7 +729,7 @@ pub struct App {
     canvas: NodeRef,
     /// The trial isometric view and its sprites, if the address asks for it.
     iso_canvas: NodeRef,
-    iso_sheet: Option<web_sys::HtmlImageElement>,
+    iso_sheet: RefCell<Option<web_sys::HtmlImageElement>>,
     video: NodeRef,
     /// The title screen button that Enter and Space press.
     choice: NodeRef,
@@ -743,6 +745,15 @@ fn ctx_from(canvas: &HtmlCanvasElement) -> Option<web_sys::CanvasRenderingContex
         .ok()
         .flatten()
         .map(|o| o.unchecked_into::<web_sys::CanvasRenderingContext2d>())
+}
+
+/// Lets a click through only if it is on the board: the isometric canvas has room around it.
+fn on_board<E: AsRef<MouseEvent> + 'static>(then: Callback<E>) -> Callback<E> {
+    Callback::from(move |e: E| {
+        if canvas_pos(e.as_ref(), &NodeRef::default()).0 >= 0.0 {
+            then.emit(e);
+        }
+    })
 }
 
 /// Mouse position in game pixels; the canvas may be scaled down by CSS.
@@ -763,6 +774,11 @@ fn scroll_to(css: &str) {
 }
 
 fn canvas_pos(e: &MouseEvent, canvas: &NodeRef) -> (f32, f32) {
+    // The trial isometric board stands in for the flat one.
+    if let Some(iso) = e.target_dyn_into::<HtmlCanvasElement>().filter(|c| c.class_name() == "iso") {
+        let k = if iso.client_width() > 0 { iso::WIDTH / iso.client_width() as f32 } else { 1.0 };
+        return iso::pick_drawn(e.offset_x() as f32 * k, e.offset_y() as f32 * k).unwrap_or((-1.0, -1.0));
+    }
     let shown = canvas.cast::<HtmlCanvasElement>().map(|c| c.client_width()).unwrap_or(0);
     let k = if shown > 0 { CANVAS_PX / shown as f32 } else { 1.0 };
     (e.offset_x() as f32 * k, e.offset_y() as f32 * k)
@@ -905,6 +921,7 @@ impl Component for App {
         *ui.seen.borrow_mut() = storage().and_then(|s| s.get_item(SEEN_KEY).ok()?).unwrap_or_default();
         ui.music.set(load_music());
         ui.met.set(storage().and_then(|s| s.get_item(MET_KEY).ok()?).and_then(|v| v.parse().ok()).unwrap_or(0));
+        ui.iso.set(web_sys::window().and_then(|w| w.document()).and_then(|d| d.url().ok()).is_some_and(|u| u.ends_with("?iso")));
         ui.tips.set(storage().and_then(|s| s.get_item(TIPS_KEY).ok()?).as_deref() != Some("off"));
         let key_ui = Rc::clone(&ui);
         let key_link = ctx.link().clone();
@@ -932,10 +949,7 @@ impl Component for App {
             game,
             canvas: NodeRef::default(),
             iso_canvas: NodeRef::default(),
-            iso_sheet: web_sys::window().and_then(|w| w.document()).and_then(|d| d.url().ok())
-                .filter(|u| u.ends_with("?iso"))
-                .and_then(|_| web_sys::HtmlImageElement::new().ok())
-                .inspect(|i| i.set_src(iso::SHEET)),
+            iso_sheet: RefCell::new(None),
             video: NodeRef::default(),
             choice: NodeRef::default(),
             raf,
@@ -1040,9 +1054,16 @@ impl Component for App {
                             render::draw(&g, &ctx);
                         }
                     }
-                    if let (Some(sheet), Some(canvas)) = (&self.iso_sheet, self.iso_canvas.cast::<HtmlCanvasElement>()) {
-                        if let Some(ctx) = ctx_from(&canvas) {
-                            iso::draw(&g, &ctx, sheet);
+                    if self.ui.iso.get() {
+                        // The sprites are fetched the first time they are wanted.
+                        let mut sheet = self.iso_sheet.borrow_mut();
+                        if sheet.is_none() {
+                            *sheet = web_sys::HtmlImageElement::new().ok().inspect(|i| i.set_src(iso::SHEET));
+                        }
+                        if let (Some(sheet), Some(canvas)) = (sheet.as_ref(), self.iso_canvas.cast::<HtmlCanvasElement>()) {
+                            if let Some(ctx) = ctx_from(&canvas) {
+                                iso::draw(&g, &ctx, sheet);
+                            }
                         }
                     }
                 }
@@ -1239,6 +1260,12 @@ impl Component for App {
                 game.borrow_mut().rotate_hand();
             })
         };
+
+        // The trial isometric board answers to the same hands as the flat one.
+        let iso_events = (
+            on_board(on_mouse_down.clone()), on_mouse_move.clone(), on_mouse_leave.clone(), on_ctx.clone(),
+            on_board(on_finger_down.clone()), on_finger_move.clone(), on_finger_up.clone(), on_finger_lost.clone(),
+        );
 
         let mut tower_buttons = Vec::new();
         for f in ALL_FAMILIES {
@@ -2058,6 +2085,11 @@ impl Component for App {
                         {format!("Lv {}", level)}
                         <i class="bar"><i style={format!("width:{level_pct}%")}></i></i>
                     </span>
+                    <button class="btn plain" title="Switch between the flat board and the isometric trial" aria-label="Flat or isometric board"
+                        onclick={Callback::from({
+                            let ui = Rc::clone(&self.ui);
+                            move |_| ui.iso.set(!ui.iso.get())
+                        })}>{if self.ui.iso.get() { "2D" } else { "2.5D" }}</button>
                     <button class="btn plain" title="The Grimoire [G]" aria-label="The Grimoire"
                         onclick={Callback::from({
                             let ui = Rc::clone(&self.ui);
@@ -2095,7 +2127,7 @@ impl Component for App {
                 {research.unwrap_or_default()}
                 {book.unwrap_or_default()}
                 <div class="main">
-                <div class="board">
+                <div class={classes!("board", self.ui.iso.get().then_some("iso-on"))}>
                 <canvas
                     ref={self.canvas.clone()}
                     class={(g.over == Some(false)).then_some("faded")}
@@ -2111,6 +2143,12 @@ impl Component for App {
                     onpointercancel={on_finger_lost}
                     oncontextmenu={on_ctx}
                 ></canvas>
+                if self.ui.iso.get() {
+                    <canvas class="iso" ref={self.iso_canvas.clone()} width={iso::WIDTH.to_string()} height={iso::HEIGHT.to_string()}
+                        onmousedown={iso_events.0} onmousemove={iso_events.1} onmouseleave={iso_events.2} oncontextmenu={iso_events.3}
+                        onpointerdown={iso_events.4} onpointermove={iso_events.5} onpointerup={iso_events.6} onpointercancel={iso_events.7}
+                        aria-label="The board drawn as an isometric view, a trial"></canvas>
+                }
                 {for glow}
                 {mode.unwrap_or_default()}
                 {walk_set.unwrap_or_default()}
@@ -2197,10 +2235,6 @@ impl Component for App {
                     <div class="hint">{"[R] rotate · [T] turn board · [Esc] cancel / put back · [Space] wave · [B] brush · [S] sell · [1] [2] upgrade tower"}</div>
                 </div>
                 </div>
-                if self.iso_sheet.is_some() {
-                    <canvas class="iso" ref={self.iso_canvas.clone()} width={iso::WIDTH.to_string()} height={iso::HEIGHT.to_string()}
-                        aria-label="The board drawn as an isometric view, a trial"></canvas>
-                }
                 {footer()}
             </div>
         }

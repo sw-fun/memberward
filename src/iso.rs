@@ -1,11 +1,11 @@
 //! A trial: the same game drawn as an isometric board, with sprites that
-//! Bloodshot rendered (iso/sprites.blood, scripts/iso-sprites.py). It only
-//! looks; the flat board above it is still the one that is played.
+//! Bloodshot rendered (iso/sprites.blood, scripts/iso-sprites.py). Clicks on
+//! it are turned into the flat board's own, so both play the same game.
 //! Shown when the page's address ends in `?iso`.
 
 use crate::creep::Kind;
 use crate::game::Game;
-use crate::grid::{GRID_H, GRID_W, SPAWNS};
+use crate::grid::{CELL_PX, GRID_H, GRID_W, SPAWNS};
 use crate::tower::Family;
 
 use web_sys::{CanvasRenderingContext2d, HtmlImageElement};
@@ -30,6 +30,11 @@ const SCALE: f32 = TILE / SHEET_TILE;
 const ORIGIN: (f32, f32) = (WIDTH / 2.0, 104.0);
 /// How high a shape stands, in squares.
 const BLOCK: f32 = 0.5;
+
+thread_local! {
+    /// Squares with a shape on them, as last drawn: a click on a shape's top means that square.
+    static RAISED: std::cell::RefCell<Vec<bool>> = const { std::cell::RefCell::new(Vec::new()) };
+}
 
 #[derive(Clone, Copy)]
 enum Sprite {
@@ -67,6 +72,27 @@ pub fn project(x: f32, y: f32, up: f32) -> (f32, f32) {
     (ORIGIN.0 + (x - y) * TILE / 2.0, ORIGIN.1 + (x + y) * TILE / 4.0 - up * SHEET_UP * SCALE)
 }
 
+/// The point of the board, in squares, that is drawn at a point of the canvas if it is `up` high.
+fn unproject(px: f32, py: f32, up: f32) -> (f32, f32) {
+    let across = (px - ORIGIN.0) / (TILE / 2.0);
+    let down = (py - ORIGIN.1 + up * SHEET_UP * SCALE) / (TILE / 4.0);
+    ((down + across) / 2.0, (down - across) / 2.0)
+}
+
+/// Which point of the flat board, in its pixels, a point of this canvas means:
+/// the top of a shape if one is drawn there, else the ground. `None` beside the board.
+pub fn pick(px: f32, py: f32, raised: impl Fn(usize, usize) -> bool) -> Option<(f32, f32)> {
+    let on_board = |(x, y): (f32, f32)| x >= 0.0 && y >= 0.0 && x < GRID_W as f32 && y < GRID_H as f32;
+    let top = unproject(px, py, BLOCK);
+    let at = if on_board(top) && raised(top.0 as usize, top.1 as usize) { top } else { unproject(px, py, 0.0) };
+    on_board(at).then_some((at.0 * CELL_PX, at.1 * CELL_PX))
+}
+
+/// `pick` with the shapes as they were last drawn.
+pub fn pick_drawn(px: f32, py: f32) -> Option<(f32, f32)> {
+    RAISED.with_borrow(|r| pick(px, py, |x, y| r.get(y * GRID_W + x).copied().unwrap_or(false)))
+}
+
 fn sprite(ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, s: Sprite, (x, y): (f32, f32), up: f32) {
     let i = s.index();
     let (px, py) = project(x, y, up);
@@ -84,11 +110,11 @@ fn sprite(ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, s: Sprite, (
 }
 
 /// The outline of a square, for marking it.
-fn diamond(ctx: &CanvasRenderingContext2d, x: usize, y: usize) {
+fn diamond(ctx: &CanvasRenderingContext2d, x: usize, y: usize, up: f32) {
     let (x, y) = (x as f32, y as f32);
     ctx.begin_path();
     for (i, (dx, dy)) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].into_iter().enumerate() {
-        let (px, py) = project(x + dx, y + dy, 0.0);
+        let (px, py) = project(x + dx, y + dy, up);
         if i == 0 { ctx.move_to(px.into(), py.into()) } else { ctx.line_to(px.into(), py.into()) }
     }
     ctx.close_path();
@@ -108,30 +134,81 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement) 
     }
     for i in g.entrances() {
         let (x, y) = SPAWNS[i];
-        diamond(ctx, x, y);
+        diamond(ctx, x, y, 0.0);
         ctx.set_fill_style_str("rgba(255, 82, 82, 0.55)");
         ctx.fill();
     }
+    let raised = |x: usize, y: usize| g.grid.get(x, y).is_some_and(|c| c.piece.is_some());
+    RAISED.with_borrow_mut(|r| {
+        r.clear();
+        r.extend((0..GRID_W * GRID_H).map(|i| raised(i % GRID_W, i / GRID_W)));
+    });
+    let top = |x: usize, y: usize| if raised(x, y) { BLOCK } else { 0.0 };
     // The rest from the far corner to the near one, so that what is nearer covers what is behind it.
-    let mut things: Vec<(f32, Sprite, (f32, f32), f32)> = Vec::new();
+    let mut things: Vec<(f32, Sprite, (f32, f32), f32, f64)> = Vec::new();
     for piece in &g.grid.pieces {
         for &(x, y) in &piece.cells {
             let at = (x as f32 + 0.5, y as f32 + 0.5);
-            things.push((at.0 + at.1, Sprite::Block, at, 0.0));
+            things.push((at.0 + at.1, Sprite::Block, at, 0.0, 1.0));
         }
     }
     for t in g.towers.iter().flatten() {
         let at = (t.cell.0 as f32 + 0.5, t.cell.1 as f32 + 0.5);
-        things.push((at.0 + at.1 + 0.01, Sprite::Tower(t.family), at, BLOCK));
+        things.push((at.0 + at.1 + 0.01, Sprite::Tower(t.family), at, BLOCK, 1.0));
     }
     let (bard, height) = g.bard_at();
-    things.push((bard.0 + bard.1, Sprite::Bard, bard, height));
+    things.push((bard.0 + bard.1, Sprite::Bard, bard, height, 1.0));
     for c in g.creeps.iter().flatten() {
-        things.push((c.x + c.y, Sprite::Pest(c.kind), (c.x, c.y), 0.0));
+        things.push((c.x + c.y, Sprite::Pest(c.kind), (c.x, c.y), 0.0, 1.0));
+    }
+    // The shape in the hand, where it would land.
+    let mut held: Vec<(usize, usize)> = Vec::new();
+    if let (true, Some((gx, gy)), Some(piece)) = (g.ghost_visible(), g.ghost, g.hand.as_ref()) {
+        for &(dx, dy) in &piece.cells {
+            let (x, y) = (gx as i32 + dx, gy as i32 + dy);
+            if x >= 0 && y >= 0 && x < GRID_W as i32 && y < GRID_H as i32 {
+                held.push((x as usize, y as usize));
+                let at = (x as f32 + 0.5, y as f32 + 0.5);
+                things.push((at.0 + at.1 + 0.02, Sprite::Block, at, top(x as usize, y as usize), 0.7));
+            }
+        }
     }
     things.sort_by(|a, b| a.0.total_cmp(&b.0));
-    for (_, s, at, up) in things {
+    for (_, s, at, up, alpha) in things {
+        ctx.set_global_alpha(alpha);
         sprite(ctx, sheet, s, at, up);
+    }
+    ctx.set_global_alpha(1.0);
+    // Marks lie on top, so that a tower in front does not hide the square it is asked for.
+    let fits = g.ghost_valid();
+    for &(x, y) in &held {
+        diamond(ctx, x, y, top(x, y) + BLOCK);
+        ctx.set_fill_style_str(if fits { "rgba(102, 187, 106, 0.5)" } else { "rgba(239, 83, 80, 0.55)" });
+        ctx.fill();
+    }
+    if g.armed() || g.pending_walk {
+        let blink = 0.35 + 0.25 * (g.time * 5.0).sin() as f64;
+        for y in 0..GRID_H {
+            for x in 0..GRID_W {
+                if g.is_target(x, y) {
+                    diamond(ctx, x, y, top(x, y));
+                    ctx.set_fill_style_str(&format!("rgba(105, 240, 120, {blink:.2})"));
+                    ctx.fill();
+                }
+            }
+        }
+    }
+    let mark = |cell: (usize, usize), colour: &str| {
+        diamond(ctx, cell.0, cell.1, top(cell.0, cell.1));
+        ctx.set_stroke_style_str(colour);
+        ctx.set_line_width(2.0);
+        ctx.stroke();
+    };
+    if let Some(t) = g.selected_tower.and_then(|i| g.towers[i].as_ref()) {
+        mark(t.cell, "#ffd54f");
+    }
+    if let (Some(cell), false) = (g.ghost, g.ghost_visible()) {
+        mark(cell, "rgba(255, 255, 255, 0.6)");
     }
 }
 
@@ -159,5 +236,24 @@ mod tests {
             assert!(seen.insert(s.index()), "two sprites share a place");
         }
         assert_eq!(seen.len(), 18);
+    }
+
+    #[test]
+    fn a_click_finds_the_square_it_is_drawn_on() {
+        let px = |v: f32| (v / CELL_PX) as usize;
+        for (x, y) in [(0, 0), (20, 0), (0, 20), (20, 20), (10, 10), (3, 17)] {
+            // The middle of a square of ground.
+            let (cx, cy) = project(x as f32 + 0.5, y as f32 + 0.5, 0.0);
+            let at = pick(cx, cy, |_, _| false).unwrap();
+            assert_eq!((px(at.0), px(at.1)), (x, y));
+            // The middle of a shape's top, which is drawn higher up, over the ground behind it.
+            let (tx, ty) = project(x as f32 + 0.5, y as f32 + 0.5, BLOCK);
+            let at = pick(tx, ty, |a, b| (a, b) == (x, y)).unwrap();
+            assert_eq!((px(at.0), px(at.1)), (x, y), "top of {x},{y}");
+            let behind = pick(tx, ty, |_, _| false).map(|at| (px(at.0), px(at.1)));
+            assert_ne!(behind, Some((x, y)), "without a shape the same point is other ground");
+        }
+        assert_eq!(pick(5.0, 5.0, |_, _| false), None, "beside the board");
+        assert_eq!(pick(WIDTH - 5.0, HEIGHT - 5.0, |_, _| true), None);
     }
 }

@@ -243,8 +243,13 @@ footer .sep { opacity: 0.6; }
 @media (max-height: 500px) {
   .finger .research .slot.picked .tip { position: fixed; z-index: 60; top: auto; bottom: 8px; left: 8px; right: auto; transform: none; max-width: min(420px, 90vw); }
 }
-/* The trial isometric view, under the board */
-.iso { display: block; width: min(100%, 1040px); margin: 12px auto; border: 1px solid #5a4632; border-radius: 6px; }
+/* The trial isometric view, in the board's place. What is laid over squares of the flat board
+   (glows, a tower's menu) has no place on it yet: glows are left out, menus go under the board. */
+.iso { touch-action: manipulation; }
+.board.iso-on > canvas:not(.iso), .board.iso-on .glow { display: none; }
+.board.iso-on .tower-menu, .board.iso-on .bard-menu {
+  left: 0 !important; right: auto !important; top: calc(100% + 6px) !important; bottom: auto !important; transform: none !important;
+}
 /* The Grimoire */
 .grimoire { font-size: 14px; line-height: 1.4; }
 .grimoire .tabs { margin: 8px 0 2px; }
