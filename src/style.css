@@ -250,6 +250,13 @@ footer .sep { opacity: 0.6; }
 .iso-pad { position: absolute; z-index: 4; right: 6px; bottom: 6px; display: grid; grid-template-columns: repeat(3, 34px); gap: 3px; opacity: 0.85; }
 .iso-pad .btn { width: 34px; height: 34px; padding: 0; font-size: 15px; }
 .board.iso-on > canvas:not(.iso), .board.iso-on .glow { display: none; }
+/* What the game says at the board's foot leaves the pad its corner. */
+.board.iso-on .notices { max-width: calc(100% - 132px); }
+@media (max-height: 500px) and (orientation: landscape) {
+  .iso-pad { grid-template-columns: repeat(3, 26px); gap: 2px; right: 3px; bottom: 3px; }
+  .iso-pad .btn { width: 26px; height: 26px; font-size: 12px; }
+  .board.iso-on .notices { max-width: calc(100% - 96px); font-size: 12px; }
+}
 .board.iso-on .bard-menu { top: 4px !important; bottom: auto !important; transform: none !important; }
 .board.iso-on.menu-left .bard-menu { left: 4px !important; right: auto !important; }
 .board.iso-on.menu-right .bard-menu { right: 4px !important; left: auto !important; }
