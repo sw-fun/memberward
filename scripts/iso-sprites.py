@@ -20,17 +20,18 @@ ROOT = Path(__file__).resolve().parent.parent
 BIN = ROOT / "work/iso/bin/sprites"
 STILLS = ROOT / "work/iso/stills"
 OUT = ROOT / "art/iso/sprites.png"
-NAMES = ["tile", "block",
-         "tower-white", "tower-blue", "tower-red", "tower-yellow", "tower-orange", "tower-purple", "tower-black",
-         "bard",
-         "pest-white", "pest-red", "pest-blue", "pest-yellow", "pest-orange", "pest-purple", "pest-slate", "pest-queen",
-         "crescendo"]
+# Models seen from four sides, a quarter turn of the eye to the right each time.
+TURNED = ["tower-white", "tower-blue", "tower-red", "tower-yellow", "tower-orange", "tower-purple", "tower-black",
+          "bard",
+          "pest-white", "pest-red", "pest-blue", "pest-yellow", "pest-orange", "pest-purple", "pest-slate", "pest-queen",
+          "crescendo"]
+NAMES = ["tile", "block"] + [f"{name}-{side}" for name in TURNED for side in range(4)]
 SIZE = (256, 384)       # what the film renders
 TILE = 128              # a square's width in it: SIZE[1] / 4.2426 * sqrt(2)
 FOOT = (128, 288)       # where the origin lands
 CELL = (144, 256)
 ANCHOR = (72, 192)
-COLS = 6
+COLS = 10
 
 if not BIN.exists():
     sys.exit("run scripts/iso-build.sh first")

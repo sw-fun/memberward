@@ -20,7 +20,7 @@ pub const HEIGHT: f32 = 1040.0;
 // The sheet, as scripts/iso-sprites.py packs it.
 const CELL: (f32, f32) = (144.0, 256.0);
 const ANCHOR: (f32, f32) = (72.0, 192.0);
-const COLS: usize = 6;
+const COLS: usize = 10;
 /// A square's width in the sheet, and a unit of height.
 const SHEET_TILE: f32 = 128.0;
 const SHEET_UP: f32 = 78.384;
@@ -103,6 +103,8 @@ impl Camera {
 }
 
 thread_local! {
+    /// Where each pest was when last drawn, and the way it was heading.
+    static WALKS: std::cell::RefCell<Vec<(f32, f32, u8)>> = const { std::cell::RefCell::new(Vec::new()) };
     static CAMERA: std::cell::Cell<Camera> = std::cell::Cell::new(Camera::default());
 }
 
@@ -120,19 +122,22 @@ enum Sprite {
     Block,
     Tower(Family),
     Bard,
-    Pest(Kind),
+    /// A pest, and the way it is heading (see `heading`).
+    Pest(Kind, u8),
     Crescendo,
 }
 
 impl Sprite {
-    fn index(self) -> usize {
+    /// Its place on the sheet. Models are there four times, each a quarter turn of the eye
+    /// further to the right; `side` picks one of them.
+    fn place(self, side: u8) -> usize {
+        let side = (side % 4) as usize;
         match self {
             Sprite::Tile => 0,
             Sprite::Block => 1,
-            Sprite::Tower(f) => 2 + f as usize,
-            Sprite::Bard => 9,
-            Sprite::Crescendo => 18,
-            Sprite::Pest(k) => 10 + match k {
+            Sprite::Tower(f) => 2 + 4 * (f as usize) + side,
+            Sprite::Bard => 30 + side,
+            Sprite::Pest(k, _) => 34 + side + 4 * match k {
                 Kind::White => 0,
                 Kind::Red => 1,
                 Kind::Blue => 2,
@@ -142,8 +147,31 @@ impl Sprite {
                 Kind::Slate => 6,
                 Kind::Boss => 7,
             },
+            Sprite::Crescendo => 66 + side,
         }
     }
+
+    /// The same for the eye where it is now: a model shows the side that is turned to it.
+    fn index(self) -> usize {
+        let facing = if let Sprite::Pest(_, facing) = self { facing } else { 0 };
+        self.place(facing + camera().turn)
+    }
+}
+
+/// Which way something that went from one point to another is heading, in quarter turns:
+/// 0 is down the board (towards larger y), 1 left, 2 up, 3 right. `None` if it stood still.
+fn heading(from: (f32, f32), to: (f32, f32)) -> Option<u8> {
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    if dx.abs().max(dy.abs()) < 1e-4 {
+        return None;
+    }
+    Some(if dy.abs() >= dx.abs() {
+        if dy > 0.0 { 0 } else { 2 }
+    } else if dx < 0.0 {
+        1
+    } else {
+        3
+    })
 }
 
 /// Where a point of the board is on the canvas. `x` and `y` are in squares,
@@ -414,9 +442,18 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement) 
         let at = (c.cell.0 as f32 + 0.5, c.cell.1 as f32 + 0.5);
         things.push((depth(at) + 0.01, Sprite::Crescendo, at, BLOCK, 1.0));
     }
-    for c in g.creeps.iter().flatten() {
-        things.push((depth((c.x, c.y)), Sprite::Pest(c.kind), (c.x, c.y), 0.0, 1.0));
-    }
+    // A pest looks where it is going: that is told from where it was when last drawn.
+    WALKS.with_borrow_mut(|walks| {
+        walks.resize(g.creeps.len(), (0.0, 0.0, 0));
+        for (i, c) in g.creeps.iter().enumerate().filter_map(|(i, c)| Some((i, c.as_ref()?))) {
+            let (x, y, was) = walks[i];
+            // A step further than a pest walks in a frame is a new pest in an old one's place.
+            let near = (c.x - x).abs() + (c.y - y).abs() < 1.0;
+            let facing = heading((x, y), (c.x, c.y)).filter(|_| near).unwrap_or(if near { was } else { 0 });
+            walks[i] = (c.x, c.y, facing);
+            things.push((depth((c.x, c.y)), Sprite::Pest(c.kind, facing), (c.x, c.y), 0.0, 1.0));
+        }
+    });
     // The shape in the hand, where it would land.
     let mut held: Vec<(usize, usize)> = Vec::new();
     if let (true, Some((gx, gy)), Some(piece)) = (g.ghost_visible(), g.ghost, g.hand.as_ref()) {
@@ -592,12 +629,24 @@ mod tests {
         assert!(project(21.0, 0.0, 0.0).0 > project(0.0, 21.0, 0.0).0);
         // Every sprite has its own place on the sheet.
         let mut seen = std::collections::HashSet::new();
-        let kinds = crate::creep::DEFS.iter().map(|d| Sprite::Pest(d.kind));
+        let kinds = crate::creep::DEFS.iter().map(|d| Sprite::Pest(d.kind, 0));
         let towers = crate::tower::ALL_FAMILIES.into_iter().map(Sprite::Tower);
         for s in [Sprite::Tile, Sprite::Block, Sprite::Bard, Sprite::Crescendo].into_iter().chain(kinds).chain(towers) {
-            assert!(seen.insert(s.index()), "two sprites share a place");
+            // The ground and the shapes look the same from every side; the rest has four.
+            let sides = if matches!(s, Sprite::Tile | Sprite::Block) { 1 } else { 4 };
+            for side in 0..sides {
+                assert!(seen.insert(s.place(side)), "two sprites share a place");
+            }
+            assert_eq!(s.place(4), s.place(0), "once round is back to the start");
         }
-        assert_eq!(seen.len(), 19);
+        assert_eq!(seen.len(), 70);
+        assert_eq!(seen.iter().max(), Some(&69), "the sheet has no gaps");
+        // A pest walking down the board shows its front to an eye that has not moved.
+        assert_eq!(heading((3.0, 3.0), (3.0, 3.2)), Some(0));
+        assert_eq!(heading((3.0, 3.0), (2.8, 3.1)), Some(1));
+        assert_eq!(heading((3.0, 3.0), (3.0, 2.8)), Some(2));
+        assert_eq!(heading((3.0, 3.0), (3.2, 3.0)), Some(3));
+        assert_eq!(heading((3.0, 3.0), (3.0, 3.0)), None);
     }
 
     #[test]

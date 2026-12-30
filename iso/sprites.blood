@@ -1,4 +1,4 @@
-/// Isometric sprites for The Bard Dimensional. Each frame is one object, seen from a fixed corner
+/// Isometric sprites for The Bard Dimensional. Each frame is one model from one of its four sides, seen from a fixed corner
 /// through a very long lens (as good as orthographic): even frames are the lit picture on black,
 /// odd frames the same object glowing white, which becomes the picture's transparency.
 /// The object's foot is at the origin; scripts/iso-sprites.py cuts the frames into a sheet.
@@ -18,12 +18,22 @@ priv const AIM_Y: f32 = 1.2247449
 priv const FAR: f32 = 400.0
 priv const ELEVATION: f32 = 0.5235988
 
+/// One mesh of a model and what it is made of. `glow` is how much of its colour it gives off.
 @derive(Copy)
-priv struct Obj { mesh: u64, scale: f32, lift: f32, col: bloodshot.V3, rough: f32 }
+priv struct Part { mesh: bloodshot.MeshId, col: bloodshot.V3, rough: f32, glow: f32 }
+
+/// A model: parts `first .. first + count`, its size, and whether it is seen from all four sides.
+@derive(Copy)
+priv struct Obj { first: u64, count: u64, scale: f32, sides: u64 }
+
+/// A frame's subject: a model and the quarter turn it is seen from.
+@derive(Copy)
+priv struct Shot { obj: u64, side: u64 }
 
 pub struct Rig {
-    priv meshes: Vec<bloodshot.MeshId> = []
+    priv parts: Vec<Part> = []
     priv objs: Vec<Obj> = []
+    priv shots: Vec<Shot> = []
     priv panel: bloodshot.MeshId = bloodshot.MeshId { index: 0u32 }
     priv spp: u32 = 64u32
 }
@@ -41,9 +51,9 @@ impl bloodshot.Painter for Rig {
     fn draw(r: Rig, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut view: ui.View<bloodshot.PreviewMsg>) {
         view.stack("sprites", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut _v => () }
         let frame = (bloodshot.secs(sample.t_ns) * 30.0 + 0.5).to_u64()
-        let i = std.num.min<u64>(frame / 2, r.objs.len() - 1)
+        let shot = r.shots[std.num.min<u64>(frame / 2, r.shots.len() - 1)]
         let mask = frame % 2 == 1
-        let o = r.objs[i]
+        let o = r.objs[shot.obj]
         stage.scene3d.begin(camera(), bloodshot.Trace3D {
             sample_key: .Some(7u64), spp: r.spp, bounces: 4u32, denoise_passes: 1u32, exposure: 1.0
             ..bloodshot.Trace3D {}
@@ -56,76 +66,624 @@ impl bloodshot.Painter for Rig {
             stage.scene3d.area_light(r.panel, v(-2.0, 3.0, 7.0), c, up, 6.0, 5.0, v(0.8, 0.88, 1.0).mul(420.0))
             stage.scene3d.area_light(r.panel, v(0.5, 9.0, 0.5), c, v(1.0, 0.0, 0.0), 6.0, 6.0, v(1.0, 1.0, 1.0).mul(500.0))
         }
-        let mat = if mask {
-            bloodshot.Material3D { albedo: v(0.0, 0.0, 0.0), roughness: 1.0, emission: v(1.0, 1.0, 1.0) }
-        } else {
-            bloodshot.Material3D { albedo: o.col, roughness: o.rough }
+        // A quarter turn of the eye to the right is a quarter turn of the model the other way.
+        let place = bloodshot.Transform3D.at(v(0.0, 0.0, 0.0)).yaw(-1.5707963 * shot.side.to_f32()).scaled(o.scale, o.scale, o.scale)
+        for i in o.first..(o.first + o.count) {
+            let p = r.parts[i]
+            let mat = if mask {
+                bloodshot.Material3D { albedo: v(0.0, 0.0, 0.0), roughness: 1.0, emission: v(1.0, 1.0, 1.0) }
+            } else {
+                bloodshot.Material3D { albedo: p.col, roughness: p.rough, emission: p.col.mul(p.glow) }
+            }
+            stage.scene3d.instance(p.mesh, place, mat)
         }
-        stage.scene3d.instance(r.meshes[o.mesh], bloodshot.Transform3D.at(v(0.0, o.lift, 0.0)).scaled(o.scale, o.scale, o.scale), mat)
         stage.set_cinema_grade(bloodshot.gpu.CinemaGrade.studio_neutral())
     }
 }
 
-priv fn lathe(points: [f32]) -> bloodshot.Mesh3D {
-    let prof: Vec<bloodshot.Profile3D> = []
-    let i: u64 = 0
-    while i + 1 < points.len { prof.push(bloodshot.profile3d(points[i], points[i + 1])); i += 2 }
-    bloodshot.Mesh3D.lathe(prof.view_of(), 48)
+// ---- building blocks: everything is in squares of the board, y up, the model's front towards +z ----
+
+priv fn ball(mut m: bloodshot.Mesh3D, x: f32, y: f32, z: f32, rx: f32, ry: f32, rz: f32) {
+    m.push_mesh(bloodshot.Mesh3D.icosphere(1.0, 3u32), bloodshot.Transform3D.at(v(x, y, z)).scaled(rx, ry, rz))
+}
+
+priv fn slab(mut m: bloodshot.Mesh3D, x: f32, y: f32, z: f32, hx: f32, hy: f32, hz: f32) {
+    m.push_box(v(x - hx, y - hy, z - hz), v(x + hx, y + hy, z + hz), 1.0)
+}
+
+/// A round rod from one point to another, as thick as `r0` at the first and `r1` at the second.
+priv fn rod(mut m: bloodshot.Mesh3D, ax: f32, ay: f32, az: f32, bx: f32, by: f32, bz: f32, r0: f32, r1: f32) {
+    m.push_tube(v(ax, ay, az), v(bx, by, bz), bloodshot.TubeOptions { r0, r1, segments: 12, cap: true })
+}
+
+/// An upright drum or cone about (x, z) from y0 to y1, with `sides` sides.
+priv fn drum(mut m: bloodshot.Mesh3D, x: f32, z: f32, y0: f32, y1: f32, r0: f32, r1: f32, sides: u64) {
+    m.push_tube(v(x, y0, z), v(x, y1, z), bloodshot.TubeOptions { r0, r1, segments: sides, cap: true })
+}
+
+/// Battlements: `n` stubs on a ring of radius `r`, standing on `y`.
+priv fn merlons(mut m: bloodshot.Mesh3D, x: f32, z: f32, r: f32, y: f32, n: u64, size: f32) {
+    for i in 0..n {
+        let a = 6.2831853 * i.to_f32() / n.to_f32()
+        drum(mut m, x + r * std.f32.cos(a), z + r * std.f32.sin(a), y, y + size * 2.2, size, size, 6)
+    }
+}
+
+priv fn put(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>, m: bloodshot.Mesh3D, col: bloodshot.V3, rough: f32, glow: f32) {
+    parts.push(Part { mesh: g.add(m.clone()), col, rough, glow })
+}
+
+priv const DARK: bloodshot.V3 = bloodshot.V3 { x: 0.012, y: 0.011, z: 0.013 }
+
+/// What every tower has: a door at the front and two slits, all dark.
+priv fn openings(mut m: bloodshot.Mesh3D, r: f32, h: f32) {
+    slab(mut m, 0.0, 0.11, r - 0.015, 0.065, 0.11, 0.03)
+    ball(mut m, 0.0, 0.22, r - 0.015, 0.065, 0.05, 0.03)
+    slab(mut m, 0.0, h * 0.62, r - 0.045, 0.022, 0.07, 0.03)
+    slab(mut m, r - 0.045, h * 0.45, 0.0, 0.03, 0.07, 0.022)
+}
+
+/// A pole with a pennant flying towards +x.
+priv fn flag(mut pole: bloodshot.Mesh3D, mut cloth: bloodshot.Mesh3D, x: f32, y: f32, z: f32, h: f32) {
+    rod(mut pole, x, y, z, x, y + h, z, 0.012, 0.012)
+    slab(mut cloth, x + 0.09, y + h - 0.05, z, 0.085, 0.045, 0.008)
+}
+
+// ---- towers ----
+
+/// A plain watchtower of pale stone, with a small stair turret and green colours.
+priv fn tower_white(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
+    let stone = bloodshot.Mesh3D {}
+    drum(mut stone, 0.0, 0.0, 0.0, 1.0, 0.33, 0.29, 32)
+    drum(mut stone, 0.0, 0.0, 0.94, 1.0, 0.29, 0.36, 32)
+    drum(mut stone, 0.0, 0.0, 1.0, 1.07, 0.36, 0.36, 32)
+    merlons(mut stone, 0.0, 0.0, 0.32, 1.07, 9, 0.045)
+    drum(mut stone, -0.3, 0.12, 0.0, 0.72, 0.125, 0.115, 20)
+    put(mut g, mut parts, stone, lin(232.0, 228.0, 216.0), 0.8, 0.0)
+    let green = bloodshot.Mesh3D {}
+    drum(mut green, -0.3, 0.12, 0.72, 0.98, 0.15, 0.0, 20)
+    slab(mut green, 0.0, 0.66, 0.325, 0.06, 0.15, 0.008)
+    let pole = bloodshot.Mesh3D {}
+    flag(mut pole, mut green, 0.0, 1.07, 0.0, 0.34)
+    put(mut g, mut parts, green, lin(40.0, 120.0, 70.0), 0.6, 0.0)
+    put(mut g, mut parts, pole, lin(190.0, 160.0, 70.0), 0.4, 0.0)
+    let dark = bloodshot.Mesh3D {}
+    openings(mut dark, 0.33, 1.0)
+    put(mut g, mut parts, dark, DARK, 0.9, 0.0)
+}
+
+/// A cold keep: pale ice-blue stone under a tall blue spire, with shards of ice at its foot.
+priv fn tower_blue(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
+    let stone = bloodshot.Mesh3D {}
+    drum(mut stone, 0.0, 0.0, 0.0, 0.92, 0.32, 0.25, 32)
+    drum(mut stone, 0.0, 0.0, 0.86, 0.94, 0.25, 0.33, 32)
+    for i in 0..4 {
+        let a = 0.7853982 + 1.5707963 * i.to_f32()
+        drum(mut stone, 0.3 * std.f32.cos(a), 0.3 * std.f32.sin(a), 0.55, 1.0, 0.055, 0.055, 12)
+    }
+    put(mut g, mut parts, stone, lin(196.0, 226.0, 246.0), 0.5, 0.0)
+    let roof = bloodshot.Mesh3D {}
+    drum(mut roof, 0.0, 0.0, 0.94, 1.62, 0.3, 0.0, 32)
+    for i in 0..4 {
+        let a = 0.7853982 + 1.5707963 * i.to_f32()
+        drum(mut roof, 0.3 * std.f32.cos(a), 0.3 * std.f32.sin(a), 1.0, 1.26, 0.075, 0.0, 12)
+    }
+    put(mut g, mut parts, roof, lin(60.0, 150.0, 240.0), 0.25, 0.0)
+    let ice = bloodshot.Mesh3D {}
+    rod(mut ice, 0.34, 0.0, 0.16, 0.42, 0.34, 0.2, 0.06, 0.0)
+    rod(mut ice, 0.24, 0.0, 0.3, 0.26, 0.24, 0.36, 0.05, 0.0)
+    rod(mut ice, -0.36, 0.0, 0.1, -0.44, 0.28, 0.12, 0.055, 0.0)
+    rod(mut ice, -0.2, 0.0, -0.32, -0.22, 0.3, -0.38, 0.05, 0.0)
+    put(mut g, mut parts, ice, lin(170.0, 230.0, 255.0), 0.1, 0.35)
+    let dark = bloodshot.Mesh3D {}
+    openings(mut dark, 0.31, 0.92)
+    put(mut g, mut parts, dark, DARK, 0.9, 0.0)
+}
+
+/// A beacon tower of dark red brick, with a fire burning in an iron bowl on top.
+priv fn tower_red(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
+    let brick = bloodshot.Mesh3D {}
+    drum(mut brick, 0.0, 0.0, 0.0, 0.9, 0.34, 0.27, 32)
+    drum(mut brick, 0.0, 0.0, 0.84, 0.9, 0.27, 0.36, 32)
+    drum(mut brick, 0.0, 0.0, 0.9, 0.96, 0.36, 0.36, 32)
+    merlons(mut brick, 0.0, 0.0, 0.325, 0.96, 8, 0.04)
+    put(mut g, mut parts, brick, lin(150.0, 62.0, 48.0), 0.85, 0.0)
+    let iron = bloodshot.Mesh3D {}
+    drum(mut iron, 0.0, 0.0, 0.96, 1.08, 0.07, 0.07, 12)
+    drum(mut iron, 0.0, 0.0, 1.08, 1.2, 0.1, 0.24, 24)
+    put(mut g, mut parts, iron, lin(40.0, 38.0, 42.0), 0.5, 0.0)
+    let fire = bloodshot.Mesh3D {}
+    ball(mut fire, 0.0, 1.24, 0.0, 0.19, 0.09, 0.19)
+    drum(mut fire, 0.0, 0.0, 1.24, 1.62, 0.15, 0.0, 12)
+    drum(mut fire, 0.09, 0.05, 1.24, 1.46, 0.08, 0.0, 10)
+    drum(mut fire, -0.08, -0.06, 1.24, 1.5, 0.08, 0.0, 10)
+    put(mut g, mut parts, fire, lin(255.0, 120.0, 30.0), 0.6, 6.0)
+    let core = bloodshot.Mesh3D {}
+    drum(mut core, 0.0, 0.0, 1.26, 1.5, 0.08, 0.0, 10)
+    put(mut g, mut parts, core, lin(255.0, 225.0, 120.0), 0.6, 9.0)
+    let dark = bloodshot.Mesh3D {}
+    openings(mut dark, 0.335, 0.9)
+    put(mut g, mut parts, dark, DARK, 0.9, 0.0)
+}
+
+/// A square bell tower of sandstone: an open belfry with a bell, a steep roof and a rod for the lightning.
+priv fn tower_yellow(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
+    let stone = bloodshot.Mesh3D {}
+    slab(mut stone, 0.0, 0.4, 0.0, 0.27, 0.4, 0.27)
+    slab(mut stone, 0.0, 0.82, 0.0, 0.31, 0.03, 0.31)
+    for i in 0..4 {
+        let sx = if i % 2 == 0 { 0.24 } else { -0.24 }
+        let sz = if i < 2 { 0.24 } else { -0.24 }
+        slab(mut stone, sx, 1.0, sz, 0.045, 0.15, 0.045)
+    }
+    slab(mut stone, 0.0, 1.17, 0.0, 0.31, 0.03, 0.31)
+    put(mut g, mut parts, stone, lin(222.0, 196.0, 120.0), 0.8, 0.0)
+    let roof = bloodshot.Mesh3D {}
+    drum(mut roof, 0.0, 0.0, 1.2, 1.66, 0.42, 0.0, 4)
+    put(mut g, mut parts, roof, lin(250.0, 205.0, 40.0), 0.45, 0.0)
+    let bell = bloodshot.Mesh3D {}
+    drum(mut bell, 0.0, 0.0, 0.9, 1.08, 0.15, 0.07, 20)
+    ball(mut bell, 0.0, 1.08, 0.0, 0.07, 0.05, 0.07)
+    rod(mut bell, 0.0, 1.66, 0.0, 0.0, 1.95, 0.0, 0.012, 0.006)
+    put(mut g, mut parts, bell, lin(205.0, 160.0, 50.0), 0.3, 0.0)
+    let spark = bloodshot.Mesh3D {}
+    ball(mut spark, 0.0, 1.97, 0.0, 0.035, 0.035, 0.035)
+    put(mut g, mut parts, spark, lin(255.0, 250.0, 170.0), 0.3, 10.0)
+    let dark = bloodshot.Mesh3D {}
+    slab(mut dark, 0.0, 0.11, 0.26, 0.065, 0.11, 0.02)
+    slab(mut dark, 0.0, 0.5, 0.26, 0.022, 0.07, 0.02)
+    slab(mut dark, 0.26, 0.4, 0.0, 0.02, 0.07, 0.022)
+    put(mut g, mut parts, dark, DARK, 0.9, 0.0)
+}
+
+/// An apothecary's turret: plaster between dark timbers, an orange dome, and something green at the boil.
+priv fn tower_orange(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
+    let plaster = bloodshot.Mesh3D {}
+    drum(mut plaster, 0.0, 0.0, 0.0, 0.8, 0.3, 0.3, 32)
+    put(mut g, mut parts, plaster, lin(232.0, 214.0, 178.0), 0.85, 0.0)
+    let timber = bloodshot.Mesh3D {}
+    drum(mut timber, 0.0, 0.0, 0.0, 0.07, 0.33, 0.33, 32)
+    drum(mut timber, 0.0, 0.0, 0.42, 0.47, 0.315, 0.315, 32)
+    drum(mut timber, 0.0, 0.0, 0.76, 0.84, 0.36, 0.36, 32)
+    for i in 0..8 {
+        let a = 0.3926991 + 0.7853982 * i.to_f32()
+        drum(mut timber, 0.3 * std.f32.cos(a), 0.3 * std.f32.sin(a), 0.0, 0.8, 0.022, 0.022, 6)
+    }
+    drum(mut timber, 0.17, -0.12, 1.0, 1.3, 0.05, 0.045, 10)
+    put(mut g, mut parts, timber, lin(74.0, 48.0, 30.0), 0.8, 0.0)
+    let dome = bloodshot.Mesh3D {}
+    ball(mut dome, 0.0, 0.84, 0.0, 0.34, 0.34, 0.34)
+    drum(mut dome, 0.0, 0.0, 1.16, 1.34, 0.035, 0.0, 10)
+    put(mut g, mut parts, dome, lin(245.0, 130.0, 35.0), 0.4, 0.0)
+    let brew = bloodshot.Mesh3D {}
+    ball(mut brew, 0.17, 1.34, -0.12, 0.06, 0.05, 0.06)
+    ball(mut brew, 0.21, 1.44, -0.1, 0.035, 0.035, 0.035)
+    ball(mut brew, 0.0, 0.58, 0.295, 0.045, 0.06, 0.02)
+    put(mut g, mut parts, brew, lin(130.0, 230.0, 80.0), 0.5, 5.0)
+    let dark = bloodshot.Mesh3D {}
+    slab(mut dark, 0.0, 0.11, 0.285, 0.065, 0.11, 0.03)
+    ball(mut dark, 0.0, 0.22, 0.285, 0.065, 0.05, 0.03)
+    put(mut g, mut parts, dark, DARK, 0.9, 0.0)
+}
+
+/// A stargazer's tower: slim violet stone, a purple dome, a brass glass aimed at the sky and a star above it.
+priv fn tower_purple(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
+    let stone = bloodshot.Mesh3D {}
+    drum(mut stone, 0.0, 0.0, 0.0, 1.12, 0.28, 0.21, 32)
+    drum(mut stone, 0.0, 0.0, 1.06, 1.14, 0.21, 0.31, 32)
+    drum(mut stone, 0.0, 0.0, 1.14, 1.2, 0.31, 0.31, 32)
+    put(mut g, mut parts, stone, lin(150.0, 132.0, 170.0), 0.8, 0.0)
+    let dome = bloodshot.Mesh3D {}
+    ball(mut dome, 0.0, 1.2, 0.0, 0.27, 0.27, 0.27)
+    put(mut g, mut parts, dome, lin(150.0, 80.0, 210.0), 0.3, 0.0)
+    let brass = bloodshot.Mesh3D {}
+    rod(mut brass, 0.05, 1.34, 0.1, 0.24, 1.66, 0.3, 0.05, 0.065)
+    drum(mut brass, 0.0, 0.0, 1.19, 1.22, 0.325, 0.325, 32)
+    put(mut g, mut parts, brass, lin(200.0, 160.0, 70.0), 0.3, 0.0)
+    let star = bloodshot.Mesh3D {}
+    ball(mut star, -0.12, 1.78, -0.05, 0.05, 0.05, 0.05)
+    rod(mut star, -0.12, 1.66, -0.05, -0.12, 1.9, -0.05, 0.0, 0.0)
+    put(mut g, mut parts, star, lin(225.0, 190.0, 255.0), 0.3, 9.0)
+    let dark = bloodshot.Mesh3D {}
+    openings(mut dark, 0.275, 1.12)
+    put(mut g, mut parts, dark, DARK, 0.9, 0.0)
+}
+
+/// A squat gatehouse of dark stone: a wide gate between two short round towers.
+priv fn tower_black(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
+    let stone = bloodshot.Mesh3D {}
+    slab(mut stone, 0.0, 0.3, 0.0, 0.3, 0.3, 0.26)
+    slab(mut stone, 0.0, 0.62, 0.0, 0.33, 0.025, 0.29)
+    for i in 0..4 {
+        slab(mut stone, -0.24 + 0.16 * i.to_f32(), 0.7, 0.26, 0.045, 0.055, 0.03)
+        slab(mut stone, -0.24 + 0.16 * i.to_f32(), 0.7, -0.26, 0.045, 0.055, 0.03)
+    }
+    drum(mut stone, -0.33, 0.2, 0.0, 0.8, 0.15, 0.14, 20)
+    drum(mut stone, 0.33, 0.2, 0.0, 0.8, 0.15, 0.14, 20)
+    drum(mut stone, -0.33, 0.2, 0.76, 0.84, 0.14, 0.17, 20)
+    drum(mut stone, 0.33, 0.2, 0.76, 0.84, 0.14, 0.17, 20)
+    merlons(mut stone, -0.33, 0.2, 0.14, 0.84, 6, 0.03)
+    merlons(mut stone, 0.33, 0.2, 0.14, 0.84, 6, 0.03)
+    put(mut g, mut parts, stone, lin(66.0, 64.0, 74.0), 0.75, 0.0)
+    let gate = bloodshot.Mesh3D {}
+    slab(mut gate, 0.0, 0.17, 0.25, 0.12, 0.17, 0.02)
+    ball(mut gate, 0.0, 0.34, 0.25, 0.12, 0.08, 0.02)
+    put(mut g, mut parts, gate, DARK, 0.9, 0.0)
+    let bars = bloodshot.Mesh3D {}
+    for i in 0..4 {
+        rod(mut bars, -0.09 + 0.06 * i.to_f32(), 0.0, 0.275, -0.09 + 0.06 * i.to_f32(), 0.38, 0.275, 0.01, 0.01)
+    }
+    rod(mut bars, -0.12, 0.14, 0.275, 0.12, 0.14, 0.275, 0.01, 0.01)
+    rod(mut bars, -0.12, 0.27, 0.275, 0.12, 0.27, 0.275, 0.01, 0.01)
+    put(mut g, mut parts, bars, lin(175.0, 170.0, 185.0), 0.35, 0.0)
+}
+
+/// The Crescendo: a dark spire on a rock, tier upon tier with buttresses, lit slits and a red flag.
+priv fn crescendo(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
+    let rock = bloodshot.Mesh3D {}
+    ball(mut rock, 0.0, 0.03, 0.0, 0.46, 0.14, 0.44)
+    ball(mut rock, 0.22, 0.08, 0.16, 0.2, 0.13, 0.18)
+    ball(mut rock, -0.25, 0.06, -0.1, 0.18, 0.11, 0.2)
+    put(mut g, mut parts, rock, lin(112.0, 96.0, 78.0), 0.95, 0.0)
+    let stone = bloodshot.Mesh3D {}
+    drum(mut stone, 0.0, 0.0, 0.08, 0.86, 0.36, 0.27, 6)
+    drum(mut stone, 0.0, 0.0, 0.86, 0.92, 0.31, 0.31, 6)
+    drum(mut stone, 0.0, 0.0, 0.92, 1.5, 0.25, 0.18, 6)
+    drum(mut stone, 0.0, 0.0, 1.5, 1.55, 0.215, 0.215, 6)
+    drum(mut stone, 0.0, 0.0, 1.55, 2.0, 0.165, 0.11, 6)
+    drum(mut stone, 0.0, 0.0, 2.0, 2.05, 0.14, 0.14, 6)
+    drum(mut stone, -0.03, 0.0, 2.05, 2.3, 0.06, 0.0, 6)
+    for i in 0..6 {
+        let a = 0.5235988 + 1.0471976 * i.to_f32()
+        let (cx, cz) = (std.f32.cos(a), std.f32.sin(a))
+        rod(mut stone, 0.44 * cx, 0.05, 0.44 * cz, 0.27 * cx, 0.95, 0.27 * cz, 0.06, 0.02)
+        rod(mut stone, 0.3 * cx, 0.92, 0.3 * cz, 0.19 * cx, 1.56, 0.19 * cz, 0.04, 0.012)
+        drum(mut stone, 0.3 * cx, 0.3 * cz, 0.92, 1.08, 0.03, 0.0, 6)
+        drum(mut stone, 0.2 * cx, 0.2 * cz, 1.55, 1.68, 0.022, 0.0, 6)
+    }
+    drum(mut stone, 0.34, 0.2, 0.3, 1.0, 0.085, 0.07, 10)
+    merlons(mut stone, 0.34, 0.2, 0.07, 1.0, 5, 0.02)
+    put(mut g, mut parts, stone, lin(158.0, 146.0, 128.0), 0.9, 0.0)
+    let dark = bloodshot.Mesh3D {}
+    slab(mut dark, 0.0, 0.24, 0.3, 0.07, 0.15, 0.04)
+    ball(mut dark, 0.0, 0.39, 0.3, 0.07, 0.07, 0.04)
+    slab(mut dark, 0.0, 1.14, 0.2, 0.04, 0.12, 0.03)
+    slab(mut dark, 0.0, 1.76, 0.125, 0.025, 0.08, 0.03)
+    slab(mut dark, 0.28, 0.5, -0.02, 0.03, 0.14, 0.05)
+    put(mut g, mut parts, dark, DARK, 0.9, 0.0)
+    let lamps = bloodshot.Mesh3D {}
+    slab(mut lamps, 0.14, 0.62, 0.262, 0.012, 0.035, 0.01)
+    slab(mut lamps, -0.15, 0.5, 0.268, 0.012, 0.035, 0.01)
+    slab(mut lamps, 0.09, 1.3, 0.178, 0.01, 0.03, 0.01)
+    slab(mut lamps, 0.215, 1.2, 0.02, 0.01, 0.03, 0.01)
+    slab(mut lamps, 0.3, 0.7, 0.1, 0.01, 0.035, 0.012)
+    put(mut g, mut parts, lamps, lin(255.0, 150.0, 50.0), 0.5, 9.0)
+    let pole = bloodshot.Mesh3D {}
+    let cloth = bloodshot.Mesh3D {}
+    flag(mut pole, mut cloth, 0.05, 2.05, 0.0, 0.36)
+    slab(mut cloth, 0.2, 2.35, 0.0, 0.06, 0.03, 0.008)
+    put(mut g, mut parts, pole, lin(60.0, 56.0, 54.0), 0.5, 0.0)
+    put(mut g, mut parts, cloth, lin(225.0, 50.0, 35.0), 0.6, 0.4)
+}
+
+// ---- the Bard ----
+
+/// Bark for skin, roots for feet, a crown of bare branches, a worn brown tunic, and a lute.
+priv fn bard(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
+    let bark = bloodshot.Mesh3D {}
+    for i in 0..2 {
+        let s = if i == 0 { 1.0 } else { -1.0 }
+        rod(mut bark, 0.08 * s, 0.5, 0.0, 0.11 * s, 0.07, 0.0, 0.065, 0.055)
+        rod(mut bark, 0.11 * s, 0.07, 0.0, 0.14 * s, 0.0, 0.16, 0.05, 0.012)
+        rod(mut bark, 0.11 * s, 0.07, 0.0, 0.24 * s, 0.0, 0.03, 0.045, 0.01)
+        rod(mut bark, 0.11 * s, 0.07, 0.0, 0.09 * s, 0.0, -0.13, 0.045, 0.01)
+        // An arm: the right one to the lute's neck, the left one to its strings.
+        rod(mut bark, 0.19 * s, 0.9, 0.0, 0.27 * s, 0.7, 0.07, 0.05, 0.04)
+    }
+    rod(mut bark, 0.27, 0.7, 0.07, 0.3, 0.82, 0.2, 0.04, 0.03)
+    rod(mut bark, -0.27, 0.7, 0.07, -0.05, 0.66, 0.21, 0.04, 0.03)
+    ball(mut bark, 0.0, 0.8, 0.0, 0.17, 0.18, 0.11)
+    rod(mut bark, 0.0, 0.95, 0.0, 0.0, 1.03, 0.0, 0.05, 0.05)
+    ball(mut bark, 0.0, 1.1, 0.0, 0.1, 0.125, 0.1)
+    slab(mut bark, 0.0, 1.13, 0.085, 0.07, 0.012, 0.02)
+    rod(mut bark, 0.0, 1.1, 0.09, 0.0, 1.05, 0.115, 0.018, 0.012)
+    // The crown.
+    rod(mut bark, 0.03, 1.19, 0.0, 0.1, 1.42, 0.02, 0.03, 0.006)
+    rod(mut bark, -0.03, 1.19, 0.0, -0.11, 1.4, -0.02, 0.03, 0.006)
+    rod(mut bark, 0.0, 1.2, 0.0, 0.0, 1.47, 0.0, 0.03, 0.006)
+    rod(mut bark, 0.07, 1.16, 0.0, 0.24, 1.3, 0.0, 0.025, 0.005)
+    rod(mut bark, -0.07, 1.16, 0.0, -0.25, 1.28, 0.02, 0.025, 0.005)
+    rod(mut bark, 0.08, 1.34, 0.015, 0.17, 1.45, 0.0, 0.012, 0.004)
+    rod(mut bark, -0.085, 1.33, -0.015, -0.19, 1.43, 0.0, 0.012, 0.004)
+    rod(mut bark, 0.0, 1.2, -0.03, 0.04, 1.4, -0.1, 0.022, 0.005)
+    put(mut g, mut parts, bark, lin(206.0, 200.0, 188.0), 0.85, 0.0)
+    let eyes = bloodshot.Mesh3D {}
+    ball(mut eyes, 0.04, 1.1, 0.092, 0.016, 0.01, 0.01)
+    ball(mut eyes, -0.04, 1.1, 0.092, 0.016, 0.01, 0.01)
+    slab(mut eyes, 0.0, 1.03, 0.092, 0.03, 0.005, 0.01)
+    put(mut g, mut parts, eyes, DARK, 0.6, 0.0)
+    let tunic = bloodshot.Mesh3D {}
+    drum(mut tunic, 0.0, 0.0, 0.36, 0.62, 0.23, 0.17, 24)
+    drum(mut tunic, 0.0, 0.0, 0.62, 0.95, 0.17, 0.2, 24)
+    rod(mut tunic, 0.19, 0.93, 0.0, 0.25, 0.78, 0.04, 0.07, 0.06)
+    rod(mut tunic, -0.19, 0.93, 0.0, -0.25, 0.78, 0.04, 0.07, 0.06)
+    put(mut g, mut parts, tunic, lin(124.0, 86.0, 48.0), 0.9, 0.0)
+    let trim = bloodshot.Mesh3D {}
+    drum(mut trim, 0.0, 0.0, 0.345, 0.375, 0.24, 0.235, 24)
+    drum(mut trim, 0.0, 0.0, 0.6, 0.64, 0.18, 0.18, 24)
+    rod(mut trim, -0.17, 0.93, 0.1, 0.16, 0.62, 0.12, 0.022, 0.022)
+    put(mut g, mut parts, trim, lin(52.0, 110.0, 54.0), 0.8, 0.0)
+    let lute = bloodshot.Mesh3D {}
+    ball(mut lute, -0.03, 0.66, 0.2, 0.14, 0.1, 0.055)
+    rod(mut lute, 0.08, 0.7, 0.21, 0.36, 0.86, 0.2, 0.022, 0.018)
+    slab(mut lute, 0.38, 0.87, 0.2, 0.03, 0.02, 0.015)
+    put(mut g, mut parts, lute, lin(176.0, 112.0, 56.0), 0.45, 0.0)
+    let hole = bloodshot.Mesh3D {}
+    ball(mut hole, -0.03, 0.66, 0.25, 0.035, 0.035, 0.012)
+    put(mut g, mut parts, hole, DARK, 0.6, 0.0)
+}
+
+// ---- pests: each about half a square long, head towards +z ----
+
+/// Six legs, three a side, from a body at height `y` out to the ground.
+priv fn legs(mut m: bloodshot.Mesh3D, y: f32, reach: f32, z0: f32, dz: f32, thick: f32) {
+    for i in 0..3 {
+        let z = z0 + dz * i.to_f32()
+        rod(mut m, 0.04, y, z, reach * 0.6, y + 0.05, z + 0.02, thick, thick)
+        rod(mut m, reach * 0.6, y + 0.05, z + 0.02, reach, 0.0, z + 0.04, thick, thick * 0.6)
+        rod(mut m, -0.04, y, z, -reach * 0.6, y + 0.05, z + 0.02, thick, thick)
+        rod(mut m, -reach * 0.6, y + 0.05, z + 0.02, -reach, 0.0, z + 0.04, thick, thick * 0.6)
+    }
+}
+
+/// A termite: pale and soft, with an amber head and dark jaws.
+priv fn termite(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>, body: bloodshot.V3) {
+    let pale = bloodshot.Mesh3D {}
+    ball(mut pale, 0.0, 0.14, -0.15, 0.115, 0.1, 0.17)
+    ball(mut pale, 0.0, 0.13, 0.04, 0.08, 0.075, 0.08)
+    put(mut g, mut parts, pale, body, 0.45, 0.0)
+    let bands = bloodshot.Mesh3D {}
+    ball(mut bands, 0.0, 0.145, -0.22, 0.112, 0.1, 0.02)
+    ball(mut bands, 0.0, 0.15, -0.13, 0.119, 0.103, 0.02)
+    ball(mut bands, 0.0, 0.145, -0.04, 0.105, 0.095, 0.02)
+    put(mut g, mut parts, bands, lin(196.0, 170.0, 130.0), 0.5, 0.0)
+    let head = bloodshot.Mesh3D {}
+    ball(mut head, 0.0, 0.13, 0.17, 0.09, 0.08, 0.09)
+    put(mut g, mut parts, head, lin(214.0, 150.0, 70.0), 0.35, 0.0)
+    let dark = bloodshot.Mesh3D {}
+    rod(mut dark, 0.04, 0.11, 0.24, 0.015, 0.1, 0.33, 0.022, 0.004)
+    rod(mut dark, -0.04, 0.11, 0.24, -0.015, 0.1, 0.33, 0.022, 0.004)
+    rod(mut dark, 0.04, 0.19, 0.22, 0.1, 0.27, 0.32, 0.008, 0.004)
+    rod(mut dark, -0.04, 0.19, 0.22, -0.1, 0.27, 0.32, 0.008, 0.004)
+    legs(mut dark, 0.1, 0.2, -0.02, 0.07, 0.013)
+    put(mut g, mut parts, dark, lin(70.0, 48.0, 30.0), 0.5, 0.0)
+}
+
+/// Fire blight: scorched lumps that creep along, with embers glowing in them.
+priv fn blight(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
+    let scorch = bloodshot.Mesh3D {}
+    ball(mut scorch, 0.0, 0.1, -0.04, 0.17, 0.11, 0.2)
+    ball(mut scorch, 0.1, 0.09, 0.14, 0.11, 0.09, 0.11)
+    ball(mut scorch, -0.11, 0.08, 0.1, 0.1, 0.08, 0.1)
+    ball(mut scorch, 0.04, 0.07, -0.22, 0.1, 0.07, 0.1)
+    put(mut g, mut parts, scorch, lin(120.0, 30.0, 22.0), 0.8, 0.0)
+    let ember = bloodshot.Mesh3D {}
+    drum(mut ember, 0.0, -0.04, 0.16, 0.42, 0.075, 0.0, 10)
+    drum(mut ember, 0.1, 0.14, 0.14, 0.3, 0.05, 0.0, 8)
+    drum(mut ember, -0.11, 0.1, 0.12, 0.27, 0.045, 0.0, 8)
+    drum(mut ember, 0.05, -0.2, 0.1, 0.25, 0.045, 0.0, 8)
+    ball(mut ember, 0.12, 0.1, -0.06, 0.05, 0.035, 0.05)
+    ball(mut ember, -0.13, 0.09, -0.1, 0.045, 0.03, 0.045)
+    put(mut g, mut parts, ember, lin(255.0, 95.0, 30.0), 0.6, 7.0)
+}
+
+/// A moth: a furred body between two broad wings held out flat, and feathered feelers.
+priv fn moth(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>, wing: bloodshot.V3, spot: bloodshot.V3, tent: f32) {
+    let body = bloodshot.Mesh3D {}
+    ball(mut body, 0.0, 0.14, -0.02, 0.06, 0.06, 0.19)
+    ball(mut body, 0.0, 0.15, 0.17, 0.055, 0.05, 0.055)
+    rod(mut body, 0.02, 0.18, 0.2, 0.1, 0.27, 0.32, 0.01, 0.004)
+    rod(mut body, -0.02, 0.18, 0.2, -0.1, 0.27, 0.32, 0.01, 0.004)
+    legs(mut body, 0.1, 0.13, 0.0, 0.06, 0.01)
+    put(mut g, mut parts, body, lin(92.0, 84.0, 96.0), 0.9, 0.0)
+    let wings = bloodshot.Mesh3D {}
+    // `tent` lifts the inner edge: 0 for wings spread flat, more for wings folded like a roof.
+    for i in 0..2 {
+        let s = if i == 0 { 1.0 } else { -1.0 }
+        let out = 0.2 - tent * 0.1
+        rod(mut wings, 0.02 * s, 0.17 + tent * 0.12, 0.08, out * s, 0.16 - tent * 0.02, -0.02, 0.012, 0.012)
+        ball(mut wings, out * 0.62 * s, 0.17 + tent * 0.05, 0.0, out * 0.7, 0.016 + tent * 0.05, 0.17)
+        ball(mut wings, out * 0.5 * s, 0.165 + tent * 0.05, -0.17, out * 0.55, 0.014 + tent * 0.04, 0.12)
+    }
+    put(mut g, mut parts, wings, wing, 0.7, 0.0)
+    let spots = bloodshot.Mesh3D {}
+    for i in 0..2 {
+        let s = if i == 0 { 1.0 } else { -1.0 }
+        let out = 0.2 - tent * 0.1
+        ball(mut spots, out * 0.8 * s, 0.185 + tent * 0.06, 0.04, 0.035, 0.012 + tent * 0.03, 0.035)
+        ball(mut spots, out * 0.55 * s, 0.185 + tent * 0.08, -0.08, 0.028, 0.012 + tent * 0.03, 0.028)
+        ball(mut spots, out * 0.6 * s, 0.178 + tent * 0.07, -0.2, 0.03, 0.012 + tent * 0.03, 0.03)
+    }
+    put(mut g, mut parts, spots, spot, 0.6, 0.0)
+}
+
+/// A leafhopper: a bright wedge with big eyes and long legs folded for the jump.
+priv fn hopper(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
+    let body = bloodshot.Mesh3D {}
+    rod(mut body, 0.0, 0.14, 0.14, 0.0, 0.17, -0.26, 0.085, 0.02)
+    ball(mut body, 0.0, 0.14, 0.17, 0.085, 0.07, 0.07)
+    put(mut g, mut parts, body, lin(250.0, 215.0, 40.0), 0.35, 0.0)
+    let stripe = bloodshot.Mesh3D {}
+    rod(mut stripe, 0.0, 0.2, 0.1, 0.0, 0.195, -0.22, 0.03, 0.008)
+    put(mut g, mut parts, stripe, lin(90.0, 170.0, 60.0), 0.4, 0.0)
+    let dark = bloodshot.Mesh3D {}
+    ball(mut dark, 0.065, 0.17, 0.2, 0.03, 0.03, 0.03)
+    ball(mut dark, -0.065, 0.17, 0.2, 0.03, 0.03, 0.03)
+    for i in 0..2 {
+        let s = if i == 0 { 1.0 } else { -1.0 }
+        rod(mut dark, 0.05 * s, 0.12, -0.08, 0.16 * s, 0.26, -0.2, 0.02, 0.014)
+        rod(mut dark, 0.16 * s, 0.26, -0.2, 0.18 * s, 0.0, -0.06, 0.012, 0.008)
+        rod(mut dark, 0.05 * s, 0.1, 0.08, 0.14 * s, 0.0, 0.14, 0.011, 0.007)
+        rod(mut dark, 0.05 * s, 0.1, 0.0, 0.15 * s, 0.0, 0.02, 0.011, 0.007)
+    }
+    put(mut g, mut parts, dark, lin(60.0, 70.0, 30.0), 0.5, 0.0)
+}
+
+/// Honey fungus: a clump of honey-coloured caps on pale stems, with dark threads at its foot.
+priv fn fungus(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
+    let stems = bloodshot.Mesh3D {}
+    rod(mut stems, 0.0, 0.0, 0.0, 0.0, 0.26, 0.02, 0.045, 0.035)
+    rod(mut stems, 0.12, 0.0, 0.08, 0.15, 0.17, 0.12, 0.035, 0.028)
+    rod(mut stems, -0.12, 0.0, 0.05, -0.16, 0.15, 0.03, 0.035, 0.028)
+    rod(mut stems, 0.03, 0.0, -0.14, 0.04, 0.13, -0.18, 0.03, 0.024)
+    put(mut g, mut parts, stems, lin(236.0, 222.0, 190.0), 0.7, 0.0)
+    let caps = bloodshot.Mesh3D {}
+    ball(mut caps, 0.0, 0.27, 0.02, 0.15, 0.075, 0.15)
+    ball(mut caps, 0.15, 0.18, 0.12, 0.105, 0.055, 0.105)
+    ball(mut caps, -0.16, 0.16, 0.03, 0.1, 0.05, 0.1)
+    ball(mut caps, 0.04, 0.14, -0.18, 0.085, 0.045, 0.085)
+    put(mut g, mut parts, caps, lin(240.0, 140.0, 40.0), 0.4, 0.0)
+    let tops = bloodshot.Mesh3D {}
+    ball(mut tops, 0.0, 0.325, 0.02, 0.06, 0.03, 0.06)
+    ball(mut tops, 0.15, 0.22, 0.12, 0.04, 0.022, 0.04)
+    ball(mut tops, -0.16, 0.197, 0.03, 0.04, 0.02, 0.04)
+    rod(mut tops, 0.0, 0.01, 0.0, 0.26, 0.01, -0.12, 0.012, 0.004)
+    rod(mut tops, 0.0, 0.01, 0.0, -0.24, 0.01, -0.16, 0.012, 0.004)
+    rod(mut tops, 0.0, 0.01, 0.0, -0.05, 0.01, 0.28, 0.012, 0.004)
+    put(mut g, mut parts, tops, lin(120.0, 62.0, 22.0), 0.6, 0.0)
+}
+
+/// A scale insect: nothing to see but its shell, ridged like a small shield.
+priv fn scale(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
+    let shell = bloodshot.Mesh3D {}
+    ball(mut shell, 0.0, 0.04, 0.0, 0.21, 0.17, 0.26)
+    put(mut g, mut parts, shell, lin(96.0, 106.0, 120.0), 0.35, 0.0)
+    let ridges = bloodshot.Mesh3D {}
+    rod(mut ridges, 0.0, 0.21, 0.2, 0.0, 0.21, -0.2, 0.02, 0.02)
+    for i in 0..4 {
+        let z = -0.15 + 0.1 * i.to_f32()
+        ball(mut ridges, 0.0, 0.05, z, 0.205, 0.172, 0.014)
+    }
+    put(mut g, mut parts, ridges, lin(150.0, 160.0, 172.0), 0.4, 0.0)
+    let dark = bloodshot.Mesh3D {}
+    legs(mut dark, 0.03, 0.25, -0.1, 0.1, 0.012)
+    rod(mut dark, 0.03, 0.06, 0.25, 0.07, 0.1, 0.33, 0.008, 0.004)
+    rod(mut dark, -0.03, 0.06, 0.25, -0.07, 0.1, 0.33, 0.008, 0.004)
+    put(mut g, mut parts, dark, lin(40.0, 44.0, 52.0), 0.5, 0.0)
+}
+
+/// The termite queen: a small dark head before a swollen, banded body, and a ring of gold spines.
+priv fn queen(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
+    let pale = bloodshot.Mesh3D {}
+    ball(mut pale, 0.0, 0.17, -0.14, 0.17, 0.16, 0.25)
+    ball(mut pale, 0.0, 0.15, 0.1, 0.1, 0.1, 0.09)
+    put(mut g, mut parts, pale, lin(226.0, 214.0, 190.0), 0.4, 0.0)
+    let bands = bloodshot.Mesh3D {}
+    for i in 0..5 {
+        let z = -0.32 + 0.085 * i.to_f32()
+        let r = 0.172 - 0.05 * std.f32.abs(z + 0.14) / 0.25
+        ball(mut bands, 0.0, 0.175, z, r, r * 0.95, 0.018)
+    }
+    put(mut g, mut parts, bands, lin(86.0, 58.0, 70.0), 0.5, 0.0)
+    let head = bloodshot.Mesh3D {}
+    ball(mut head, 0.0, 0.15, 0.22, 0.1, 0.09, 0.1)
+    rod(mut head, 0.05, 0.12, 0.29, 0.02, 0.1, 0.4, 0.028, 0.005)
+    rod(mut head, -0.05, 0.12, 0.29, -0.02, 0.1, 0.4, 0.028, 0.005)
+    legs(mut head, 0.11, 0.24, 0.02, 0.075, 0.016)
+    put(mut g, mut parts, head, lin(58.0, 50.0, 66.0), 0.35, 0.0)
+    let crown = bloodshot.Mesh3D {}
+    for i in 0..5 {
+        let a = -0.9 + 0.45 * i.to_f32()
+        rod(mut crown, 0.07 * std.f32.sin(a), 0.22, 0.22, 0.13 * std.f32.sin(a), 0.36, 0.22 - 0.05 * std.f32.cos(a), 0.016, 0.003)
+    }
+    put(mut g, mut parts, crown, lin(240.0, 196.0, 70.0), 0.3, 0.6)
 }
 
 priv fn build_scene(spp: u32) -> bloodshot.Scene<Rig> fails { bloodshot.Error } {
     let g = bloodshot.Geometry3D {}
-    let meshes: Vec<bloodshot.MeshId> = []
-    // 0: a square of ground, its top at 0.
-    let tile = bloodshot.Mesh3D {}
-    tile.push_box(v(-0.47, -0.12, -0.47), v(0.47, 0.0, 0.47), 1.0)
-    meshes.push(g.add(tile))
-    // 1: one square of a shape, half a unit high.
-    let block = bloodshot.Mesh3D {}
-    block.push_box(v(-0.5, 0.0, -0.5), v(0.5, 0.5, 0.5), 1.0)
-    meshes.push(g.add(block))
-    // 2: a tower. 3: the Bard. 4: a pest.
-    let cylinder: Vec<f32> = [0.0, 0.0, 0.3, 0.0, 0.3, 1.0, 0.0, 1.0]
-    let cone: Vec<f32> = [0.0, 0.0, 0.38, 0.0, 0.0, 1.25]
-    meshes.push(g.add(lathe(cylinder.view_of())))
-    meshes.push(g.add(lathe(cone.view_of())))
-    meshes.push(g.add(bloodshot.Mesh3D.icosphere(0.5, 4u32)))
+    let parts: Vec<Part> = []
+    let objs: Vec<Obj> = []
     let panel = g.add(bloodshot.Mesh3D.panel())
 
     // The order is the sheet's order: see NAMES in scripts/iso-sprites.py.
-    let objs: Vec<Obj> = []
-    objs.push(Obj { mesh: 0, scale: 1.0, lift: 0.0, col: lin(62.0, 84.0, 58.0), rough: 0.95 })
-    objs.push(Obj { mesh: 1, scale: 1.0, lift: 0.0, col: lin(150.0, 140.0, 126.0), rough: 0.85 })
-    // Towers: white, blue, red, yellow, orange, purple, black.
-    objs.push(Obj { mesh: 2, scale: 1.0, lift: 0.0, col: lin(236.0, 232.0, 222.0), rough: 0.55 })
-    objs.push(Obj { mesh: 2, scale: 1.0, lift: 0.0, col: lin(74.0, 169.0, 245.0), rough: 0.55 })
-    objs.push(Obj { mesh: 2, scale: 1.0, lift: 0.0, col: lin(244.0, 80.0, 63.0), rough: 0.55 })
-    objs.push(Obj { mesh: 2, scale: 1.0, lift: 0.0, col: lin(255.0, 220.0, 43.0), rough: 0.55 })
-    objs.push(Obj { mesh: 2, scale: 1.0, lift: 0.0, col: lin(255.0, 146.0, 38.0), rough: 0.55 })
-    objs.push(Obj { mesh: 2, scale: 1.0, lift: 0.0, col: lin(171.0, 99.0, 218.0), rough: 0.55 })
-    objs.push(Obj { mesh: 2, scale: 1.0, lift: 0.0, col: lin(64.0, 62.0, 70.0), rough: 0.55 })
-    // The Bard.
-    objs.push(Obj { mesh: 3, scale: 1.0, lift: 0.0, col: lin(96.0, 190.0, 110.0), rough: 0.6 })
-    // Pests: white, red, blue, yellow, orange, purple, slate, and the queen.
-    objs.push(Obj { mesh: 4, scale: 0.44, lift: 0.22, col: lin(241.0, 238.0, 230.0), rough: 0.4 })
-    objs.push(Obj { mesh: 4, scale: 0.44, lift: 0.22, col: lin(244.0, 80.0, 63.0), rough: 0.4 })
-    objs.push(Obj { mesh: 4, scale: 0.44, lift: 0.22, col: lin(74.0, 169.0, 245.0), rough: 0.4 })
-    objs.push(Obj { mesh: 4, scale: 0.44, lift: 0.22, col: lin(255.0, 220.0, 43.0), rough: 0.4 })
-    objs.push(Obj { mesh: 4, scale: 0.44, lift: 0.22, col: lin(255.0, 146.0, 38.0), rough: 0.4 })
-    objs.push(Obj { mesh: 4, scale: 0.44, lift: 0.22, col: lin(171.0, 99.0, 218.0), rough: 0.4 })
-    objs.push(Obj { mesh: 4, scale: 0.44, lift: 0.22, col: lin(91.0, 100.0, 112.0), rough: 0.4 })
-    objs.push(Obj { mesh: 4, scale: 0.8, lift: 0.4, col: lin(58.0, 52.0, 66.0), rough: 0.3 })
-    // The Crescendo: taller than a tower, and golden.
-    objs.push(Obj { mesh: 2, scale: 1.3, lift: 0.0, col: lin(255.0, 213.0, 79.0), rough: 0.3 })
+    // A square of ground, its top at 0, and one square of a shape, half a unit high: the same from every side.
+    let tile = bloodshot.Mesh3D {}
+    tile.push_box(v(-0.47, -0.12, -0.47), v(0.47, 0.0, 0.47), 1.0)
+    put(mut g, mut parts, tile, lin(62.0, 84.0, 58.0), 0.95, 0.0)
+    objs.push(Obj { first: 0, count: 1, scale: 1.0, sides: 1 })
+    let block = bloodshot.Mesh3D {}
+    block.push_box(v(-0.5, 0.0, -0.5), v(0.5, 0.5, 0.5), 1.0)
+    put(mut g, mut parts, block, lin(150.0, 140.0, 126.0), 0.85, 0.0)
+    objs.push(Obj { first: 1, count: 1, scale: 1.0, sides: 1 })
 
-    let frames = objs.len() * 2
+    // Towers: white, blue, red, yellow, orange, purple, black. Then the Bard.
+    let from = parts.len()
+    tower_white(mut g, mut parts)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 4 })
+    let from = parts.len()
+    tower_blue(mut g, mut parts)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 4 })
+    let from = parts.len()
+    tower_red(mut g, mut parts)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 4 })
+    let from = parts.len()
+    tower_yellow(mut g, mut parts)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 4 })
+    let from = parts.len()
+    tower_orange(mut g, mut parts)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 4 })
+    let from = parts.len()
+    tower_purple(mut g, mut parts)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 4 })
+    let from = parts.len()
+    tower_black(mut g, mut parts)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 4 })
+    let from = parts.len()
+    bard(mut g, mut parts)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 0.92, sides: 4 })
+
+    // Pests: white, red, blue, yellow, orange, purple, slate, and the queen.
+    let from = parts.len()
+    termite(mut g, mut parts, lin(241.0, 238.0, 230.0))
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 0.95, sides: 4 })
+    let from = parts.len()
+    blight(mut g, mut parts)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 0.95, sides: 4 })
+    let from = parts.len()
+    moth(mut g, mut parts, lin(74.0, 169.0, 245.0), lin(225.0, 240.0, 255.0), 0.0)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.05, sides: 4 })
+    let from = parts.len()
+    hopper(mut g, mut parts)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 4 })
+    let from = parts.len()
+    fungus(mut g, mut parts)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 4 })
+    let from = parts.len()
+    moth(mut g, mut parts, lin(171.0, 99.0, 218.0), lin(40.0, 30.0, 50.0), 1.0)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.1, sides: 4 })
+    let from = parts.len()
+    scale(mut g, mut parts)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.1, sides: 4 })
+    let from = parts.len()
+    queen(mut g, mut parts)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.7, sides: 4 })
+
+    let from = parts.len()
+    crescendo(mut g, mut parts)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 0.9, sides: 4 })
+
+    let shots: Vec<Shot> = []
+    for i in 0..objs.len() {
+        for side in 0..objs[i].sides { shots.push(Shot { obj: i, side }) }
+    }
+    let frames = shots.len() * 2
     let duration = bloodshot.ms(frames * 1000 / 30 + 34)
     let seq = bloodshot.Seq.new()
     let _ = seq.beat("Start")
     seq.seek(duration)
     bloodshot.Scene<Rig> {
         title: "Sprites", duration_ns: duration, geometry: move g
-        rig: Rig { meshes: move meshes, objs: move objs, panel, spp }
+        rig: Rig { parts: move parts, objs: move objs, shots: move shots, panel, spp }
         spec: bloodshot.CanvasSpec { fps: bloodshot.Fps(30u32), ..bloodshot.CanvasSpec.hd1080p60() }
         tl: seq.compile_timeline()?, audio: []
     }
