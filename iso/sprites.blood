@@ -115,6 +115,8 @@ priv fn build_scene(spp: u32) -> bloodshot.Scene<Rig> fails { bloodshot.Error } 
     objs.push(Obj { mesh: 4, scale: 0.44, lift: 0.22, col: lin(171.0, 99.0, 218.0), rough: 0.4 })
     objs.push(Obj { mesh: 4, scale: 0.44, lift: 0.22, col: lin(91.0, 100.0, 112.0), rough: 0.4 })
     objs.push(Obj { mesh: 4, scale: 0.8, lift: 0.4, col: lin(58.0, 52.0, 66.0), rough: 0.3 })
+    // The Crescendo: taller than a tower, and golden.
+    objs.push(Obj { mesh: 2, scale: 1.3, lift: 0.0, col: lin(255.0, 213.0, 79.0), rough: 0.3 })
 
     let frames = objs.len() * 2
     let duration = bloodshot.ms(frames * 1000 / 30 + 34)

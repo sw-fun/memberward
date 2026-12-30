@@ -42,6 +42,8 @@ thread_local! {
 pub struct Camera {
     pub zoom: f32,
     pub at: (f32, f32),
+    /// Quarter turns of the eye about the board's upright axis, 0 to 3.
+    pub turn: u8,
 }
 
 pub const MIN_ZOOM: f32 = 1.0;
@@ -50,7 +52,7 @@ pub const MAX_ZOOM: f32 = 4.0;
 impl Default for Camera {
     /// A little closer than the whole board, on the Bard's first place.
     fn default() -> Self {
-        Camera { zoom: 1.6, at: project(GRID_W as f32 / 2.0, GRID_H as f32 / 2.0, 0.0) }.kept()
+        Camera { zoom: 1.6, at: place(GRID_W as f32 / 2.0, GRID_H as f32 / 2.0, 0.0, 0), turn: 0 }.kept()
     }
 }
 
@@ -69,7 +71,7 @@ impl Camera {
     fn kept(self) -> Camera {
         let zoom = self.zoom.clamp(MIN_ZOOM, MAX_ZOOM);
         let (half_w, half_h) = (WIDTH / 2.0 / zoom, HEIGHT / 2.0 / zoom);
-        Camera { zoom, at: (self.at.0.clamp(half_w, WIDTH - half_w), self.at.1.clamp(half_h, HEIGHT - half_h)) }
+        Camera { zoom, at: (self.at.0.clamp(half_w, WIDTH - half_w), self.at.1.clamp(half_h, HEIGHT - half_h)), ..self }
     }
 
     /// Closer or further by a factor, keeping the point of the canvas under the pointer where it is.
@@ -77,7 +79,19 @@ impl Camera {
         let held = self.see(about);
         let zoom = (self.zoom * by).clamp(MIN_ZOOM, MAX_ZOOM);
         let at = (held.0 - (about.0 - WIDTH / 2.0) / zoom, held.1 - (about.1 - HEIGHT / 2.0) / zoom);
-        Camera { zoom, at }.kept()
+        Camera { zoom, at, ..self }.kept()
+    }
+
+    /// Round the board by quarter turns, clockwise seen from above for positive
+    /// `by`, looking at the same spot of the board as before.
+    pub fn rotated(self, by: i8) -> Camera {
+        let turn = (self.turn as i8 + by).rem_euclid(4) as u8;
+        // The spot of ground in the middle of the view, before and after.
+        let across = (self.at.0 - ORIGIN.0) / (TILE / 2.0);
+        let down = (self.at.1 - ORIGIN.1) / (TILE / 4.0);
+        let spot = turned(((down + across) / 2.0, (down - across) / 2.0), 4 - self.turn % 4);
+        let at = place(spot.0, spot.1, 0.0, turn);
+        Camera { at, turn, ..self }.kept()
     }
 
     /// Moved by so many canvas pixels: positive looks further right and down.
@@ -105,6 +119,7 @@ enum Sprite {
     Tower(Family),
     Bard,
     Pest(Kind),
+    Crescendo,
 }
 
 impl Sprite {
@@ -114,6 +129,7 @@ impl Sprite {
             Sprite::Block => 1,
             Sprite::Tower(f) => 2 + f as usize,
             Sprite::Bard => 9,
+            Sprite::Crescendo => 18,
             Sprite::Pest(k) => 10 + match k {
                 Kind::White => 0,
                 Kind::Red => 1,
@@ -131,14 +147,38 @@ impl Sprite {
 /// Where a point of the board is on the canvas. `x` and `y` are in squares,
 /// `up` is its height in squares.
 pub fn project(x: f32, y: f32, up: f32) -> (f32, f32) {
+    place(x, y, up, camera().turn)
+}
+
+/// The same, seen from a given corner.
+fn place(x: f32, y: f32, up: f32, turn: u8) -> (f32, f32) {
+    let (x, y) = turned((x, y), turn);
     (ORIGIN.0 + (x - y) * TILE / 2.0, ORIGIN.1 + (x + y) * TILE / 4.0 - up * SHEET_UP * SCALE)
+}
+
+/// A point of the board after so many quarter turns about its middle. The board
+/// stands still; this is where the point is for an eye that went round it.
+fn turned((x, y): (f32, f32), turn: u8) -> (f32, f32) {
+    let (w, h) = (GRID_W as f32, GRID_H as f32);
+    match turn % 4 {
+        0 => (x, y),
+        1 => (h - y, x),
+        2 => (w - x, h - y),
+        _ => (y, w - x),
+    }
+}
+
+/// How near a point is to the eye: what is nearer is drawn later.
+fn depth(at: (f32, f32)) -> f32 {
+    let (x, y) = turned(at, camera().turn);
+    x + y
 }
 
 /// The point of the board, in squares, that is drawn at a point of the canvas if it is `up` high.
 fn unproject(px: f32, py: f32, up: f32) -> (f32, f32) {
     let across = (px - ORIGIN.0) / (TILE / 2.0);
     let down = (py - ORIGIN.1 + up * SHEET_UP * SCALE) / (TILE / 4.0);
-    ((down + across) / 2.0, (down - across) / 2.0)
+    turned(((down + across) / 2.0, (down - across) / 2.0), 4 - camera().turn % 4)
 }
 
 /// Which point of the flat board, in its pixels, a point of this canvas means:
@@ -218,10 +258,11 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement) 
     let _ = ctx.translate(corner.0.into(), corner.1.into());
     let _ = ctx.scale(cam.zoom.into(), cam.zoom.into());
     // The ground lies under everything, so it goes first.
-    for y in 0..GRID_H {
-        for x in 0..GRID_W {
-            sprite(ctx, sheet, Sprite::Tile, (x as f32 + 0.5, y as f32 + 0.5), 0.0);
-        }
+    // From the far corner, so that a tile's top covers the edge of the one behind it.
+    let mut tiles: Vec<(f32, f32)> = (0..GRID_W * GRID_H).map(|i| ((i % GRID_W) as f32 + 0.5, (i / GRID_W) as f32 + 0.5)).collect();
+    tiles.sort_by(|a, b| depth(*a).total_cmp(&depth(*b)));
+    for at in tiles {
+        sprite(ctx, sheet, Sprite::Tile, at, 0.0);
     }
     for i in g.entrances() {
         let (x, y) = SPAWNS[i];
@@ -281,17 +322,21 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement) 
     for piece in &g.grid.pieces {
         for &(x, y) in &piece.cells {
             let at = (x as f32 + 0.5, y as f32 + 0.5);
-            things.push((at.0 + at.1, Sprite::Block, at, 0.0, 1.0));
+            things.push((depth(at), Sprite::Block, at, 0.0, 1.0));
         }
     }
     for t in g.towers.iter().flatten() {
         let at = (t.cell.0 as f32 + 0.5, t.cell.1 as f32 + 0.5);
-        things.push((at.0 + at.1 + 0.01, Sprite::Tower(t.family), at, BLOCK, 1.0));
+        things.push((depth(at) + 0.01, Sprite::Tower(t.family), at, BLOCK, 1.0));
     }
     let (bard, height) = g.bard_at();
-    things.push((bard.0 + bard.1, Sprite::Bard, bard, height, 1.0));
+    things.push((depth(bard), Sprite::Bard, bard, height, 1.0));
+    if let Some(c) = &g.crescendo {
+        let at = (c.cell.0 as f32 + 0.5, c.cell.1 as f32 + 0.5);
+        things.push((depth(at) + 0.01, Sprite::Crescendo, at, BLOCK, 1.0));
+    }
     for c in g.creeps.iter().flatten() {
-        things.push((c.x + c.y, Sprite::Pest(c.kind), (c.x, c.y), 0.0, 1.0));
+        things.push((depth((c.x, c.y)), Sprite::Pest(c.kind), (c.x, c.y), 0.0, 1.0));
     }
     // The shape in the hand, where it would land.
     let mut held: Vec<(usize, usize)> = Vec::new();
@@ -301,7 +346,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement) 
             if x >= 0 && y >= 0 && x < GRID_W as i32 && y < GRID_H as i32 {
                 held.push((x as usize, y as usize));
                 let at = (x as f32 + 0.5, y as f32 + 0.5);
-                things.push((at.0 + at.1 + 0.02, Sprite::Block, at, top(x as usize, y as usize), 0.7));
+                things.push((depth(at) + 0.02, Sprite::Block, at, top(x as usize, y as usize), 0.7));
             }
         }
     }
@@ -330,6 +375,21 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement) 
         ctx.fill_rect((px - wide / 2.0).into(), py.into(), wide.into(), 3.0);
         ctx.set_fill_style_str("#66bb6a");
         ctx.fill_rect((px - wide / 2.0).into(), py.into(), (wide * (c.hp / c.max_hp).clamp(0.0, 1.0)).into(), 3.0);
+    }
+    if let Some((c, ((bx, by), at))) = g.crescendo.as_ref().and_then(|c| Some((c, c.shot?))) {
+        let fade = 1.0 - (g.time - at) / crate::crescendo::SHOT_SECS;
+        if fade > 0.0 {
+            let from = project(c.cell.0 as f32 + 0.5, c.cell.1 as f32 + 0.5, BLOCK + 1.3);
+            let to = project(bx, by, 0.4);
+            ctx.set_global_alpha(fade.into());
+            ctx.begin_path();
+            ctx.move_to(from.0.into(), from.1.into());
+            ctx.line_to(to.0.into(), to.1.into());
+            ctx.set_stroke_style_str("#fff3c4");
+            ctx.set_line_width(3.0);
+            ctx.stroke();
+            ctx.set_global_alpha(1.0);
+        }
     }
     for p in &g.projs {
         let (px, py) = project(p.x, p.y, 0.6);
@@ -396,10 +456,10 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         let kinds = crate::creep::DEFS.iter().map(|d| Sprite::Pest(d.kind));
         let towers = crate::tower::ALL_FAMILIES.into_iter().map(Sprite::Tower);
-        for s in [Sprite::Tile, Sprite::Block, Sprite::Bard].into_iter().chain(kinds).chain(towers) {
+        for s in [Sprite::Tile, Sprite::Block, Sprite::Bard, Sprite::Crescendo].into_iter().chain(kinds).chain(towers) {
             assert!(seen.insert(s.index()), "two sprites share a place");
         }
-        assert_eq!(seen.len(), 18);
+        assert_eq!(seen.len(), 19);
     }
 
     #[test]
@@ -427,6 +487,34 @@ mod tests {
         assert_eq!(far.see((WIDTH, 0.0)), (WIDTH, 0.0), "stopped at the corner");
         assert_eq!(far.panned((10.0, -10.0)), far);
         assert_ne!(c.panned((40.0, 0.0)), c);
+    }
+
+    #[test]
+    fn going_round_the_board_keeps_it_whole_and_the_view_on_its_spot() {
+        let spot = (4.5, 13.5);
+        for turn in 0..4u8 {
+            // A full circle of quarter turns, and each undone by the turns that are left.
+            let there = turned(spot, turn);
+            assert_eq!(turned(there, 4 - turn), spot, "turn {turn}");
+            // Every square is still on the board, and no two share a place.
+            let mut seen = std::collections::HashSet::new();
+            for y in 0..GRID_H {
+                for x in 0..GRID_W {
+                    let (tx, ty) = turned((x as f32 + 0.5, y as f32 + 0.5), turn);
+                    assert!(tx > 0.0 && ty > 0.0 && tx < GRID_W as f32 && ty < GRID_H as f32);
+                    assert!(seen.insert((tx as usize, ty as usize)));
+                }
+            }
+        }
+        assert_eq!(turned((0.5, 0.5), 1), (20.5, 0.5), "the far corner goes to the right");
+        // The camera keeps looking at the spot it looked at.
+        let c = Camera { zoom: 3.0, at: place(spot.0, spot.1, 0.0, 0), turn: 0 };
+        let r = c.rotated(1);
+        assert_eq!(r.turn, 1);
+        let seen = place(spot.0, spot.1, 0.0, 1);
+        assert!((r.at.0 - seen.0).abs() < 0.01 && (r.at.1 - seen.1).abs() < 0.01, "{:?} {seen:?}", r.at);
+        assert_eq!(c.rotated(-1).turn, 3);
+        assert_eq!(c.rotated(1).rotated(1).rotated(1).rotated(1), c);
     }
 
     #[test]

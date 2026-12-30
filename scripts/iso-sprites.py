@@ -23,7 +23,8 @@ OUT = ROOT / "art/iso/sprites.png"
 NAMES = ["tile", "block",
          "tower-white", "tower-blue", "tower-red", "tower-yellow", "tower-orange", "tower-purple", "tower-black",
          "bard",
-         "pest-white", "pest-red", "pest-blue", "pest-yellow", "pest-orange", "pest-purple", "pest-slate", "pest-queen"]
+         "pest-white", "pest-red", "pest-blue", "pest-yellow", "pest-orange", "pest-purple", "pest-slate", "pest-queen",
+         "crescendo"]
 SIZE = (256, 384)       # what the film renders
 TILE = 128              # a square's width in it: SIZE[1] / 4.2426 * sqrt(2)
 FOOT = (128, 288)       # where the origin lands

@@ -1135,6 +1135,8 @@ impl Component for App {
                         "+" | "=" => Some(cam.zoomed(ISO_ZOOM, mid)),
                         "-" | "_" => Some(cam.zoomed(1.0 / ISO_ZOOM, mid)),
                         "0" => Some(iso::Camera::default()),
+                        "q" | "Q" => Some(cam.rotated(-1)),
+                        "e" | "E" => Some(cam.rotated(1)),
                         _ => None,
                     };
                     if let Some(cam) = moved {
@@ -1318,9 +1320,9 @@ impl Component for App {
                     {go("◀", "Look left [←]", |c, _| c.panned((-ISO_STEP, 0.0)))}
                     {go("⌂", "Back to the start [0]", |_, _| iso::Camera::default())}
                     {go("▶", "Look right [→]", |c, _| c.panned((ISO_STEP, 0.0)))}
-                    <span></span>
+                    {go("⟲", "Go round the board to the left [Q]", |c, _| c.rotated(-1))}
                     {go("▼", "Look down [↓]", |c, _| c.panned((0.0, ISO_STEP)))}
-                    <span></span>
+                    {go("⟳", "Go round the board to the right [E]", |c, _| c.rotated(1))}
                 </div>
             }
         });
