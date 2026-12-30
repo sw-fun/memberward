@@ -6,6 +6,7 @@
 use crate::creep::Kind;
 use crate::game::{Game, Phase, BLAST_SECS};
 use crate::path;
+use crate::render;
 use crate::grid::{CELL_PX, GRID_H, GRID_W, SPAWNS};
 use crate::tower::{Family, Path};
 
@@ -169,6 +170,17 @@ fn turned((x, y): (f32, f32), turn: u8) -> (f32, f32) {
     }
 }
 
+/// How high a shape hops on its way to the board's other side, in squares.
+const HOP: f32 = 0.9;
+
+/// A point of the board after the board went round its middle by an angle, as the flat board
+/// shows a roll: positive is clockwise there.
+fn wheeled((x, y): (f32, f32), angle: f32) -> (f32, f32) {
+    let (cx, cy) = (GRID_W as f32 / 2.0, GRID_H as f32 / 2.0);
+    let (dx, dy) = (x - cx, y - cy);
+    (cx + dx * angle.cos() - dy * angle.sin(), cy + dx * angle.sin() + dy * angle.cos())
+}
+
 /// How near a point is to the eye: what is nearer is drawn later.
 fn depth(at: (f32, f32)) -> f32 {
     let (x, y) = turned(at, camera().turn);
@@ -278,6 +290,8 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement) 
     });
     let top = |x: usize, y: usize| if raised(x, y) { BLOCK } else { 0.0 };
     let middle = |x: usize, y: usize| (x as f32 + 0.5, y as f32 + 0.5);
+    // The board is on its way to its other side, or rolling.
+    let moving = g.turned() < 1.0;
     // A marker: its colour on the square, and its letter if it has one.
     let marker = |x: usize, y: usize| {
         let Some(b) = g.boosts_at(x, y).into_iter().next() else { return };
@@ -294,7 +308,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement) 
     };
     for y in 0..GRID_H {
         for x in 0..GRID_W {
-            if !raised(x, y) {
+            if !raised(x, y) && !moving {
                 marker(x, y);
             }
         }
@@ -365,17 +379,36 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement) 
     }
     // The rest from the far corner to the near one, so that what is nearer covers what is behind it.
     let mut things: Vec<(f32, Sprite, (f32, f32), f32, f64)> = Vec::new();
-    for piece in &g.grid.pieces {
+    // While the board turns to its other side, shapes hop along their row to where that side
+    // has them; while it rolls, all that stands on it goes round its middle. `on_the_way`
+    // says where something is just now, and how high its hop has taken it.
+    let on_the_way = |at: (f32, f32), slide: f32| -> ((f32, f32), f32) {
+        if !moving {
+            return (at, 0.0);
+        }
+        if g.rolled.is_some() {
+            return (wheeled(at, render::roll_angle(g)), 0.0);
+        }
+        let at = if g.grid.upright() { (at.0, at.1 + slide) } else { (at.0 + slide, at.1) };
+        let hop = if slide == 0.0 { 0.0 } else { (g.turned() * std::f32::consts::PI).sin() * HOP };
+        (at, hop)
+    };
+    for (pid, piece) in g.grid.pieces.iter().enumerate() {
+        let slide = if moving { render::swing_piece(g, pid) } else { 0.0 };
         for &(x, y) in &piece.cells {
-            let at = (x as f32 + 0.5, y as f32 + 0.5);
-            things.push((depth(at), Sprite::Block, at, 0.0, 1.0));
+            let (at, hop) = on_the_way(middle(x, y), slide);
+            things.push((depth(at), Sprite::Block, at, hop, 1.0));
         }
     }
     for t in g.towers.iter().flatten() {
-        let at = (t.cell.0 as f32 + 0.5, t.cell.1 as f32 + 0.5);
-        things.push((depth(at) + 0.01, Sprite::Tower(t.family), at, BLOCK, 1.0));
+        let slide = g.grid.get(t.cell.0, t.cell.1).and_then(|c| c.piece).filter(|_| moving).map_or(0.0, |pid| render::swing_piece(g, pid));
+        let (at, hop) = on_the_way(middle(t.cell.0, t.cell.1), slide);
+        things.push((depth(at) + 0.01, Sprite::Tower(t.family), at, BLOCK + hop, 1.0));
     }
     let (bard, height) = g.bard_at();
+    let slide = if moving { render::swing(g, g.grid.on_line(g.grid.other_bard).0, g.grid.on_line(g.grid.bard).0) } else { 0.0 };
+    let (bard, hop) = on_the_way(bard, slide);
+    let height = height + hop;
     things.push((depth(bard), Sprite::Bard, bard, height, 1.0));
     if let Some(c) = &g.crescendo {
         let at = (c.cell.0 as f32 + 0.5, c.cell.1 as f32 + 0.5);
@@ -405,12 +438,12 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement) 
     // Markers on shapes show where no tower stands on them.
     for y in 0..GRID_H {
         for x in 0..GRID_W {
-            if raised(x, y) && g.grid.get(x, y).is_some_and(|c| c.tower.is_none()) {
+            if raised(x, y) && !moving && g.grid.get(x, y).is_some_and(|c| c.tower.is_none()) {
                 marker(x, y);
             }
         }
     }
-    for t in g.towers.iter().flatten().filter(|t| g.in_tune(t)) {
+    for t in g.towers.iter().flatten().filter(|t| !moving && g.in_tune(t)) {
         let bob = (g.time * 4.0 + t.cell.0 as f32).sin() * 0.06;
         label(ctx, "♪", middle(t.cell.0, t.cell.1), BLOCK + 1.3 + bob, 15.0, "#ffffff");
     }
@@ -451,7 +484,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement) 
         ctx.stroke();
     }
     // Upgrades: a pip for each, power on the left of the tower and reach on the right.
-    for t in g.towers.iter().flatten() {
+    for t in g.towers.iter().flatten().filter(|_| !moving) {
         for (path, side) in [(Path::Power, -13.0), (Path::Reach, 9.0)] {
             ctx.set_fill_style_str(path.color());
             for i in 0..t.tiers[path as usize] {
@@ -464,7 +497,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement) 
         }
     }
     // A gnawed shape shows how much of it is left.
-    for piece in g.grid.pieces.iter().filter(|p| !p.cells.is_empty() && p.hp < p.max_hp) {
+    for piece in g.grid.pieces.iter().filter(|p| !moving && !p.cells.is_empty() && p.hp < p.max_hp) {
         let &(x, y) = piece.cells.first().unwrap();
         let (px, py) = project(x as f32 + 0.5, y as f32 + 0.5, BLOCK + 0.2);
         ctx.set_fill_style_str("rgba(0, 0, 0, 0.6)");
@@ -620,6 +653,21 @@ mod tests {
         assert!((r.at.0 - seen.0).abs() < 0.01 && (r.at.1 - seen.1).abs() < 0.01, "{:?} {seen:?}", r.at);
         assert_eq!(c.rotated(-1).turn, 3);
         assert_eq!(c.rotated(1).rotated(1).rotated(1).rotated(1), c);
+    }
+
+    #[test]
+    fn a_roll_takes_things_round_the_middle_and_ends_where_they_belong() {
+        let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() < 1e-4 && (a.1 - b.1).abs() < 1e-4;
+        assert!(near(wheeled((3.5, 7.5), 0.0), (3.5, 7.5)), "at rest at the end of the roll");
+        assert!(near(wheeled((10.5, 10.5), 1.0), (10.5, 10.5)), "the middle stays");
+        // A quarter back from the top's middle is the left's middle; the way round keeps its distance.
+        let quarter = std::f32::consts::FRAC_PI_2;
+        assert!(near(wheeled((10.5, 0.5), -quarter), (0.5, 10.5)), "{:?}", wheeled((10.5, 0.5), -quarter));
+        for i in 0..=10 {
+            let (x, y) = wheeled((16.5, 4.5), quarter * i as f32 / 10.0);
+            let far = ((x - 10.5).powi(2) + (y - 10.5).powi(2)).sqrt();
+            assert!((far - 72f32.sqrt()).abs() < 1e-3);
+        }
     }
 
     #[test]

@@ -186,7 +186,7 @@ fn boost_letter(ctx: &CanvasRenderingContext2d, letter: &str, x: usize, y: usize
 }
 
 /// Angle the board still has to roll, in radians.
-fn roll_angle(g: &Game) -> f32 {
+pub fn roll_angle(g: &Game) -> f32 {
     let t = g.turned();
     let left = (1.0 - t * t * (3.0 - 2.0 * t)) * std::f32::consts::FRAC_PI_2;
     match g.rolled {
@@ -221,7 +221,7 @@ fn slide(g: &Game, ctx: &CanvasRenderingContext2d, by: f32) {
 
 /// Cells a piece is away from its place while the board turns. Its depth
 /// swings round into view as if the board were a solid block.
-fn swing_piece(g: &Game, pid: usize) -> f32 {
+pub fn swing_piece(g: &Game, pid: usize) -> f32 {
     let p = &g.grid.pieces[pid];
     p.cells.first().map_or(0.0, |&c| {
         let to = g.grid.on_line(c).0;
@@ -230,7 +230,7 @@ fn swing_piece(g: &Game, pid: usize) -> f32 {
 }
 
 /// The same for anything that goes from one place on the depth line to another.
-fn swing(g: &Game, from: usize, to: usize) -> f32 {
+pub fn swing(g: &Game, from: usize, to: usize) -> f32 {
     let t = g.turned();
     if t >= 1.0 || g.rolled.is_some() {
         return 0.0;
