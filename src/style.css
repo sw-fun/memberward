@@ -129,6 +129,19 @@ footer .sep { opacity: 0.6; }
   pointer-events: none;
 }
 .tip.show, .pcell:hover .tip { display: block; }
+/* What a button at the top does, as soon as the mouse is on it. */
+.hud [data-tip] { position: relative; }
+.hud [data-tip]:hover::after {
+  content: attr(data-tip); position: absolute; z-index: 40; top: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+  width: max-content; max-width: 250px; padding: 6px 8px; white-space: normal;
+  background: #14100e; border: 1px solid #8a6d4f; border-radius: 4px;
+  color: #e8dcc8; font-size: 13px; font-weight: normal; line-height: 1.4; text-align: left; pointer-events: none;
+}
+.hud [data-tip].end:hover::after { left: auto; right: 0; transform: none; }
+/* A finger does not hover: a tap would do what the button does. */
+.finger .hud [data-tip]:hover::after { display: none; }
+/* Nor over the box a button has opened. */
+.hud [data-tip][aria-expanded="true"]:hover::after { display: none; }
 .pcell .tip { left: 0; top: 18px; }
 .tip small { opacity: 0.75; }
 .legend summary { cursor: pointer; }

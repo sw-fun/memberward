@@ -2115,6 +2115,13 @@ impl Component for App {
                     </span>
                     <span>{if g.phase == Phase::Build { "BUILD" } else { "COMBAT" }}</span>
                     <button class="btn accent" disabled={g.phase != Phase::Build || g.over.is_some()}
+                        data-tip={if g.phase != Phase::Build {
+                            "The pests are on the board. The next wave waits until they are gone."
+                        } else if g.wave_view() != g.grid.view {
+                            "You turned the board to look. This turns it back to the side the wave is fought on."
+                        } else {
+                            "Send in the next wave [Space]. There is no hurry: build first."
+                        }}
                         onclick={Callback::from({
                             let (game, ui) = (Rc::clone(&game), Rc::clone(&self.ui));
                             move |_| {
@@ -2133,13 +2140,20 @@ impl Component for App {
                         })}
                     </select>
                     <button class="btn" disabled={g.gold < 40 || g.flame_hp >= BARD_MAX_HP}
+                        data-tip={if g.flame_hp >= BARD_MAX_HP {
+                            "Heal the Bard: 5 health for 40 gold. It is in full health now."
+                        } else if g.gold < 40 {
+                            "Heal the Bard: 5 health for 40 gold. You have too little gold."
+                        } else {
+                            "Heal the Bard: 5 health for 40 gold."
+                        }}
                         onclick={Callback::from({
                             let game = Rc::clone(&game);
                             move |_| { game.borrow_mut().repair_flame(); }
                         })}
                     >{"♥ +5 (40g)"}</button>
                     <span class="sound">
-                        <button class="btn plain" title="Sound [M mutes]" aria-label="Sound" aria-expanded={self.ui.sound_box.get().to_string()}
+                        <button class="btn plain" data-tip="Sound: music and effects [M mutes]" aria-label="Sound" aria-expanded={self.ui.sound_box.get().to_string()}
                             onclick={Callback::from({
                                 let ui = Rc::clone(&self.ui);
                                 move |_| ui.sound_box.set(!ui.sound_box.get())
@@ -2150,12 +2164,17 @@ impl Component for App {
                         {format!("Lv {}", level)}
                         <i class="bar"><i style={format!("width:{level_pct}%")}></i></i>
                     </span>
-                    <button class="btn plain" title="Switch between the flat board and the isometric trial" aria-label="Flat or isometric board"
+                    <button class="btn plain end" aria-label="Flat or isometric board"
+                        data-tip={if self.ui.iso.get() {
+                            "Back to the flat board, seen from straight above."
+                        } else {
+                            "See the board from above and to one side, with towers, pests and the Bard standing on it. The game is the same."
+                        }}
                         onclick={Callback::from({
                             let ui = Rc::clone(&self.ui);
                             move |_| ui.iso.set(!ui.iso.get())
                         })}>{if self.ui.iso.get() { "2D" } else { "2.5D" }}</button>
-                    <button class="btn plain" title="The Grimoire [G]" aria-label="The Grimoire"
+                    <button class="btn plain end" data-tip="The Grimoire [G]: the book of the Bard, the pests you have met, towers, markers, cards and the board" aria-label="The Grimoire"
                         onclick={Callback::from({
                             let ui = Rc::clone(&self.ui);
                             move |_| {
@@ -2163,7 +2182,8 @@ impl Component for App {
                                 ui.grimoire.set(if ui.grimoire.get().is_some() { None } else { Some(Chapter::Bard) });
                             }
                         })}>{"📖"}</button>
-                    <button class={if news > 0 { "btn research-btn news" } else { "btn research-btn" }}
+                    <button class={if news > 0 { "btn research-btn news end" } else { "btn research-btn end" }}
+                        data-tip={(news == 0).then_some("Research: lasting upgrades that stay with you from game to game")}
                         onclick={Callback::from({
                             let ui = Rc::clone(&self.ui);
                             let game = Rc::clone(&game);
