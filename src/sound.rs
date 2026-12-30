@@ -142,6 +142,10 @@ pub enum Track {
     Losing,
     Won,
     Lost,
+    /// A wave with a queen in it.
+    Boss,
+    /// The last wave, or a queen while the Bard is nearly spent.
+    LastStand,
 }
 
 /// A few seconds of music that lead from one track to the next.
@@ -153,6 +157,8 @@ pub enum Sting {
     Warning,
     /// The whole triumphant ending, once. Over a minute long.
     Triumph,
+    /// A queen comes.
+    Arrival,
 }
 
 /// A file in `sound/music`, without its ending, and its length in seconds.
@@ -170,7 +176,7 @@ pub const TITLE_MUSIC: Clip = GREENSLEEVES;
 
 /// By `Track as usize`. A loop's file starts and ends with `LOOP_PAD` seconds
 /// more of itself, so that looping never touches the ends of the file.
-pub const TRACKS: [Clip; 9] = [
+pub const TRACKS: [Clip; 11] = [
     TITLE_MUSIC,
     ("menu-pavan", 53.3333),
     ("play-almain", 68.5714),
@@ -181,15 +187,18 @@ pub const TRACKS: [Clip; 9] = [
     ("ending-triumph-loop", 71.1111),
     // Bells and nothing else.
     ("defeat-bells-loop", 32.0000),
+    ("boss-battle", 41.7391),
+    ("boss-volta", 28.2353),
 ];
 
 /// By `Sting as usize`.
-pub const STINGS: [Clip; 5] = [
+pub const STINGS: [Clip; 6] = [
     ("sting-flourish", 3.4182),
     ("sting-fanfare", 5.4095),
     ("sting-interlude", 8.3158),
     ("sting-warning", 3.9000),
     ("ending-triumph", 69.6667),
+    ("sting-boss-arrival", 7.4174),
 ];
 
 pub const LOOP_PAD: f64 = 0.5;
@@ -210,6 +219,10 @@ pub struct Scene {
     /// A wave is running.
     pub fighting: bool,
     pub wave: u32,
+    /// This wave brings a queen.
+    pub boss: bool,
+    /// It is the last one.
+    pub last: bool,
     pub health: i32,
     /// Won or lost, once the game is over.
     pub over: Option<bool>,
@@ -223,6 +236,8 @@ pub fn track(s: &Scene) -> Track {
         Some(false) => Track::Lost,
         None if s.lessons => Track::Lessons,
         None if !s.fighting => Track::Build,
+        None if s.last || s.boss && s.health <= LOSING_HEALTH => Track::LastStand,
+        None if s.boss => Track::Boss,
         None if s.wave < LATE_WAVE => Track::Wave,
         None if s.health <= LOSING_HEALTH => Track::Losing,
         None => Track::Winning,
@@ -233,13 +248,16 @@ pub fn track(s: &Scene) -> Track {
 pub fn bridge(from: Option<Track>, to: Track) -> Option<Sting> {
     use Track::*;
     let from = from?;
-    let fight = |t| matches!(t, Wave | Winning | Losing);
+    let fight = |t| matches!(t, Wave | Winning | Losing | Boss | LastStand);
     Some(match to {
         _ if TRACKS[from as usize].0 == TRACKS[to as usize].0 => return None,
         Won => Sting::Triumph,
         // The music dies away into the bells.
         Lost => return None,
         Losing => Sting::Warning,
+        LastStand if fight(from) => Sting::Warning,
+        Boss if fight(from) => return None,
+        Boss | LastStand => Sting::Arrival,
         // It got better: no fuss.
         Winning if fight(from) => return None,
         Wave | Winning => Sting::Fanfare,
@@ -273,6 +291,11 @@ mod tests {
         assert_eq!([at(1, 20, true), at(10, 2, true)], [Track::Wave; 2]);
         assert_eq!([at(11, 11, true), at(20, 40, true)], [Track::Winning; 2]);
         assert_eq!([at(11, 10, true), at(20, 1, true)], [Track::Losing; 2]);
+        let queen = |wave, health, last| track(&Scene { wave, health, last, boss: true, fighting: true, ..game });
+        assert_eq!([queen(5, 20, false), queen(15, 11, false)], [Track::Boss; 2]);
+        assert_eq!([queen(5, 10, false), queen(20, 40, true)], [Track::LastStand; 2]);
+        assert_eq!(track(&Scene { wave: 5, boss: true, ..game }), Track::Build, "not before it starts");
+        assert_eq!(track(&Scene { over: Some(true), wave: 20, last: true, boss: true, ..game }), Track::Won);
         assert_eq!(track(&Scene { over: Some(true), wave: 20, ..game }), Track::Won);
         assert_eq!(track(&Scene { over: Some(false), wave: 7, fighting: true, ..game }), Track::Lost);
 
@@ -287,6 +310,13 @@ mod tests {
         assert_eq!(bridge(Some(Losing), Lost), None);
         assert_eq!(bridge(Some(Winning), Won), Some(Sting::Triumph));
         assert_eq!(bridge(Some(Lost), Build), Some(Sting::Flourish));
+        assert_eq!(bridge(Some(Build), Boss), Some(Sting::Arrival));
+        assert_eq!(bridge(Some(Build), LastStand), Some(Sting::Arrival));
+        assert_eq!(bridge(Some(Boss), LastStand), Some(Sting::Warning));
+        assert_eq!(bridge(Some(LastStand), Boss), None);
+        assert_eq!(bridge(Some(Boss), Build), Some(Sting::Interlude));
+        assert_eq!(bridge(Some(LastStand), Won), Some(Sting::Triumph));
+        assert_eq!(bridge(Some(Boss), Lost), None);
     }
 
     #[test]

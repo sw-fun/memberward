@@ -2,7 +2,7 @@
 //! from the state of the game, so a player may take any way through it.
 
 use crate::game::{Change, Game, Phase, UpgradeState};
-use crate::grid::Roll;
+use crate::grid::{Piece, Roll};
 use crate::grid::{CELL_PX, GRID_W, SPAWNS};
 use crate::path;
 use crate::tower::{tower_def, Family, Path, Tower};
@@ -17,6 +17,8 @@ pub const LAST_WAVE: u32 = 3;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Step {
     Buy,
+    /// Shown once, with the first shape that looks different when turned.
+    Turn,
     Place,
     Choose,
     Build,
@@ -35,6 +37,7 @@ impl Step {
         match self {
             Step::Buy if g.wave > 0 => "Make their way longer".into(),
             Step::Buy => "Buy a shape".into(),
+            Step::Turn => "A shape can be turned".into(),
             Step::Place => "Put it in their way".into(),
             Step::Choose | Step::Build => format!("Build {} towers ({} so far)", TOWERS[g.wave.min(1) as usize], g.towers.iter().flatten().count()),
             Step::Start => "Let them come".into(),
@@ -51,7 +54,8 @@ impl Step {
     pub fn text(self) -> &'static str {
         match self {
             Step::Buy => "Shapes are walls. The pests walk around them, and a longer way gives your towers more time. Click Buy piece.",
-            Step::Place => "The dots show where the pests will walk. Click a glowing square, or any open ground you like better. The Rotate button or R turns the shape.",
+            Step::Turn => "Before you put it down, turn it: click Rotate, press R, or click the right mouse button. Each is a quarter turn, as often as you like.",
+            Step::Place => "The dots show where the pests will walk. Click a glowing square, or any open ground you like better. Turn the shape again if another way round fits better.",
             Step::Choose => "Towers stand on shapes. Click White: it is cheap, and best against the white termites of the first waves.",
             Step::Build => "Click a blinking square. The tower stays picked, so you can build one after another.",
             Step::Start => "There is no hurry: the pests wait until you click Next wave.",
@@ -68,7 +72,8 @@ impl Step {
     /// The same for a finger.
     pub fn touch_text(self) -> String {
         match self {
-            Step::Place => "The dots show where the pests will walk. Drag the shape onto the glowing squares, or tap them. Then tap Place, below.".into(),
+            Step::Turn => "Before you put it down, turn it: tap Turn, below. Each tap is a quarter turn, as often as you like.".into(),
+            Step::Place => "The dots show where the pests will walk. Drag the shape onto the glowing squares, or tap them. Then tap Place, below. Turn it again if another way round fits better.".into(),
             _ => self.text().replace("Click", "Tap").replace("click", "tap").replace("Hover over", "Tap"),
         }
     }
@@ -77,6 +82,7 @@ impl Step {
     pub fn class(self) -> &'static str {
         match self {
             Step::Buy => "learn-buy",
+            Step::Turn => "learn-turn",
             Step::Choose => "learn-choose",
             Step::Start => "learn-start",
             Step::Listen => "learn-listen",
@@ -126,6 +132,7 @@ impl Change {
 pub fn target(step: Step) -> Option<&'static str> {
     Some(match step {
         Step::Buy => ".offer .actions .accent",
+        Step::Turn => ".rotate-hand",
         Step::Choose => ".shop .tower",
         Step::Start => ".hud > .accent",
         Step::Listen => ".hud .tune",
@@ -154,7 +161,9 @@ pub fn step(g: &Game) -> Step {
             if tower_next && room && !shape_next {
                 if g.pending_family.is_some() { Step::Build } else { Step::Choose }
             } else if tower_next || shape_next {
-                if g.hand.is_some() {
+                if g.hand.as_ref().is_some_and(|p| !g.hand_turned && turns(p)) {
+                    Step::Turn
+                } else if g.hand.is_some() {
                     Step::Place
                 } else if g.gold >= g.offer.cost() {
                     Step::Buy
@@ -184,6 +193,14 @@ pub fn step(g: &Game) -> Step {
         }
         _ => Step::Done,
     }
+}
+
+/// Whether a quarter turn makes this shape look different.
+fn turns(piece: &Piece) -> bool {
+    let mut turned = piece.clone();
+    turned.rotate();
+    let sorted = |p: &Piece| { let mut c = p.cells.clone(); c.sort(); c };
+    sorted(piece) != sorted(&turned)
 }
 
 /// Squares on the board that should glow.
@@ -249,6 +266,7 @@ mod tests {
     /// Does what each step says, as a new player would.
     #[test]
     fn following_the_steps_teaches_everything_and_the_bard_survives() {
+        let mut turned = 0;
         for seed in 1..=30 {
             let mut g = Game::with_profile(seed * 7919, Profile::default());
             let mut seen = Vec::new();
@@ -259,6 +277,12 @@ mod tests {
                 }
                 match s {
                     Step::Buy => g.buy_offer(),
+                    Step::Turn => {
+                        let before = g.hand.clone().unwrap().cells;
+                        g.rotate_hand();
+                        assert_ne!(before, g.hand.as_ref().unwrap().cells, "seed {seed}");
+                        turned += 1;
+                    }
                     Step::Place => {
                         let cells = squares(&g, s);
                         assert!(!cells.is_empty(), "seed {seed}: no spot");
@@ -303,5 +327,6 @@ mod tests {
             }
             assert!(g.flame_hp >= 10, "seed {seed}: health {}", g.flame_hp);
         }
+        assert!(turned >= 20, "only {turned} of 30 learned to turn a shape");
     }
 }

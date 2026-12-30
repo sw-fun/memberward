@@ -63,7 +63,8 @@ the board says what the board did every time. The title screen has a box to turn
     Shakespeare. The words give way when you place something or move the mouse over them.
 - **Music**: in the manner of Shakespeare's time, for lute, recorder, viols and drum. Greensleeves on the title screen,
   a pavan for the story, an almain for the lessons; one piece while you build and another during a wave. From wave 11
-  a wave gets a jig while the Bard is well and a war march once its health is 10 or less. Winning ends
+  a wave gets a jig while the Bard is well and a war march once its health is 10 or less. A queen arrives to a bell and a drum roll and
+  fights to "The Battell"; the last wave, or a queen while the Bard has 10 health or less, gets a whirling volta. Winning ends
   in a march with trumpets, drums and pipes; losing fades into tolling bells, and a few notes lead from each piece to the next.
 - **Sound**: the speaker button in the top bar sets how loud the music and the effects are, and `M` mutes everything. The effects are
   simple placeholders for now.

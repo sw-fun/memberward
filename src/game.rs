@@ -128,6 +128,8 @@ pub struct Game {
     pub phase: Phase,
     pub spawn_queue: Vec<Spawn>,
     pub hand: Option<Piece>,
+    /// A shape was turned in the hand at least once.
+    pub hand_turned: bool,
     pub offer: Piece,
     /// Offer to bring back after a returned piece is bought again, so that
     /// buying and returning is not a free reroll.
@@ -229,6 +231,7 @@ impl Game {
             phase: Phase::Build,
             spawn_queue: Vec::new(),
             hand: None,
+            hand_turned: false,
             offer,
             shelved_offer: None,
             ghost: None,
@@ -1350,6 +1353,7 @@ impl Game {
     pub fn rotate_hand(&mut self) {
         if let Some(p) = self.hand.as_mut() {
             p.rotate();
+            self.hand_turned = true;
             self.hear(Sound::PieceTurn);
         }
     }

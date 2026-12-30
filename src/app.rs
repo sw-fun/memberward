@@ -1012,6 +1012,8 @@ impl Component for App {
                         lessons: self.ui.lessons.get() == Lessons::On,
                         fighting: g.phase == Phase::Combat,
                         wave: g.wave,
+                        boss: g.boss_wave() == Some(g.wave),
+                        last: g.wave >= crate::waves::WIN_WAVE,
                         health: g.flame_hp,
                         over: g.over,
                     };
@@ -1347,7 +1349,7 @@ impl Component for App {
             let cost = p.cost();
             html! {
                 <>
-                <button class="btn warn"
+                <button class="btn warn rotate-hand"
                     onclick={Callback::from(move |_| { game.borrow_mut().rotate_hand(); })}
                 >{"⤾ Rotate [R]"}</button>
                 <button class="btn"
@@ -1577,7 +1579,7 @@ impl Component for App {
             },
             None => html! {
                 <div class="thumb">
-                    <button class="btn warn" onclick={act(touch::turn)}>{"⤾ Turn"}</button>
+                    <button class="btn warn rotate-hand" onclick={act(touch::turn)}>{"⤾ Turn"}</button>
                     <button class="btn accent go" disabled={!g.ghost_valid()} onclick={act(touch::place)}>
                         {if g.ghost_valid() { "✓ Place" } else { "Doesn't fit here" }}
                     </button>
