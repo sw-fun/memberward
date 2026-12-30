@@ -259,9 +259,12 @@ fn mote(i: usize, time: f32) -> (f32, f32) {
 /// is found behind a tower, and each puff has a line round it that tells it from the ground.
 fn aura(ctx: &CanvasRenderingContext2d, g: &Game, bard: (f32, f32), height: f32) {
     const HEAD: f32 = 1.3;
-    let now = g.tune.now;
-    // The middle shade of the family, which is nearest to its tower.
-    let (colour, edge) = (now.shades()[2].1, now.edge());
+    // The middle shade of a family, which is nearest to its tower, and the line round it.
+    let look = |f: Family| (f.shades()[2].1, f.edge());
+    // As the next colour nears, it climbs the plume from his crown: this is what the ring
+    // round him tells on the flat board.
+    let coming = g.tune.blend();
+    let of = |rise: f32| look(if rise < coming { g.tune.next } else { g.tune.now });
     let (px, py) = project(bard.0, bard.1, height + HEAD);
     let (px, py) = (f64::from(px), f64::from(py));
     // The oldest puffs are drawn first: the young ones, low and dense, lie over them.
@@ -271,8 +274,9 @@ fn aura(ctx: &CanvasRenderingContext2d, g: &Game, bard: (f32, f32), height: f32)
     // First the line round the whole plume, then the smoke itself: a ring round every puff
     // would make it a string of beads.
     for line in [true, false] {
-        ctx.set_fill_style_str(if line { edge } else { colour });
         for &(rise, sway) in &puffs {
+            let (colour, edge) = of(rise);
+            ctx.set_fill_style_str(if line { edge } else { colour });
             // Sideways is along the picture, whichever way the board is turned.
             let x = px + f64::from(sway * TILE * 0.7);
             let y = py - f64::from(rise * 1.1 * SHEET_UP * SCALE);
