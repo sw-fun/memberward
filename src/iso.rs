@@ -36,6 +36,68 @@ thread_local! {
     static RAISED: std::cell::RefCell<Vec<bool>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+/// How much of the board is in sight: the zoom, and the point of the whole
+/// picture (as drawn at zoom 1) that is in the middle of the canvas.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Camera {
+    pub zoom: f32,
+    pub at: (f32, f32),
+}
+
+pub const MIN_ZOOM: f32 = 1.0;
+pub const MAX_ZOOM: f32 = 4.0;
+
+impl Default for Camera {
+    /// A little closer than the whole board, on the Bard's first place.
+    fn default() -> Self {
+        Camera { zoom: 1.6, at: project(GRID_W as f32 / 2.0, GRID_H as f32 / 2.0, 0.0) }.kept()
+    }
+}
+
+impl Camera {
+    /// Where a point of the whole picture is on the canvas.
+    pub fn show(self, (x, y): (f32, f32)) -> (f32, f32) {
+        ((x - self.at.0) * self.zoom + WIDTH / 2.0, (y - self.at.1) * self.zoom + HEIGHT / 2.0)
+    }
+
+    /// The point of the whole picture that is at a point of the canvas.
+    pub fn see(self, (x, y): (f32, f32)) -> (f32, f32) {
+        ((x - WIDTH / 2.0) / self.zoom + self.at.0, (y - HEIGHT / 2.0) / self.zoom + self.at.1)
+    }
+
+    /// Never closer or further than allowed, and never past the picture's edges.
+    fn kept(self) -> Camera {
+        let zoom = self.zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+        let (half_w, half_h) = (WIDTH / 2.0 / zoom, HEIGHT / 2.0 / zoom);
+        Camera { zoom, at: (self.at.0.clamp(half_w, WIDTH - half_w), self.at.1.clamp(half_h, HEIGHT - half_h)) }
+    }
+
+    /// Closer or further by a factor, keeping the point of the canvas under the pointer where it is.
+    pub fn zoomed(self, by: f32, about: (f32, f32)) -> Camera {
+        let held = self.see(about);
+        let zoom = (self.zoom * by).clamp(MIN_ZOOM, MAX_ZOOM);
+        let at = (held.0 - (about.0 - WIDTH / 2.0) / zoom, held.1 - (about.1 - HEIGHT / 2.0) / zoom);
+        Camera { zoom, at }.kept()
+    }
+
+    /// Moved by so many canvas pixels: positive looks further right and down.
+    pub fn panned(self, by: (f32, f32)) -> Camera {
+        Camera { at: (self.at.0 + by.0 / self.zoom, self.at.1 + by.1 / self.zoom), ..self }.kept()
+    }
+}
+
+thread_local! {
+    static CAMERA: std::cell::Cell<Camera> = std::cell::Cell::new(Camera::default());
+}
+
+pub fn camera() -> Camera {
+    CAMERA.get()
+}
+
+pub fn set_camera(c: Camera) {
+    CAMERA.set(c);
+}
+
 #[derive(Clone, Copy)]
 enum Sprite {
     Tile,
@@ -90,6 +152,7 @@ pub fn pick(px: f32, py: f32, raised: impl Fn(usize, usize) -> bool) -> Option<(
 
 /// `pick` with the shapes as they were last drawn.
 pub fn pick_drawn(px: f32, py: f32) -> Option<(f32, f32)> {
+    let (px, py) = camera().see((px, py));
     RAISED.with_borrow(|r| pick(px, py, |x, y| r.get(y * GRID_W + x).copied().unwrap_or(false)))
 }
 
@@ -126,6 +189,11 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement) 
     if !sheet.complete() || sheet.natural_width() == 0 {
         return;
     }
+    let cam = camera();
+    let corner = cam.show((0.0, 0.0));
+    ctx.save();
+    let _ = ctx.translate(corner.0.into(), corner.1.into());
+    let _ = ctx.scale(cam.zoom.into(), cam.zoom.into());
     // The ground lies under everything, so it goes first.
     for y in 0..GRID_H {
         for x in 0..GRID_W {
@@ -210,6 +278,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement) 
     if let (Some(cell), false) = (g.ghost, g.ghost_visible()) {
         mark(cell, "rgba(255, 255, 255, 0.6)");
     }
+    ctx.restore();
 }
 
 #[cfg(test)]
@@ -236,6 +305,33 @@ mod tests {
             assert!(seen.insert(s.index()), "two sprites share a place");
         }
         assert_eq!(seen.len(), 18);
+    }
+
+    #[test]
+    fn the_camera_stays_on_the_picture_and_zooms_about_the_pointer() {
+        let c = Camera::default();
+        assert!(c.zoom > 1.0, "a little closer to begin with");
+        let bard = project(10.5, 10.5, 0.0);
+        let shown = c.show(bard);
+        assert!((shown.0 - WIDTH / 2.0).abs() < 1.0 && (shown.1 - HEIGHT / 2.0).abs() < 1.0, "the Bard in the middle: {shown:?}");
+        // What is under the pointer stays under it.
+        let pointer = (700.0, 200.0);
+        let held = c.see(pointer);
+        let closer = c.zoomed(1.5, pointer);
+        let again = closer.see(pointer);
+        assert!((held.0 - again.0).abs() < 0.01 && (held.1 - again.1).abs() < 0.01);
+        assert_eq!(closer.zoom, 2.4);
+        // There and back.
+        let p = closer.show(closer.see((123.0, 456.0)));
+        assert!((p.0 - 123.0).abs() < 0.01 && (p.1 - 456.0).abs() < 0.01);
+        // Limits: all the way out shows everything, and no pan leaves the picture.
+        let out = c.zoomed(0.01, pointer);
+        assert_eq!((out.zoom, out.at), (MIN_ZOOM, (WIDTH / 2.0, HEIGHT / 2.0)));
+        assert_eq!(c.zoomed(100.0, pointer).zoom, MAX_ZOOM);
+        let far = c.panned((1e6, -1e6));
+        assert_eq!(far.see((WIDTH, 0.0)), (WIDTH, 0.0), "stopped at the corner");
+        assert_eq!(far.panned((10.0, -10.0)), far);
+        assert_ne!(c.panned((40.0, 0.0)), c);
     }
 
     #[test]

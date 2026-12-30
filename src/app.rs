@@ -112,6 +112,9 @@ const LESSONS_KEY: &str = "the-bard-dimensional-lessons";
 const STORY_KEY: &str = "the-bard-dimensional-story";
 /// What was explained once, as words with commas between.
 const SEEN_KEY: &str = "the-bard-dimensional-seen";
+/// One press of an arrow, in pixels of the isometric canvas, and one step of zoom.
+const ISO_STEP: f32 = 90.0;
+const ISO_ZOOM: f32 = 1.25;
 const TIPS_KEY: &str = "the-bard-dimensional-tips";
 const MET_KEY: &str = "the-bard-dimensional-met";
 const SOUND_KEY: &str = "the-bard-dimensional-sound";
@@ -1121,6 +1124,24 @@ impl Component for App {
                 if k == "Escape" && (self.ui.sound_box.take() || self.ui.walk_set.take()) {
                     return false;
                 }
+                if self.ui.iso.get() {
+                    // Looking around the isometric board.
+                    let (cam, mid) = (iso::camera(), (iso::WIDTH / 2.0, iso::HEIGHT / 2.0));
+                    let moved = match k.as_str() {
+                        "ArrowLeft" => Some(cam.panned((-ISO_STEP, 0.0))),
+                        "ArrowRight" => Some(cam.panned((ISO_STEP, 0.0))),
+                        "ArrowUp" => Some(cam.panned((0.0, -ISO_STEP))),
+                        "ArrowDown" => Some(cam.panned((0.0, ISO_STEP))),
+                        "+" | "=" => Some(cam.zoomed(ISO_ZOOM, mid)),
+                        "-" | "_" => Some(cam.zoomed(1.0 / ISO_ZOOM, mid)),
+                        "0" => Some(iso::Camera::default()),
+                        _ => None,
+                    };
+                    if let Some(cam) = moved {
+                        iso::set_camera(cam);
+                        return false;
+                    }
+                }
                 let mut g = self.game.borrow_mut();
                 match k.as_str() {
                     "m" | "M" => self.ui.set_sound(!self.ui.sound.get()),
@@ -1266,6 +1287,43 @@ impl Component for App {
             on_board(on_mouse_down.clone()), on_mouse_move.clone(), on_mouse_leave.clone(), on_ctx.clone(),
             on_board(on_finger_down.clone()), on_finger_move.clone(), on_finger_up.clone(), on_finger_lost.clone(),
         );
+
+        let iso_wheel = {
+            let canvas = self.iso_canvas.clone();
+            Callback::from(move |e: WheelEvent| {
+                e.prevent_default();
+                let shown = canvas.cast::<HtmlCanvasElement>().map(|c| c.client_width()).unwrap_or(0);
+                let k = if shown > 0 { iso::WIDTH / shown as f32 } else { 1.0 };
+                let about = (e.offset_x() as f32 * k, e.offset_y() as f32 * k);
+                // Two fingers on a trackpad move sideways too: that is looking around, not zooming.
+                let cam = iso::camera();
+                iso::set_camera(if e.ctrl_key() || e.delta_x() == 0.0 {
+                    cam.zoomed(if e.delta_y() < 0.0 { ISO_ZOOM } else { 1.0 / ISO_ZOOM }, about)
+                } else {
+                    cam.panned((e.delta_x() as f32 * k, e.delta_y() as f32 * k))
+                });
+            })
+        };
+        let iso_pad = self.ui.iso.get().then(|| {
+            let mid = (iso::WIDTH / 2.0, iso::HEIGHT / 2.0);
+            let go = |label: &'static str, name: &'static str, f: fn(iso::Camera, (f32, f32)) -> iso::Camera| html! {
+                <button class="btn plain" title={name} aria-label={name}
+                    onclick={Callback::from(move |_| iso::set_camera(f(iso::camera(), mid)))}>{label}</button>
+            };
+            html! {
+                <div class="iso-pad">
+                    {go("＋", "Closer [+]", |c, mid| c.zoomed(ISO_ZOOM, mid))}
+                    {go("▲", "Look up [↑]", |c, _| c.panned((0.0, -ISO_STEP)))}
+                    {go("－", "Further [-]", |c, mid| c.zoomed(1.0 / ISO_ZOOM, mid))}
+                    {go("◀", "Look left [←]", |c, _| c.panned((-ISO_STEP, 0.0)))}
+                    {go("⌂", "Back to the start [0]", |_, _| iso::Camera::default())}
+                    {go("▶", "Look right [→]", |c, _| c.panned((ISO_STEP, 0.0)))}
+                    <span></span>
+                    {go("▼", "Look down [↓]", |c, _| c.panned((0.0, ISO_STEP)))}
+                    <span></span>
+                </div>
+            }
+        });
 
         let mut tower_buttons = Vec::new();
         for f in ALL_FAMILIES {
@@ -2147,7 +2205,9 @@ impl Component for App {
                     <canvas class="iso" ref={self.iso_canvas.clone()} width={iso::WIDTH.to_string()} height={iso::HEIGHT.to_string()}
                         onmousedown={iso_events.0} onmousemove={iso_events.1} onmouseleave={iso_events.2} oncontextmenu={iso_events.3}
                         onpointerdown={iso_events.4} onpointermove={iso_events.5} onpointerup={iso_events.6} onpointercancel={iso_events.7}
+                        onwheel={iso_wheel}
                         aria-label="The board drawn as an isometric view, a trial"></canvas>
+                    {iso_pad.unwrap_or_default()}
                 }
                 {for glow}
                 {mode.unwrap_or_default()}
