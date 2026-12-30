@@ -123,10 +123,12 @@ enum Sprite {
     Tile,
     Block,
     Tower(Family),
-    /// The Bard, and the way he is heading (see `heading`).
-    Bard(u8),
+    /// The Bard, the way he is heading (see `heading`), and his pose: 0 standing, 1 and 2
+    /// the halves of a stride.
+    Bard(u8, u8),
     /// A pest, and the way it is heading (see `heading`).
-    Pest(Kind, u8),
+    /// and which half of its step or wingbeat it is in, 0 or 1.
+    Pest(Kind, u8, u8),
     Crescendo,
 }
 
@@ -139,8 +141,8 @@ impl Sprite {
             Sprite::Tile => 0,
             Sprite::Block => 1,
             Sprite::Tower(f) => 2 + 4 * (f as usize) + side,
-            Sprite::Bard(_) => 30 + side,
-            Sprite::Pest(k, _) => 34 + side + 4 * match k {
+            Sprite::Bard(_, pose) => 30 + 4 * (pose % 3) as usize + side,
+            Sprite::Pest(k, _, pose) => 42 + side + 4 * (pose % 2) as usize + 8 * match k {
                 Kind::White => 0,
                 Kind::Red => 1,
                 Kind::Blue => 2,
@@ -150,14 +152,14 @@ impl Sprite {
                 Kind::Slate => 6,
                 Kind::Boss => 7,
             },
-            Sprite::Crescendo => 66 + side,
+            Sprite::Crescendo => 106 + side,
         }
     }
 
     /// The same for the eye where it is now: a model shows the side that is turned to it.
     fn index(self) -> usize {
         let facing = match self {
-            Sprite::Pest(_, facing) | Sprite::Bard(facing) => facing,
+            Sprite::Pest(_, facing, _) | Sprite::Bard(facing, _) => facing,
             _ => 0,
         };
         self.place(facing + camera().turn)
@@ -298,9 +300,27 @@ fn shadow(s: Sprite) -> f32 {
         Sprite::Tile | Sprite::Block => 0.0,
         Sprite::Tower(_) => 0.52,
         Sprite::Crescendo => 0.58,
-        Sprite::Bard(_) => 0.34,
-        Sprite::Pest(Kind::Boss, _) => 0.6,
+        Sprite::Bard(..) => 0.34,
+        Sprite::Pest(Kind::Boss, ..) => 0.6,
         Sprite::Pest(..) => 0.3,
+    }
+}
+
+/// Which half of its stride a walker is in, 0 or 1. Like `step` it comes from where it is, and
+/// changes when the feet are down.
+fn stride(at: (f32, f32)) -> u8 {
+    u8::from(((at.0 + at.1) * 9.0).sin() > 0.0)
+}
+
+/// Which half of its step or wingbeat a pest is in. Walkers step as they go; wings beat and
+/// flames flicker by the clock, each pest in its own time, and a fungus only breathes.
+fn gait(kind: Kind, at: (f32, f32), time: f32, i: usize) -> u8 {
+    let beats = |a_second: f32| u8::from((time * a_second + i as f32 * 0.37).fract() < 0.5);
+    match kind {
+        Kind::Blue | Kind::Purple => beats(6.0),
+        Kind::Red => beats(4.0),
+        Kind::Orange => beats(1.2),
+        _ => stride(at),
     }
 }
 
@@ -309,10 +329,10 @@ fn shadow(s: Sprite) -> f32 {
 fn step(s: Sprite, at: (f32, f32)) -> f32 {
     let beat = ((at.0 + at.1) * 9.0).sin().abs();
     match s {
-        Sprite::Pest(Kind::Blue | Kind::Purple, _) => 0.12 + 0.08 * beat,
-        Sprite::Pest(Kind::Orange | Kind::Red, _) => 0.0,
-        Sprite::Pest(Kind::Yellow, _) => 0.1 * beat,
-        Sprite::Pest(..) | Sprite::Bard(_) => 0.03 * beat,
+        Sprite::Pest(Kind::Blue | Kind::Purple, ..) => 0.12 + 0.08 * beat,
+        Sprite::Pest(Kind::Orange | Kind::Red, ..) => 0.0,
+        Sprite::Pest(Kind::Yellow, ..) => 0.1 * beat,
+        Sprite::Pest(..) | Sprite::Bard(..) => 0.03 * beat,
         _ => 0.0,
     }
 }
@@ -530,7 +550,8 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, 
         was.set((bard.0, bard.1, facing));
         facing
     });
-    things.push((depth(bard), Sprite::Bard(facing), bard, height, 1.0));
+    let pose = if g.bard_moving() { 1 + stride(bard) } else { 0 };
+    things.push((depth(bard), Sprite::Bard(facing, pose), bard, height, 1.0));
     if let Some(c) = &g.crescendo {
         let at = (c.cell.0 as f32 + 0.5, c.cell.1 as f32 + 0.5);
         things.push((depth(at) + 0.01, Sprite::Crescendo, at, BLOCK, 1.0));
@@ -544,7 +565,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, 
             let near = (c.x - x).abs() + (c.y - y).abs() < 1.0;
             let facing = heading((x, y), (c.x, c.y)).filter(|_| near).unwrap_or(if near { was } else { 0 });
             walks[i] = (c.x, c.y, facing);
-            things.push((depth((c.x, c.y)), Sprite::Pest(c.kind, facing), (c.x, c.y), 0.0, 1.0));
+            things.push((depth((c.x, c.y)), Sprite::Pest(c.kind, facing, gait(c.kind, (c.x, c.y), g.time, i)), (c.x, c.y), 0.0, 1.0));
         }
     });
     // The shape in the hand, where it would land.
@@ -745,18 +766,30 @@ mod tests {
         assert!(project(21.0, 0.0, 0.0).0 > project(0.0, 21.0, 0.0).0);
         // Every sprite has its own place on the sheet.
         let mut seen = std::collections::HashSet::new();
-        let kinds = crate::creep::DEFS.iter().map(|d| Sprite::Pest(d.kind, 0));
+        let kinds = crate::creep::DEFS.iter().map(|d| Sprite::Pest(d.kind, 0, 0));
         let towers = crate::tower::ALL_FAMILIES.into_iter().map(Sprite::Tower);
-        for s in [Sprite::Tile, Sprite::Block, Sprite::Bard(0), Sprite::Crescendo].into_iter().chain(kinds).chain(towers) {
+        for s in [Sprite::Tile, Sprite::Block, Sprite::Bard(0, 0), Sprite::Crescendo].into_iter().chain(kinds).chain(towers) {
             // The ground and the shapes look the same from every side; the rest has four.
             let sides = if matches!(s, Sprite::Tile | Sprite::Block) { 1 } else { 4 };
-            for side in 0..sides {
+            // The Bard stands or is in one of two halves of a stride; a pest has two halves of a step.
+            let poses: Vec<Sprite> = match s {
+                Sprite::Bard(..) => (0..3).map(|p| Sprite::Bard(0, p)).collect(),
+                Sprite::Pest(k, ..) => (0..2).map(|p| Sprite::Pest(k, 0, p)).collect(),
+                other => vec![other],
+            };
+            for (s, side) in poses.into_iter().flat_map(|s| (0..sides).map(move |side| (s, side))) {
                 assert!(seen.insert(s.place(side)), "two sprites share a place");
             }
             assert_eq!(s.place(4), s.place(0), "once round is back to the start");
         }
-        assert_eq!(seen.len(), 70);
-        assert_eq!(seen.iter().max(), Some(&69), "the sheet has no gaps");
+        assert_eq!(seen.len(), 110);
+        assert_eq!(seen.iter().max(), Some(&109), "the sheet has no gaps");
+        // A walker changes feet as it goes and not while it stands; wings beat where it hangs.
+        let walk: Vec<u8> = (0..40).map(|n| gait(Kind::White, (3.0 + n as f32 * 0.05, 4.0), 0.0, 0)).collect();
+        assert!(walk.contains(&0) && walk.contains(&1));
+        assert!((0..40).all(|n| gait(Kind::White, (3.0, 4.0), n as f32 * 0.05, 0) == walk[0]));
+        let hang: Vec<u8> = (0..40).map(|n| gait(Kind::Blue, (3.0, 4.0), n as f32 * 0.05, 0)).collect();
+        assert!(hang.contains(&0) && hang.contains(&1));
         // A pest walking down the board shows its front to an eye that has not moved.
         assert_eq!(heading((3.0, 3.0), (3.0, 3.2)), Some(0));
         assert_eq!(heading((3.0, 3.0), (2.8, 3.1)), Some(1));

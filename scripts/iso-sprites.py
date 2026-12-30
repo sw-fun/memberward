@@ -20,12 +20,13 @@ ROOT = Path(__file__).resolve().parent.parent
 BIN = ROOT / "work/iso/bin/sprites"
 STILLS = ROOT / "work/iso/stills"
 OUT = ROOT / "art/iso/sprites.png"
-# Models seen from four sides, a quarter turn of the eye to the right each time.
-TURNED = ["tower-white", "tower-blue", "tower-red", "tower-yellow", "tower-orange", "tower-purple", "tower-black",
-          "bard",
-          "pest-white", "pest-red", "pest-blue", "pest-yellow", "pest-orange", "pest-purple", "pest-slate", "pest-queen",
-          "crescendo"]
-NAMES = ["tile", "block"] + [f"{name}-{side}" for name in TURNED for side in range(4)]
+# Models are seen from four sides, a quarter turn of the eye to the right each time. The Bard is there standing
+# and in the two halves of a stride; a pest in the two halves of its step or wingbeat.
+TOWERS = ["tower-white", "tower-blue", "tower-red", "tower-yellow", "tower-orange", "tower-purple", "tower-black"]
+PESTS = ["pest-white", "pest-red", "pest-blue", "pest-yellow", "pest-orange", "pest-purple", "pest-slate", "pest-queen"]
+MODELS = (TOWERS + [f"bard-{pose}" for pose in range(3)]
+          + [f"{name}-{pose}" for name in PESTS for pose in range(2)] + ["crescendo"])
+NAMES = ["tile", "block"] + [f"{name}-{side}" for name in MODELS for side in range(4)]
 SIZE = (256, 384)       # what the film renders
 TILE = 128              # a square's width in it: SIZE[1] / 4.2426 * sqrt(2)
 FOOT = (128, 288)       # where the origin lands

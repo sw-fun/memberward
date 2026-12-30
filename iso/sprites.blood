@@ -369,14 +369,16 @@ priv fn crescendo(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
 // ---- the Bard ----
 
 /// Bark for skin, roots for feet, a crown of bare branches, a worn brown tunic, and a lute.
-priv fn bard(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
+priv fn bard(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>, pose: f32) {
     let bark = bloodshot.Mesh3D {}
     for i in 0..2 {
         let s = if i == 0 { 1.0 } else { -1.0 }
-        rod(mut bark, 0.08 * s, 0.5, 0.0, 0.11 * s, 0.07, 0.0, 0.065, 0.055)
-        rod(mut bark, 0.11 * s, 0.07, 0.0, 0.14 * s, 0.0, 0.16, 0.05, 0.012)
-        rod(mut bark, 0.11 * s, 0.07, 0.0, 0.24 * s, 0.0, 0.03, 0.045, 0.01)
-        rod(mut bark, 0.11 * s, 0.07, 0.0, 0.09 * s, 0.0, -0.13, 0.045, 0.01)
+        // A stride: one foot forward when the other is back; none at pose 0.
+        let step = 0.09 * pose * s
+        rod(mut bark, 0.08 * s, 0.5, 0.0, 0.11 * s, 0.07, step, 0.065, 0.055)
+        rod(mut bark, 0.11 * s, 0.07, step, 0.14 * s, 0.0, 0.16 + step, 0.05, 0.012)
+        rod(mut bark, 0.11 * s, 0.07, step, 0.24 * s, 0.0, 0.03 + step, 0.045, 0.01)
+        rod(mut bark, 0.11 * s, 0.07, step, 0.09 * s, 0.0, -0.13 + step, 0.045, 0.01)
         // An arm: the right one to the lute's neck, the left one to its strings.
         rod(mut bark, 0.19 * s, 0.9, 0.0, 0.27 * s, 0.7, 0.07, 0.05, 0.04)
     }
@@ -425,19 +427,21 @@ priv fn bard(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
 
 // ---- pests: each about half a square long, head towards +z ----
 
-/// Six legs, three a side, from a body at height `y` out to the ground.
-priv fn legs(mut m: bloodshot.Mesh3D, y: f32, reach: f32, z0: f32, dz: f32, thick: f32) {
+/// Six legs, three a side, from a body at height `y` out to the ground. `swing` is the step
+/// they are in, -1 to 1: each leg is forward when its neighbours are back.
+priv fn legs(mut m: bloodshot.Mesh3D, y: f32, reach: f32, z0: f32, dz: f32, thick: f32, swing: f32) {
     for i in 0..3 {
         let z = z0 + dz * i.to_f32()
-        rod(mut m, 0.04, y, z, reach * 0.6, y + 0.05, z + 0.02, thick, thick)
-        rod(mut m, reach * 0.6, y + 0.05, z + 0.02, reach, 0.0, z + 0.04, thick, thick * 0.6)
-        rod(mut m, -0.04, y, z, -reach * 0.6, y + 0.05, z + 0.02, thick, thick)
-        rod(mut m, -reach * 0.6, y + 0.05, z + 0.02, -reach, 0.0, z + 0.04, thick, thick * 0.6)
+        let k = if i % 2 == 0 { swing * dz * 0.7 } else { 0.0 - swing * dz * 0.7 }
+        rod(mut m, 0.04, y, z, reach * 0.6, y + 0.05, z + 0.02 + k * 0.5, thick, thick)
+        rod(mut m, reach * 0.6, y + 0.05, z + 0.02 + k * 0.5, reach, 0.0, z + 0.04 + k, thick, thick * 0.6)
+        rod(mut m, -0.04, y, z, -reach * 0.6, y + 0.05, z + 0.02 - k * 0.5, thick, thick)
+        rod(mut m, -reach * 0.6, y + 0.05, z + 0.02 - k * 0.5, -reach, 0.0, z + 0.04 - k, thick, thick * 0.6)
     }
 }
 
 /// A termite: pale and soft, with an amber head and dark jaws.
-priv fn termite(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>, body: bloodshot.V3) {
+priv fn termite(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>, body: bloodshot.V3, pose: f32) {
     let pale = bloodshot.Mesh3D {}
     ball(mut pale, 0.0, 0.14, -0.15, 0.115, 0.1, 0.17)
     ball(mut pale, 0.0, 0.13, 0.04, 0.08, 0.075, 0.08)
@@ -455,12 +459,12 @@ priv fn termite(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>, body: bloodsh
     rod(mut dark, -0.04, 0.11, 0.24, -0.015, 0.1, 0.33, 0.022, 0.004)
     rod(mut dark, 0.04, 0.19, 0.22, 0.1, 0.27, 0.32, 0.008, 0.004)
     rod(mut dark, -0.04, 0.19, 0.22, -0.1, 0.27, 0.32, 0.008, 0.004)
-    legs(mut dark, 0.1, 0.2, -0.02, 0.07, 0.013)
+    legs(mut dark, 0.1, 0.2, -0.02, 0.07, 0.013, pose)
     put(mut g, mut parts, dark, lin(70.0, 48.0, 30.0), 0.5, 0.0)
 }
 
 /// Fire blight: scorched lumps that creep along, with embers glowing in them.
-priv fn blight(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
+priv fn blight(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>, pose: f32) {
     let scorch = bloodshot.Mesh3D {}
     ball(mut scorch, 0.0, 0.1, -0.04, 0.17, 0.11, 0.2)
     ball(mut scorch, 0.1, 0.09, 0.14, 0.11, 0.09, 0.11)
@@ -468,47 +472,49 @@ priv fn blight(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
     ball(mut scorch, 0.04, 0.07, -0.22, 0.1, 0.07, 0.1)
     put(mut g, mut parts, scorch, lin(120.0, 30.0, 22.0), 0.8, 0.0)
     let ember = bloodshot.Mesh3D {}
-    drum(mut ember, 0.0, -0.04, 0.16, 0.42, 0.075, 0.0, 10)
-    drum(mut ember, 0.1, 0.14, 0.14, 0.3, 0.05, 0.0, 8)
-    drum(mut ember, -0.11, 0.1, 0.12, 0.27, 0.045, 0.0, 8)
-    drum(mut ember, 0.05, -0.2, 0.1, 0.25, 0.045, 0.0, 8)
+    drum(mut ember, 0.0, -0.04, 0.16, 0.42 + 0.07 * pose, 0.075, 0.0, 10)
+    drum(mut ember, 0.1, 0.14, 0.14, 0.3 - 0.05 * pose, 0.05, 0.0, 8)
+    drum(mut ember, -0.11, 0.1, 0.12, 0.27 + 0.05 * pose, 0.045, 0.0, 8)
+    drum(mut ember, 0.05, -0.2, 0.1, 0.25 - 0.04 * pose, 0.045, 0.0, 8)
     ball(mut ember, 0.12, 0.1, -0.06, 0.05, 0.035, 0.05)
     ball(mut ember, -0.13, 0.09, -0.1, 0.045, 0.03, 0.045)
     put(mut g, mut parts, ember, lin(255.0, 95.0, 30.0), 0.6, 7.0)
 }
 
 /// A moth: a furred body between two broad wings held out flat, and feathered feelers.
-priv fn moth(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>, wing: bloodshot.V3, spot: bloodshot.V3, tent: f32) {
+priv fn moth(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>, wing: bloodshot.V3, spot: bloodshot.V3, tent: f32, pose: f32) {
+    // The wings' beat: up at 1, down at -1.
+    let lift = pose * 0.07
     let body = bloodshot.Mesh3D {}
     ball(mut body, 0.0, 0.14, -0.02, 0.06, 0.06, 0.19)
     ball(mut body, 0.0, 0.15, 0.17, 0.055, 0.05, 0.055)
     rod(mut body, 0.02, 0.18, 0.2, 0.1, 0.27, 0.32, 0.01, 0.004)
     rod(mut body, -0.02, 0.18, 0.2, -0.1, 0.27, 0.32, 0.01, 0.004)
-    legs(mut body, 0.1, 0.13, 0.0, 0.06, 0.01)
+    legs(mut body, 0.1, 0.13, 0.0, 0.06, 0.01, 0.0)
     put(mut g, mut parts, body, lin(92.0, 84.0, 96.0), 0.9, 0.0)
     let wings = bloodshot.Mesh3D {}
     // `tent` lifts the inner edge: 0 for wings spread flat, more for wings folded like a roof.
     for i in 0..2 {
         let s = if i == 0 { 1.0 } else { -1.0 }
         let out = 0.2 - tent * 0.1
-        rod(mut wings, 0.02 * s, 0.17 + tent * 0.12, 0.08, out * s, 0.16 - tent * 0.02, -0.02, 0.012, 0.012)
-        ball(mut wings, out * 0.62 * s, 0.17 + tent * 0.05, 0.0, out * 0.7, 0.016 + tent * 0.05, 0.17)
-        ball(mut wings, out * 0.5 * s, 0.165 + tent * 0.05, -0.17, out * 0.55, 0.014 + tent * 0.04, 0.12)
+        rod(mut wings, 0.02 * s, 0.17 + tent * 0.12, 0.08, out * s, 0.16 - tent * 0.02 + lift, -0.02, 0.012, 0.012)
+        ball(mut wings, out * 0.62 * s, 0.17 + tent * 0.05 + lift * 0.6, 0.0, out * 0.7, 0.016 + tent * 0.05, 0.17)
+        ball(mut wings, out * 0.5 * s, 0.165 + tent * 0.05 + lift * 0.5, -0.17, out * 0.55, 0.014 + tent * 0.04, 0.12)
     }
     put(mut g, mut parts, wings, wing, 0.7, 0.0)
     let spots = bloodshot.Mesh3D {}
     for i in 0..2 {
         let s = if i == 0 { 1.0 } else { -1.0 }
         let out = 0.2 - tent * 0.1
-        ball(mut spots, out * 0.8 * s, 0.185 + tent * 0.06, 0.04, 0.035, 0.012 + tent * 0.03, 0.035)
-        ball(mut spots, out * 0.55 * s, 0.185 + tent * 0.08, -0.08, 0.028, 0.012 + tent * 0.03, 0.028)
-        ball(mut spots, out * 0.6 * s, 0.178 + tent * 0.07, -0.2, 0.03, 0.012 + tent * 0.03, 0.03)
+        ball(mut spots, out * 0.8 * s, 0.185 + tent * 0.06 + lift * 0.75, 0.04, 0.035, 0.012 + tent * 0.03, 0.035)
+        ball(mut spots, out * 0.55 * s, 0.185 + tent * 0.08 + lift * 0.55, -0.08, 0.028, 0.012 + tent * 0.03, 0.028)
+        ball(mut spots, out * 0.6 * s, 0.178 + tent * 0.07 + lift * 0.55, -0.2, 0.03, 0.012 + tent * 0.03, 0.03)
     }
     put(mut g, mut parts, spots, spot, 0.6, 0.0)
 }
 
 /// A leafhopper: a bright wedge with big eyes and long legs folded for the jump.
-priv fn hopper(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
+priv fn hopper(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>, pose: f32) {
     let body = bloodshot.Mesh3D {}
     rod(mut body, 0.0, 0.14, 0.14, 0.0, 0.17, -0.26, 0.085, 0.02)
     ball(mut body, 0.0, 0.14, 0.17, 0.085, 0.07, 0.07)
@@ -521,16 +527,16 @@ priv fn hopper(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
     ball(mut dark, -0.065, 0.17, 0.2, 0.03, 0.03, 0.03)
     for i in 0..2 {
         let s = if i == 0 { 1.0 } else { -1.0 }
-        rod(mut dark, 0.05 * s, 0.12, -0.08, 0.16 * s, 0.26, -0.2, 0.02, 0.014)
-        rod(mut dark, 0.16 * s, 0.26, -0.2, 0.18 * s, 0.0, -0.06, 0.012, 0.008)
-        rod(mut dark, 0.05 * s, 0.1, 0.08, 0.14 * s, 0.0, 0.14, 0.011, 0.007)
-        rod(mut dark, 0.05 * s, 0.1, 0.0, 0.15 * s, 0.0, 0.02, 0.011, 0.007)
+        rod(mut dark, 0.05 * s, 0.12, -0.08, 0.16 * s, 0.26 + 0.05 * pose, -0.2, 0.02, 0.014)
+        rod(mut dark, 0.16 * s, 0.26 + 0.05 * pose, -0.2, 0.18 * s, 0.0, -0.06 - 0.05 * pose, 0.012, 0.008)
+        rod(mut dark, 0.05 * s, 0.1, 0.08, 0.14 * s, 0.0, 0.14 + 0.03 * pose * s, 0.011, 0.007)
+        rod(mut dark, 0.05 * s, 0.1, 0.0, 0.15 * s, 0.0, 0.02 - 0.03 * pose * s, 0.011, 0.007)
     }
     put(mut g, mut parts, dark, lin(60.0, 70.0, 30.0), 0.5, 0.0)
 }
 
 /// Honey fungus: a clump of honey-coloured caps on pale stems, with dark threads at its foot.
-priv fn fungus(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
+priv fn fungus(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>, pose: f32) {
     let stems = bloodshot.Mesh3D {}
     rod(mut stems, 0.0, 0.0, 0.0, 0.0, 0.26, 0.02, 0.045, 0.035)
     rod(mut stems, 0.12, 0.0, 0.08, 0.15, 0.17, 0.12, 0.035, 0.028)
@@ -538,9 +544,9 @@ priv fn fungus(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
     rod(mut stems, 0.03, 0.0, -0.14, 0.04, 0.13, -0.18, 0.03, 0.024)
     put(mut g, mut parts, stems, lin(236.0, 222.0, 190.0), 0.7, 0.0)
     let caps = bloodshot.Mesh3D {}
-    ball(mut caps, 0.0, 0.27, 0.02, 0.15, 0.075, 0.15)
-    ball(mut caps, 0.15, 0.18, 0.12, 0.105, 0.055, 0.105)
-    ball(mut caps, -0.16, 0.16, 0.03, 0.1, 0.05, 0.1)
+    ball(mut caps, 0.0, 0.27, 0.02, 0.15 + 0.012 * pose, 0.075 - 0.012 * pose, 0.15 + 0.012 * pose)
+    ball(mut caps, 0.15, 0.18, 0.12, 0.105 - 0.01 * pose, 0.055 + 0.01 * pose, 0.105 - 0.01 * pose)
+    ball(mut caps, -0.16, 0.16, 0.03, 0.1 + 0.01 * pose, 0.05 - 0.008 * pose, 0.1 + 0.01 * pose)
     ball(mut caps, 0.04, 0.14, -0.18, 0.085, 0.045, 0.085)
     put(mut g, mut parts, caps, lin(240.0, 140.0, 40.0), 0.4, 0.0)
     let tops = bloodshot.Mesh3D {}
@@ -554,7 +560,7 @@ priv fn fungus(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
 }
 
 /// A scale insect: nothing to see but its shell, ridged like a small shield.
-priv fn scale(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
+priv fn scale(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>, pose: f32) {
     let shell = bloodshot.Mesh3D {}
     ball(mut shell, 0.0, 0.04, 0.0, 0.21, 0.17, 0.26)
     put(mut g, mut parts, shell, lin(96.0, 106.0, 120.0), 0.35, 0.0)
@@ -566,14 +572,14 @@ priv fn scale(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
     }
     put(mut g, mut parts, ridges, lin(150.0, 160.0, 172.0), 0.4, 0.0)
     let dark = bloodshot.Mesh3D {}
-    legs(mut dark, 0.03, 0.25, -0.1, 0.1, 0.012)
+    legs(mut dark, 0.03, 0.25, -0.1, 0.1, 0.012, pose)
     rod(mut dark, 0.03, 0.06, 0.25, 0.07, 0.1, 0.33, 0.008, 0.004)
     rod(mut dark, -0.03, 0.06, 0.25, -0.07, 0.1, 0.33, 0.008, 0.004)
     put(mut g, mut parts, dark, lin(40.0, 44.0, 52.0), 0.5, 0.0)
 }
 
 /// The termite queen: a small dark head before a swollen, banded body, and a ring of gold spines.
-priv fn queen(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
+priv fn queen(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>, pose: f32) {
     let pale = bloodshot.Mesh3D {}
     ball(mut pale, 0.0, 0.17, -0.14, 0.17, 0.16, 0.25)
     ball(mut pale, 0.0, 0.15, 0.1, 0.1, 0.1, 0.09)
@@ -589,7 +595,7 @@ priv fn queen(mut g: bloodshot.Geometry3D, mut parts: Vec<Part>) {
     ball(mut head, 0.0, 0.15, 0.22, 0.1, 0.09, 0.1)
     rod(mut head, 0.05, 0.12, 0.29, 0.02, 0.1, 0.4, 0.028, 0.005)
     rod(mut head, -0.05, 0.12, 0.29, -0.02, 0.1, 0.4, 0.028, 0.005)
-    legs(mut head, 0.11, 0.24, 0.02, 0.075, 0.016)
+    legs(mut head, 0.11, 0.24, 0.02, 0.075, 0.016, pose)
     put(mut g, mut parts, head, lin(58.0, 50.0, 66.0), 0.35, 0.0)
     let crown = bloodshot.Mesh3D {}
     for i in 0..5 {
@@ -638,34 +644,65 @@ priv fn build_scene(spp: u32) -> bloodshot.Scene<Rig> fails { bloodshot.Error } 
     let from = parts.len()
     tower_black(mut g, mut parts)
     objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 4 })
+    // The Bard standing, then in the two halves of a stride.
     let from = parts.len()
-    bard(mut g, mut parts)
+    bard(mut g, mut parts, 0.0)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 0.92, sides: 4 })
+    let from = parts.len()
+    bard(mut g, mut parts, 1.0)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 0.92, sides: 4 })
+    let from = parts.len()
+    bard(mut g, mut parts, -1.0)
     objs.push(Obj { first: from, count: parts.len() - from, scale: 0.92, sides: 4 })
 
-    // Pests: white, red, blue, yellow, orange, purple, slate, and the queen.
+    // Pests: white, red, blue, yellow, orange, purple, slate, and the queen; each in the two halves of its step or wingbeat.
     let from = parts.len()
-    termite(mut g, mut parts, lin(241.0, 238.0, 230.0))
+    termite(mut g, mut parts, lin(241.0, 238.0, 230.0), 1.0)
     objs.push(Obj { first: from, count: parts.len() - from, scale: 0.95, sides: 4 })
     let from = parts.len()
-    blight(mut g, mut parts)
+    termite(mut g, mut parts, lin(241.0, 238.0, 230.0), -1.0)
     objs.push(Obj { first: from, count: parts.len() - from, scale: 0.95, sides: 4 })
     let from = parts.len()
-    moth(mut g, mut parts, lin(74.0, 169.0, 245.0), lin(225.0, 240.0, 255.0), 0.0)
+    blight(mut g, mut parts, 1.0)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 0.95, sides: 4 })
+    let from = parts.len()
+    blight(mut g, mut parts, -1.0)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 0.95, sides: 4 })
+    let from = parts.len()
+    moth(mut g, mut parts, lin(74.0, 169.0, 245.0), lin(225.0, 240.0, 255.0), 0.0, 1.0)
     objs.push(Obj { first: from, count: parts.len() - from, scale: 1.05, sides: 4 })
     let from = parts.len()
-    hopper(mut g, mut parts)
+    moth(mut g, mut parts, lin(74.0, 169.0, 245.0), lin(225.0, 240.0, 255.0), 0.0, -1.0)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.05, sides: 4 })
+    let from = parts.len()
+    hopper(mut g, mut parts, 1.0)
     objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 4 })
     let from = parts.len()
-    fungus(mut g, mut parts)
+    hopper(mut g, mut parts, -1.0)
     objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 4 })
     let from = parts.len()
-    moth(mut g, mut parts, lin(171.0, 99.0, 218.0), lin(40.0, 30.0, 50.0), 1.0)
+    fungus(mut g, mut parts, 1.0)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 4 })
+    let from = parts.len()
+    fungus(mut g, mut parts, -1.0)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 4 })
+    let from = parts.len()
+    moth(mut g, mut parts, lin(171.0, 99.0, 218.0), lin(40.0, 30.0, 50.0), 1.0, 1.0)
     objs.push(Obj { first: from, count: parts.len() - from, scale: 1.1, sides: 4 })
     let from = parts.len()
-    scale(mut g, mut parts)
+    moth(mut g, mut parts, lin(171.0, 99.0, 218.0), lin(40.0, 30.0, 50.0), 1.0, -1.0)
     objs.push(Obj { first: from, count: parts.len() - from, scale: 1.1, sides: 4 })
     let from = parts.len()
-    queen(mut g, mut parts)
+    scale(mut g, mut parts, 1.0)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.1, sides: 4 })
+    let from = parts.len()
+    scale(mut g, mut parts, -1.0)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.1, sides: 4 })
+    let from = parts.len()
+    queen(mut g, mut parts, 1.0)
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.7, sides: 4 })
+    let from = parts.len()
+    queen(mut g, mut parts, -1.0)
     objs.push(Obj { first: from, count: parts.len() - from, scale: 1.7, sides: 4 })
 
     let from = parts.len()
