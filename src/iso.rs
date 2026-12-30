@@ -105,6 +105,8 @@ impl Camera {
 thread_local! {
     /// Where each pest was when last drawn, and the way it was heading.
     static WALKS: std::cell::RefCell<Vec<(f32, f32, u8)>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// Where the Bard was when last drawn, and the way he was heading.
+    static BARD: std::cell::Cell<(f32, f32, u8)> = const { std::cell::Cell::new((0.0, 0.0, 0)) };
     static CAMERA: std::cell::Cell<Camera> = std::cell::Cell::new(Camera::default());
 }
 
@@ -121,7 +123,8 @@ enum Sprite {
     Tile,
     Block,
     Tower(Family),
-    Bard,
+    /// The Bard, and the way he is heading (see `heading`).
+    Bard(u8),
     /// A pest, and the way it is heading (see `heading`).
     Pest(Kind, u8),
     Crescendo,
@@ -136,7 +139,7 @@ impl Sprite {
             Sprite::Tile => 0,
             Sprite::Block => 1,
             Sprite::Tower(f) => 2 + 4 * (f as usize) + side,
-            Sprite::Bard => 30 + side,
+            Sprite::Bard(_) => 30 + side,
             Sprite::Pest(k, _) => 34 + side + 4 * match k {
                 Kind::White => 0,
                 Kind::Red => 1,
@@ -153,7 +156,10 @@ impl Sprite {
 
     /// The same for the eye where it is now: a model shows the side that is turned to it.
     fn index(self) -> usize {
-        let facing = if let Sprite::Pest(_, facing) = self { facing } else { 0 };
+        let facing = match self {
+            Sprite::Pest(_, facing) | Sprite::Bard(facing) => facing,
+            _ => 0,
+        };
         self.place(facing + camera().turn)
     }
 }
@@ -235,6 +241,31 @@ pub fn pick(px: f32, py: f32, raised: impl Fn(usize, usize) -> bool) -> Option<(
 pub fn pick_drawn(px: f32, py: f32) -> Option<(f32, f32)> {
     let (px, py) = camera().see((px, py));
     RAISED.with_borrow(|r| pick(px, py, |x, y| r.get(y * GRID_W + x).copied().unwrap_or(false)))
+}
+
+/// How wide the shadow under a model is, in squares; nothing for the ground and the shapes.
+fn shadow(s: Sprite) -> f32 {
+    match s {
+        Sprite::Tile | Sprite::Block => 0.0,
+        Sprite::Tower(_) => 0.52,
+        Sprite::Crescendo => 0.58,
+        Sprite::Bard(_) => 0.34,
+        Sprite::Pest(Kind::Boss, _) => 0.6,
+        Sprite::Pest(..) => 0.3,
+    }
+}
+
+/// How far a walker is off the ground in its step, in squares. It comes from where it is,
+/// so one that stands still does not bob. Moths fly, and so ride higher.
+fn step(s: Sprite, at: (f32, f32)) -> f32 {
+    let beat = ((at.0 + at.1) * 9.0).sin().abs();
+    match s {
+        Sprite::Pest(Kind::Blue | Kind::Purple, _) => 0.12 + 0.08 * beat,
+        Sprite::Pest(Kind::Orange | Kind::Red, _) => 0.0,
+        Sprite::Pest(Kind::Yellow, _) => 0.1 * beat,
+        Sprite::Pest(..) | Sprite::Bard(_) => 0.03 * beat,
+        _ => 0.0,
+    }
 }
 
 fn sprite(ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, s: Sprite, (x, y): (f32, f32), up: f32) {
@@ -437,7 +468,15 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement) 
     let slide = if moving { render::swing(g, g.grid.on_line(g.grid.other_bard).0, g.grid.on_line(g.grid.bard).0) } else { 0.0 };
     let (bard, hop) = on_the_way(bard, slide);
     let height = height + hop;
-    things.push((depth(bard), Sprite::Bard, bard, height, 1.0));
+    // He looks where he walks, and goes on looking there when he stops.
+    let facing = BARD.with(|was| {
+        let (x, y, old) = was.get();
+        let near = (bard.0 - x).abs() + (bard.1 - y).abs() < 1.0;
+        let facing = heading((x, y), bard).filter(|_| near).unwrap_or(if near { old } else { 0 });
+        was.set((bard.0, bard.1, facing));
+        facing
+    });
+    things.push((depth(bard), Sprite::Bard(facing), bard, height, 1.0));
     if let Some(c) = &g.crescendo {
         let at = (c.cell.0 as f32 + 0.5, c.cell.1 as f32 + 0.5);
         things.push((depth(at) + 0.01, Sprite::Crescendo, at, BLOCK, 1.0));
@@ -469,7 +508,14 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement) 
     things.sort_by(|a, b| a.0.total_cmp(&b.0));
     for (_, s, at, up, alpha) in things {
         ctx.set_global_alpha(alpha);
-        sprite(ctx, sheet, s, at, up);
+        // The light is at the picture's upper left, so the shadow lies a little to the right.
+        let wide = shadow(s);
+        if wide > 0.0 {
+            ground_circle(ctx, (at.0 + 0.06, at.1 - 0.06), up, wide);
+            ctx.set_fill_style_str("rgba(0, 0, 0, 0.3)");
+            ctx.fill();
+        }
+        sprite(ctx, sheet, s, at, up + step(s, at));
     }
     ctx.set_global_alpha(1.0);
     // Markers on shapes show where no tower stands on them.
@@ -631,7 +677,7 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         let kinds = crate::creep::DEFS.iter().map(|d| Sprite::Pest(d.kind, 0));
         let towers = crate::tower::ALL_FAMILIES.into_iter().map(Sprite::Tower);
-        for s in [Sprite::Tile, Sprite::Block, Sprite::Bard, Sprite::Crescendo].into_iter().chain(kinds).chain(towers) {
+        for s in [Sprite::Tile, Sprite::Block, Sprite::Bard(0), Sprite::Crescendo].into_iter().chain(kinds).chain(towers) {
             // The ground and the shapes look the same from every side; the rest has four.
             let sides = if matches!(s, Sprite::Tile | Sprite::Block) { 1 } else { 4 };
             for side in 0..sides {
