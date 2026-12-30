@@ -2185,7 +2185,11 @@ impl Component for App {
                 {research.unwrap_or_default()}
                 {book.unwrap_or_default()}
                 <div class="main">
-                <div class={classes!("board", self.ui.iso.get().then_some("iso-on"))}>
+                <div class={classes!("board", self.ui.iso.get().then(|| {
+                    // A menu opens on the side of the board where its owner is not.
+                    let owner = if self.ui.menu.get() { Some(g.grid.bard) } else { g.selected_tower.and_then(|i| g.towers[i].as_ref()).map(|t| t.cell) };
+                    if owner.is_some_and(|c| iso::shown_at(c).0 <= 0.5) { "iso-on menu-right" } else { "iso-on menu-left" }
+                }))}>
                 <canvas
                     ref={self.canvas.clone()}
                     class={(g.over == Some(false)).then_some("faded")}

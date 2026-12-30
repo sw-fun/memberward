@@ -244,14 +244,16 @@ footer .sep { opacity: 0.6; }
   .finger .research .slot.picked .tip { position: fixed; z-index: 60; top: auto; bottom: 8px; left: 8px; right: auto; transform: none; max-width: min(420px, 90vw); }
 }
 /* The trial isometric view, in the board's place. What is laid over squares of the flat board
-   (glows, a tower's menu) has no place on it yet: glows are left out, menus go under the board. */
+   (glows, a tower's menu) has no place on it yet: glows are left out, menus go to the side away from their owner. */
 .iso { touch-action: manipulation; }
-.iso-pad { position: absolute; z-index: 4; right: 6px; top: 6px; display: grid; grid-template-columns: repeat(3, 34px); gap: 3px; opacity: 0.85; }
+.iso-pad { position: absolute; z-index: 4; right: 6px; bottom: 6px; display: grid; grid-template-columns: repeat(3, 34px); gap: 3px; opacity: 0.85; }
 .iso-pad .btn { width: 34px; height: 34px; padding: 0; font-size: 15px; }
 .board.iso-on > canvas:not(.iso), .board.iso-on .glow { display: none; }
 .board.iso-on .tower-menu, .board.iso-on .bard-menu {
-  left: 0 !important; right: auto !important; top: calc(100% + 6px) !important; bottom: auto !important; transform: none !important;
+  top: 4px !important; bottom: auto !important; transform: none !important;
 }
+.board.iso-on.menu-left .tower-menu, .board.iso-on.menu-left .bard-menu { left: 4px !important; right: auto !important; }
+.board.iso-on.menu-right .tower-menu, .board.iso-on.menu-right .bard-menu { right: 4px !important; left: auto !important; }
 /* The Grimoire */
 .grimoire { font-size: 14px; line-height: 1.4; }
 .grimoire .tabs { margin: 8px 0 2px; }

@@ -13,7 +13,7 @@ use web_sys::{CanvasRenderingContext2d, HtmlImageElement};
 pub const SHEET: &str = "art/iso/sprites.png";
 /// The canvas.
 pub const WIDTH: f32 = 1040.0;
-pub const HEIGHT: f32 = 640.0;
+pub const HEIGHT: f32 = 1040.0;
 
 // The sheet, as scripts/iso-sprites.py packs it.
 const CELL: (f32, f32) = (144.0, 256.0);
@@ -27,7 +27,7 @@ const SHEET_UP: f32 = 78.384;
 const TILE: f32 = 48.0;
 const SCALE: f32 = TILE / SHEET_TILE;
 /// Where the board's far corner is.
-const ORIGIN: (f32, f32) = (WIDTH / 2.0, 104.0);
+const ORIGIN: (f32, f32) = (WIDTH / 2.0, 290.0);
 /// How high a shape stands, in squares.
 const BLOCK: f32 = 0.5;
 
@@ -172,6 +172,29 @@ fn sprite(ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, s: Sprite, (
     );
 }
 
+/// A circle on the ground, which is an ellipse from here. `r` is in squares.
+fn ground_circle(ctx: &CanvasRenderingContext2d, (x, y): (f32, f32), up: f32, r: f32) {
+    let (px, py) = project(x, y, up);
+    let wide = r * TILE / std::f32::consts::SQRT_2;
+    ctx.begin_path();
+    let _ = ctx.ellipse(px.into(), py.into(), wide.into(), (wide / 2.0).into(), 0.0, 0.0, std::f64::consts::TAU);
+}
+
+fn label(ctx: &CanvasRenderingContext2d, s: &str, (x, y): (f32, f32), up: f32, px: f32, colour: &str) {
+    let (sx, sy) = project(x, y, up);
+    ctx.set_font(&format!("bold {px}px sans-serif"));
+    ctx.set_text_align("center");
+    ctx.set_text_baseline("middle");
+    ctx.set_fill_style_str(colour);
+    let _ = ctx.fill_text(s, sx.into(), sy.into());
+}
+
+/// Where a square of the board is on the canvas as it is shown now, as parts of its width and height.
+pub fn shown_at(cell: (usize, usize)) -> (f32, f32) {
+    let (x, y) = camera().show(project(cell.0 as f32 + 0.5, cell.1 as f32 + 0.5, BLOCK));
+    (x / WIDTH, y / HEIGHT)
+}
+
 /// The outline of a square, for marking it.
 fn diamond(ctx: &CanvasRenderingContext2d, x: usize, y: usize, up: f32) {
     let (x, y) = (x as f32, y as f32);
@@ -212,6 +235,47 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement) 
         r.extend((0..GRID_W * GRID_H).map(|i| raised(i % GRID_W, i / GRID_W)));
     });
     let top = |x: usize, y: usize| if raised(x, y) { BLOCK } else { 0.0 };
+    let middle = |x: usize, y: usize| (x as f32 + 0.5, y as f32 + 0.5);
+    // A marker: its colour on the square, and its letter if it has one.
+    let marker = |x: usize, y: usize| {
+        let Some(b) = g.boosts_at(x, y).into_iter().next() else { return };
+        diamond(ctx, x, y, top(x, y));
+        ctx.set_global_alpha(0.8);
+        ctx.set_fill_style_str(b.color());
+        ctx.fill();
+        ctx.set_global_alpha(1.0);
+        ctx.set_stroke_style_str("#14100e");
+        ctx.set_line_width(1.0);
+        ctx.stroke();
+        let letter = b.letter();
+        label(ctx, if letter.len() == 1 { letter } else { "◆" }, middle(x, y), top(x, y), 11.0, "#14100e");
+    };
+    for y in 0..GRID_H {
+        for x in 0..GRID_W {
+            if !raised(x, y) {
+                marker(x, y);
+            }
+        }
+    }
+    if let Some(t) = g.selected_tower.and_then(|i| g.towers[i].as_ref()) {
+        ground_circle(ctx, middle(t.cell.0, t.cell.1), 0.0, g.tower_stats(t).range);
+        ctx.set_fill_style_str("rgba(255, 255, 255, 0.10)");
+        ctx.fill();
+        ctx.set_stroke_style_str("rgba(255, 255, 255, 0.55)");
+        ctx.set_line_width(1.5);
+        ctx.stroke();
+    }
+    if let Some((x, y)) = g.goal {
+        diamond(ctx, x, y, 0.0);
+        ctx.set_stroke_style_str("#ffd54f");
+        ctx.set_line_width(2.5);
+        ctx.stroke();
+    }
+    for c in g.creeps.iter().flatten().filter(|c| c.elite) {
+        ground_circle(ctx, (c.x, c.y), 0.0, c.kind.radius() + 0.12);
+        ctx.set_fill_style_str("#ffd54f");
+        ctx.fill();
+    }
     // The rest from the far corner to the near one, so that what is nearer covers what is behind it.
     let mut things: Vec<(f32, Sprite, (f32, f32), f32, f64)> = Vec::new();
     for piece in &g.grid.pieces {
@@ -247,6 +311,37 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement) 
         sprite(ctx, sheet, s, at, up);
     }
     ctx.set_global_alpha(1.0);
+    // Markers on shapes show where no tower stands on them.
+    for y in 0..GRID_H {
+        for x in 0..GRID_W {
+            if raised(x, y) && g.grid.get(x, y).is_some_and(|c| c.tower.is_none()) {
+                marker(x, y);
+            }
+        }
+    }
+    for t in g.towers.iter().flatten().filter(|t| g.in_tune(t)) {
+        let bob = (g.time * 4.0 + t.cell.0 as f32).sin() * 0.06;
+        label(ctx, "♪", middle(t.cell.0, t.cell.1), BLOCK + 1.3 + bob, 15.0, "#ffffff");
+    }
+    for c in g.creeps.iter().flatten() {
+        let (px, py) = project(c.x, c.y, c.kind.radius() * 2.0 + 0.25);
+        let wide = c.kind.radius() * 62.0;
+        ctx.set_fill_style_str("rgba(0, 0, 0, 0.6)");
+        ctx.fill_rect((px - wide / 2.0).into(), py.into(), wide.into(), 3.0);
+        ctx.set_fill_style_str("#66bb6a");
+        ctx.fill_rect((px - wide / 2.0).into(), py.into(), (wide * (c.hp / c.max_hp).clamp(0.0, 1.0)).into(), 3.0);
+    }
+    for p in &g.projs {
+        let (px, py) = project(p.x, p.y, 0.6);
+        ctx.begin_path();
+        let _ = ctx.arc(px.into(), py.into(), 3.0, 0.0, std::f64::consts::TAU);
+        ctx.set_fill_style_str(p.color());
+        ctx.fill();
+    }
+    for f in &g.floats {
+        let age = (f.until - g.time).max(0.0);
+        label(ctx, &f.text, (f.x, f.y), 0.9 + (1.0 - age) * 0.8, 12.0, f.color);
+    }
     // Marks lie on top, so that a tower in front does not hide the square it is asked for.
     let fits = g.ghost_valid();
     for &(x, y) in &held {
