@@ -254,37 +254,36 @@ fn mote(i: usize, time: f32) -> (f32, f32) {
     (rise, sway)
 }
 
-/// A glow in the colour the Bard sings in, and motes rising from it, over his head. It is
-/// drawn over everything on the board, so that he is found behind a tower.
+/// Smoke in the colour the Bard sings in, rising from his crown: the colour of the towers
+/// that are in tune, black among them. It is drawn over everything on the board, so that he
+/// is found behind a tower, and each puff has a line round it that tells it from the ground.
 fn aura(ctx: &CanvasRenderingContext2d, g: &Game, bard: (f32, f32), height: f32) {
     const HEAD: f32 = 1.3;
-    // The black family shows as a pale violet: black gives no light.
-    let colour = g.tune.now.ink(g.tune.now.color());
+    let now = g.tune.now;
+    // The middle shade of the family, which is nearest to its tower.
+    let (colour, edge) = (now.shades()[2].1, now.edge());
     let (px, py) = project(bard.0, bard.1, height + HEAD);
     let (px, py) = (f64::from(px), f64::from(py));
-    let pulse = 1.0 + 0.12 * f64::from((g.time * 2.5).sin());
+    // The oldest puffs are drawn first: the young ones, low and dense, lie over them.
+    let mut puffs: Vec<(f32, f32)> = (0..MOTES).map(|i| mote(i, g.time)).collect();
+    puffs.sort_by(|a, b| b.0.total_cmp(&a.0));
     ctx.save();
-    ctx.set_global_composite_operation("lighter").ok();
-    let wide = f64::from(TILE) * 0.55 * pulse;
-    if let Ok(glow) = ctx.create_radial_gradient(px, py, 0.0, px, py, wide) {
-        let _ = glow.add_color_stop(0.0, colour);
-        let _ = glow.add_color_stop(1.0, "rgba(0, 0, 0, 0)");
-        ctx.set_global_alpha(0.55);
-        ctx.set_fill_style_canvas_gradient(&glow);
-        ctx.begin_path();
-        let _ = ctx.arc(px, py, wide, 0.0, std::f64::consts::TAU);
-        ctx.fill();
-    }
-    ctx.set_fill_style_str(colour);
-    for i in 0..MOTES {
-        let (rise, sway) = mote(i, g.time);
-        // Sideways is along the picture, whichever way the board is turned.
-        let x = px + f64::from(sway * TILE * 0.7);
-        let y = py - f64::from(rise * 0.95 * SHEET_UP * SCALE);
-        ctx.set_global_alpha(f64::from(1.0 - rise).powf(0.7));
-        ctx.begin_path();
-        let _ = ctx.arc(x, y, 0.8 + 2.2 * f64::from(1.0 - rise), 0.0, std::f64::consts::TAU);
-        ctx.fill();
+    // First the line round the whole plume, then the smoke itself: a ring round every puff
+    // would make it a string of beads.
+    for line in [true, false] {
+        ctx.set_fill_style_str(if line { edge } else { colour });
+        for &(rise, sway) in &puffs {
+            // Sideways is along the picture, whichever way the board is turned.
+            let x = px + f64::from(sway * TILE * 0.7);
+            let y = py - f64::from(rise * 1.1 * SHEET_UP * SCALE);
+            // A puff swells as it rises and thins out at the end.
+            let r = 2.5 + 6.5 * f64::from(rise) + if line { 1.2 } else { 0.0 };
+            let thin = 1.0 - rise * rise;
+            ctx.set_global_alpha(f64::from(if line { 0.8 * thin } else { 0.4 + 0.6 * thin }));
+            ctx.begin_path();
+            let _ = ctx.arc(x, y, r, 0.0, std::f64::consts::TAU);
+            ctx.fill();
+        }
     }
     ctx.restore();
 }
