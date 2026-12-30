@@ -185,7 +185,8 @@ board is still where the game starts.
   zoom (so does the mouse wheel), `0` goes home, and `Q` and `E` go round the board an eighth of a turn at a time.
 - **The Bard** has smoke rising from its crown in the colour of the towers that are in tune, so it is found behind a
   tower. In the last seconds before the colour changes, the next colour climbs the smoke.
-- **Not there yet**: a phone held sideways has little room for it.
+- **Room**: in a desktop window the board fills everything but a narrow list on the right. On a phone, drag a finger to
+  look around and pinch to zoom; the list shows one part at a time, and `☰` holds the lesser buttons of the top bar.
 
 The models are written as code in `iso/sprites.blood` and rendered ahead of time into one picture,
 `art/iso/sprites.png`, which is fetched the first time the view is opened. Rebuilding it needs a checkout of the

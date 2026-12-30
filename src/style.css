@@ -259,7 +259,13 @@ footer .sep { opacity: 0.6; }
 /* The trial isometric view, in the board's place. A tower's menu has no square to stand beside on it, and
    would hide the board: it lies over the list beside the board, or under the board on an upright phone. The Bard's
    small menu goes to the board's corner away from him. */
-.iso { touch-action: manipulation; }
+.board.iso-on { touch-action: none; }
+/* The top bar's lesser buttons. Only a small screen with the isometric board folds them behind ☰. */
+.more { display: contents; }
+.burger { display: none; }
+/* The list's parts. Only a small screen beside the isometric board shows one at a time. */
+.tab { display: contents; }
+.tabs, .tab > .none { display: none; }
 .iso-pad { position: absolute; z-index: 4; right: 6px; bottom: 6px; display: grid; grid-template-columns: repeat(3, 34px); gap: 3px; opacity: 0.85; }
 .iso-pad .btn { width: 34px; height: 34px; padding: 0; font-size: 15px; }
 .board.iso-on > canvas:not(.iso), .board.iso-on .glow { display: none; }
@@ -273,11 +279,62 @@ footer .sep { opacity: 0.6; }
 .board.iso-on .bard-menu { top: 4px !important; bottom: auto !important; transform: none !important; }
 .board.iso-on.menu-left .bard-menu { left: 4px !important; right: auto !important; }
 .board.iso-on.menu-right .bard-menu { right: 4px !important; left: auto !important; }
-@media (min-width: 901px) and (min-height: 501px), (min-width: 801px) and (orientation: portrait) {
+@media (min-width: 801px) and (max-width: 900px) and (orientation: portrait) {
   .board.iso-on .tower-menu { left: calc(100% + 8px) !important; right: auto !important; top: 0; bottom: auto; margin: 0; transform: none; }
 }
 @media (max-width: 800px) and (orientation: portrait) {
   .board.iso-on .tower-menu { left: 0 !important; right: 0 !important; top: calc(100% + 4px); bottom: auto; margin: 0 auto; transform: none; }
+}
+/* On a desktop window the isometric board fills all the room there is, edge to edge, and the list beside it is narrow. */
+@media (min-width: 901px) and (min-height: 501px) {
+  .game:has(.board.iso-on) { --side: 232px; }
+  .game:has(.board.iso-on) .main { gap: 4px; justify-content: flex-start; }
+  .board.iso-on canvas.iso { width: calc(100vw - var(--side) - 12px); height: calc(100vh - var(--hud) - var(--foot) - 4px); }
+  .game:has(.board.iso-on) .side .grid2 { grid-template-columns: 1fr; }
+  .game:has(.board.iso-on) .side { font-size: 12px; gap: 4px; }
+  .game:has(.board.iso-on) .side .offer { flex-wrap: wrap; }
+  .game:has(.board.iso-on) .side .offer .preview { width: 56px; height: 56px; }
+  .game:has(.board.iso-on) .side .offer-info { flex: 1 1 100px; min-width: 0; }
+  .game:has(.board.iso-on) .side .offer .turn { margin: 0 auto; flex-direction: row; gap: 8px; }
+  /* A tower's menu takes the board's corner away from the tower: there is room for it now. */
+  .board.iso-on .tower-menu { top: 4px; bottom: auto; margin: 0; transform: none; }
+  .board.iso-on.menu-left .tower-menu { left: 4px !important; right: auto !important; }
+  .board.iso-on.menu-right .tower-menu { right: 4px !important; left: auto !important; }
+}
+/* On a phone the isometric board takes most of the screen and is looked around with the fingers; the list
+   is under it (or beside it, held sideways) and shows one part at a time. */
+@media (max-width: 900px), (max-height: 500px) {
+  .game:has(.board.iso-on) .tabs { display: flex; gap: 3px; position: sticky; top: 0; z-index: 3; background: #14100e; padding: 2px 0; }
+  .game:has(.board.iso-on) .tabs .btn { flex: 1; padding: 7px 2px; font-size: 12px; }
+  .game:has(.board.iso-on) .tab > .none { display: block; opacity: 0.6; padding: 6px; }
+  .game:has(.board.iso-on) .side.tab-0 > .tab:not(.t0), .game:has(.board.iso-on) .side.tab-1 > .tab:not(.t1),
+  .game:has(.board.iso-on) .side.tab-2 > .tab:not(.t2), .game:has(.board.iso-on) .side.tab-3 > .tab:not(.t3),
+  .game:has(.board.iso-on) .side.tab-4 > .tab:not(.t4) { display: none; }
+  .game:has(.board.iso-on) .side > .hint { display: none; }
+  .game:has(.board.iso-on) .burger { display: inline-block; }
+  .game:has(.board.iso-on) .hud { position: relative; }
+  .game:has(.board.iso-on) .more { display: none; }
+  .game:has(.board.iso-on) .more.open {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; position: absolute; z-index: 20; right: 4px; top: 100%;
+    max-width: calc(100vw - 8px); box-sizing: border-box; padding: 8px; background: #1c1613; border: 1px solid #5a4632; border-radius: 6px; box-shadow: 0 4px 12px #000;
+  }
+  .game:has(.board.iso-on) .more .level { display: inline-flex !important; align-items: center; gap: 6px; white-space: nowrap; }
+  /* Fingers pan and pinch: the pad keeps only going home and going round. */
+  .finger .iso-pad { grid-template-columns: repeat(3, 34px); }
+  .finger .iso-pad .btn:nth-child(-n+4), .finger .iso-pad .btn:nth-child(6), .finger .iso-pad .btn:nth-child(8) { display: none; }
+}
+@media (max-width: 800px) and (orientation: portrait) {
+  .game:has(.board.iso-on) .main { gap: 2px; }
+  .board.iso-on canvas.iso { width: calc(100vw - 4px); height: max(240px, 100dvh - 304px); }
+  .game:has(.board.iso-on) .side { width: calc(100vw - 8px); max-height: 244px; overflow-y: auto; }
+}
+@media (max-width: 900px) and (orientation: landscape), (max-height: 500px) and (orientation: landscape) {
+  .game:has(.board.iso-on) { --side: 236px; }
+  .game:has(.board.iso-on) .main { gap: 4px; justify-content: flex-start; }
+  .board.iso-on canvas.iso { width: calc(100vw - var(--side) - 12px); height: calc(100dvh - var(--hud) - 6px); }
+  .game:has(.board.iso-on) .side { max-height: calc(100dvh - var(--hud) - 4px); font-size: 12px; }
+  .game:has(.board.iso-on) .side .grid2 { grid-template-columns: 1fr; }
+  .game:has(.board.iso-on) .side .offer { flex-wrap: wrap; }
 }
 /* The Grimoire */
 .grimoire { font-size: 14px; line-height: 1.4; }

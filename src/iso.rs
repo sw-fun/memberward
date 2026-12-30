@@ -64,25 +64,31 @@ pub const MAX_ZOOM: f32 = 4.0;
 impl Default for Camera {
     /// A little closer than the whole board, on the Bard's first place.
     fn default() -> Self {
-        Camera { zoom: 1.6, at: place(GRID_W as f32 / 2.0, GRID_H as f32 / 2.0, 0.0, 0.0), turn: 0, angle: 0.0 }.kept()
+        // As close as shows the whole board on a wide canvas, and never further than the square one had it.
+        let (w, h) = view();
+        Camera { zoom: (w / WIDTH).min(h / 650.0).clamp(1.6, MAX_ZOOM), at: place(GRID_W as f32 / 2.0, GRID_H as f32 / 2.0, 0.0, 0.0), turn: 0, angle: 0.0 }.kept()
     }
 }
 
 impl Camera {
     /// Where a point of the whole picture is on the canvas.
     pub fn show(self, (x, y): (f32, f32)) -> (f32, f32) {
-        ((x - self.at.0) * self.zoom + WIDTH / 2.0, (y - self.at.1) * self.zoom + HEIGHT / 2.0)
+        let (w, h) = view();
+        ((x - self.at.0) * self.zoom + w / 2.0, (y - self.at.1) * self.zoom + h / 2.0)
     }
 
     /// The point of the whole picture that is at a point of the canvas.
     pub fn see(self, (x, y): (f32, f32)) -> (f32, f32) {
-        ((x - WIDTH / 2.0) / self.zoom + self.at.0, (y - HEIGHT / 2.0) / self.zoom + self.at.1)
+        let (w, h) = view();
+        ((x - w / 2.0) / self.zoom + self.at.0, (y - h / 2.0) / self.zoom + self.at.1)
     }
 
     /// Never closer or further than allowed, and never past the picture's edges.
     fn kept(self) -> Camera {
         let zoom = self.zoom.clamp(MIN_ZOOM, MAX_ZOOM);
-        let (half_w, half_h) = (WIDTH / 2.0 / zoom, HEIGHT / 2.0 / zoom);
+        let (w, h) = view();
+        // A canvas wider than the picture has it in the middle.
+        let (half_w, half_h) = ((w / 2.0 / zoom).min(WIDTH / 2.0), (h / 2.0 / zoom).min(HEIGHT / 2.0));
         Camera { zoom, at: (self.at.0.clamp(half_w, WIDTH - half_w), self.at.1.clamp(half_h, HEIGHT - half_h)), ..self }
     }
 
@@ -90,7 +96,8 @@ impl Camera {
     pub fn zoomed(self, by: f32, about: (f32, f32)) -> Camera {
         let held = self.see(about);
         let zoom = (self.zoom * by).clamp(MIN_ZOOM, MAX_ZOOM);
-        let at = (held.0 - (about.0 - WIDTH / 2.0) / zoom, held.1 - (about.1 - HEIGHT / 2.0) / zoom);
+        let (w, h) = view();
+        let at = (held.0 - (about.0 - w / 2.0) / zoom, held.1 - (about.1 - h / 2.0) / zoom);
         Camera { zoom, at, ..self }.kept()
     }
 
@@ -146,6 +153,29 @@ thread_local! {
     /// Where the Bard was when last drawn, and the way he was heading.
     static BARD: std::cell::Cell<(f32, f32, u8)> = const { std::cell::Cell::new((0.0, 0.0, 0)) };
     static CAMERA: std::cell::Cell<Camera> = std::cell::Cell::new(Camera::default());
+    /// The canvas's size, in the picture's units at zoom 1.
+    static VIEW: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((WIDTH, HEIGHT)) };
+}
+
+/// The canvas's size, in the picture's units at zoom 1.
+pub fn view() -> (f32, f32) {
+    VIEW.with(|v| v.get())
+}
+
+/// The canvas's size for a shown size in CSS pixels. A small canvas shows what the
+/// square one always did; a large one shows more of the picture, not a larger one.
+pub fn view_for(shown: (f32, f32)) -> (f32, f32) {
+    let per = (WIDTH / shown.0.min(shown.1).max(1.0)).max(WIDTH / 714.0);
+    (shown.0 * per, shown.1 * per)
+}
+
+pub fn set_view(to: (f32, f32)) {
+    if to != view() && to.0 > 0.0 && to.1 > 0.0 {
+        // An eye that was at the start stays at the start, which the canvas's shape decides.
+        let (was, home) = (camera(), Camera::default());
+        VIEW.with(|v| v.set(to));
+        set_camera(if (was.zoom, was.at) == (home.zoom, home.at) { Camera { turn: was.turn, angle: was.angle, ..Camera::default() } } else { was.kept() });
+    }
 }
 
 pub fn camera() -> Camera {
@@ -443,7 +473,8 @@ fn label(ctx: &CanvasRenderingContext2d, s: &str, (x, y): (f32, f32), up: f32, p
 /// Where a square of the board is on the canvas as it is shown now, as parts of its width and height.
 pub fn shown_at(cell: (usize, usize)) -> (f32, f32) {
     let (x, y) = camera().show(project(cell.0 as f32 + 0.5, cell.1 as f32 + 0.5, BLOCK));
-    (x / WIDTH, y / HEIGHT)
+    let (w, h) = view();
+    (x / w, y / h)
 }
 
 /// The outline of a square, for marking it.
@@ -462,7 +493,8 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, 
     // The eye glides to where it was sent.
     set_camera(camera().stepped());
     ctx.set_fill_style_str("#12100e");
-    ctx.fill_rect(0.0, 0.0, WIDTH.into(), HEIGHT.into());
+    let (w, h) = view();
+    ctx.fill_rect(0.0, 0.0, w.into(), h.into());
     if !sheet.complete() || sheet.natural_width() == 0 {
         return;
     }
