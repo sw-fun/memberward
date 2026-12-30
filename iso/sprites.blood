@@ -1,0 +1,153 @@
+/// Isometric sprites for The Bard Dimensional. Each frame is one object, seen from a fixed corner
+/// through a very long lens (as good as orthographic): even frames are the lit picture on black,
+/// odd frames the same object glowing white, which becomes the picture's transparency.
+/// The object's foot is at the origin; scripts/iso-sprites.py cuts the frames into a sheet.
+namespace bloodshot.sprites
+
+priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+
+/// sRGB 0..1 to linear albedo.
+priv fn lin(r: f32, g: f32, b: f32) -> bloodshot.V3 {
+    v(std.f32.pow(r / 255.0, 2.2), std.f32.pow(g / 255.0, 2.2), std.f32.pow(b / 255.0, 2.2))
+}
+
+/// World units across the picture's height, and how far up the picture's middle looks.
+/// One unit is the side of a square of the board. Keep in step with scripts/iso-sprites.py.
+priv const VIEW_H: f32 = 4.2426407
+priv const AIM_Y: f32 = 1.2247449
+priv const FAR: f32 = 400.0
+priv const ELEVATION: f32 = 0.5235988
+
+@derive(Copy)
+priv struct Obj { mesh: u64, scale: f32, lift: f32, col: bloodshot.V3, rough: f32 }
+
+pub struct Rig {
+    priv meshes: Vec<bloodshot.MeshId> = []
+    priv objs: Vec<Obj> = []
+    priv panel: bloodshot.MeshId = bloodshot.MeshId { index: 0u32 }
+    priv spp: u32 = 64u32
+}
+
+priv fn camera() -> bloodshot.Camera3D {
+    let a = 0.7853982
+    let target = v(0.0, AIM_Y, 0.0)
+    let dir = v(std.f32.cos(ELEVATION) * std.f32.sin(a), std.f32.sin(ELEVATION), std.f32.cos(ELEVATION) * std.f32.cos(a))
+    let eye = target.add(dir.mul(FAR))
+    let fov = 2.0 * std.f32.atan(VIEW_H * 0.5 / FAR) * 57.29578
+    bloodshot.Camera3D { eye, target, fov_y_deg: fov, focus_distance: FAR }
+}
+
+impl bloodshot.Painter for Rig {
+    fn draw(r: Rig, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut view: ui.View<bloodshot.PreviewMsg>) {
+        view.stack("sprites", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut _v => () }
+        let frame = (bloodshot.secs(sample.t_ns) * 30.0 + 0.5).to_u64()
+        let i = std.num.min<u64>(frame / 2, r.objs.len() - 1)
+        let mask = frame % 2 == 1
+        let o = r.objs[i]
+        stage.scene3d.begin(camera(), bloodshot.Trace3D {
+            sample_key: .Some(7u64), spp: r.spp, bounces: 4u32, denoise_passes: 1u32, exposure: 1.0
+            ..bloodshot.Trace3D {}
+        })
+        let up = v(0.0, 1.0, 0.0)
+        let c = v(0.0, 0.6, 0.0)
+        if !mask {
+            // Key from the upper left of the picture, a cool fill from the right, and one from above.
+            stage.scene3d.area_light(r.panel, v(6.0, 7.0, -2.0), c, up, 5.0, 5.0, v(1.0, 0.96, 0.9).mul(900.0))
+            stage.scene3d.area_light(r.panel, v(-2.0, 3.0, 7.0), c, up, 6.0, 5.0, v(0.8, 0.88, 1.0).mul(420.0))
+            stage.scene3d.area_light(r.panel, v(0.5, 9.0, 0.5), c, v(1.0, 0.0, 0.0), 6.0, 6.0, v(1.0, 1.0, 1.0).mul(500.0))
+        }
+        let mat = if mask {
+            bloodshot.Material3D { albedo: v(0.0, 0.0, 0.0), roughness: 1.0, emission: v(1.0, 1.0, 1.0) }
+        } else {
+            bloodshot.Material3D { albedo: o.col, roughness: o.rough }
+        }
+        stage.scene3d.instance(r.meshes[o.mesh], bloodshot.Transform3D.at(v(0.0, o.lift, 0.0)).scaled(o.scale, o.scale, o.scale), mat)
+        stage.set_cinema_grade(bloodshot.gpu.CinemaGrade.studio_neutral())
+    }
+}
+
+priv fn lathe(points: [f32]) -> bloodshot.Mesh3D {
+    let prof: Vec<bloodshot.Profile3D> = []
+    let i: u64 = 0
+    while i + 1 < points.len { prof.push(bloodshot.profile3d(points[i], points[i + 1])); i += 2 }
+    bloodshot.Mesh3D.lathe(prof.view_of(), 48)
+}
+
+priv fn build_scene(spp: u32) -> bloodshot.Scene<Rig> fails { bloodshot.Error } {
+    let g = bloodshot.Geometry3D {}
+    let meshes: Vec<bloodshot.MeshId> = []
+    // 0: a square of ground, its top at 0.
+    let tile = bloodshot.Mesh3D {}
+    tile.push_box(v(-0.47, -0.12, -0.47), v(0.47, 0.0, 0.47), 1.0)
+    meshes.push(g.add(tile))
+    // 1: one square of a shape, half a unit high.
+    let block = bloodshot.Mesh3D {}
+    block.push_box(v(-0.5, 0.0, -0.5), v(0.5, 0.5, 0.5), 1.0)
+    meshes.push(g.add(block))
+    // 2: a tower. 3: the Bard. 4: a pest.
+    let cylinder: Vec<f32> = [0.0, 0.0, 0.3, 0.0, 0.3, 1.0, 0.0, 1.0]
+    let cone: Vec<f32> = [0.0, 0.0, 0.38, 0.0, 0.0, 1.25]
+    meshes.push(g.add(lathe(cylinder.view_of())))
+    meshes.push(g.add(lathe(cone.view_of())))
+    meshes.push(g.add(bloodshot.Mesh3D.icosphere(0.5, 4u32)))
+    let panel = g.add(bloodshot.Mesh3D.panel())
+
+    // The order is the sheet's order: see NAMES in scripts/iso-sprites.py.
+    let objs: Vec<Obj> = []
+    objs.push(Obj { mesh: 0, scale: 1.0, lift: 0.0, col: lin(62.0, 84.0, 58.0), rough: 0.95 })
+    objs.push(Obj { mesh: 1, scale: 1.0, lift: 0.0, col: lin(150.0, 140.0, 126.0), rough: 0.85 })
+    // Towers: white, blue, red, yellow, orange, purple, black.
+    objs.push(Obj { mesh: 2, scale: 1.0, lift: 0.0, col: lin(236.0, 232.0, 222.0), rough: 0.55 })
+    objs.push(Obj { mesh: 2, scale: 1.0, lift: 0.0, col: lin(74.0, 169.0, 245.0), rough: 0.55 })
+    objs.push(Obj { mesh: 2, scale: 1.0, lift: 0.0, col: lin(244.0, 80.0, 63.0), rough: 0.55 })
+    objs.push(Obj { mesh: 2, scale: 1.0, lift: 0.0, col: lin(255.0, 220.0, 43.0), rough: 0.55 })
+    objs.push(Obj { mesh: 2, scale: 1.0, lift: 0.0, col: lin(255.0, 146.0, 38.0), rough: 0.55 })
+    objs.push(Obj { mesh: 2, scale: 1.0, lift: 0.0, col: lin(171.0, 99.0, 218.0), rough: 0.55 })
+    objs.push(Obj { mesh: 2, scale: 1.0, lift: 0.0, col: lin(64.0, 62.0, 70.0), rough: 0.55 })
+    // The Bard.
+    objs.push(Obj { mesh: 3, scale: 1.0, lift: 0.0, col: lin(96.0, 190.0, 110.0), rough: 0.6 })
+    // Pests: white, red, blue, yellow, orange, purple, slate, and the queen.
+    objs.push(Obj { mesh: 4, scale: 0.44, lift: 0.22, col: lin(241.0, 238.0, 230.0), rough: 0.4 })
+    objs.push(Obj { mesh: 4, scale: 0.44, lift: 0.22, col: lin(244.0, 80.0, 63.0), rough: 0.4 })
+    objs.push(Obj { mesh: 4, scale: 0.44, lift: 0.22, col: lin(74.0, 169.0, 245.0), rough: 0.4 })
+    objs.push(Obj { mesh: 4, scale: 0.44, lift: 0.22, col: lin(255.0, 220.0, 43.0), rough: 0.4 })
+    objs.push(Obj { mesh: 4, scale: 0.44, lift: 0.22, col: lin(255.0, 146.0, 38.0), rough: 0.4 })
+    objs.push(Obj { mesh: 4, scale: 0.44, lift: 0.22, col: lin(171.0, 99.0, 218.0), rough: 0.4 })
+    objs.push(Obj { mesh: 4, scale: 0.44, lift: 0.22, col: lin(91.0, 100.0, 112.0), rough: 0.4 })
+    objs.push(Obj { mesh: 4, scale: 0.8, lift: 0.4, col: lin(58.0, 52.0, 66.0), rough: 0.3 })
+
+    let frames = objs.len() * 2
+    let duration = bloodshot.ms(frames * 1000 / 30 + 34)
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Start")
+    seq.seek(duration)
+    bloodshot.Scene<Rig> {
+        title: "Sprites", duration_ns: duration, geometry: move g
+        rig: Rig { meshes: move meshes, objs: move objs, panel, spp }
+        spec: bloodshot.CanvasSpec { fps: bloodshot.Fps(30u32), ..bloodshot.CanvasSpec.hd1080p60() }
+        tl: seq.compile_timeline()?, audio: []
+    }
+}
+
+pub fn run(args: Vec<str>) -> u8 needs {
+    std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock,
+    ui.WindowHost, bloodshot.Host, bloodshot.TextHost
+} {
+    let params = try { bloodshot.FilmParams.parse(args)? } catch { u => return cli.report(u) }
+    try {
+        params.apply_cli_overrides()?
+        let spp = params.integer(bloodshot.IntParam {
+            name: "spp", domain: .Look, initial: 64, min: 1, max: 1024, help: "Path samples per pixel"
+        })?
+        let .Some(opts) = params.finish()? else { return 0u8 }
+        bloodshot.run_scene_cli(build_scene(spp.to_u32())?, opts)
+    } catch {
+        e => { std.sys.Stdio.eprintln("Sprites: ${e.detail}"); 1u8 }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        run(std.os.args())
+    }
+}

@@ -243,6 +243,8 @@ footer .sep { opacity: 0.6; }
 @media (max-height: 500px) {
   .finger .research .slot.picked .tip { position: fixed; z-index: 60; top: auto; bottom: 8px; left: 8px; right: auto; transform: none; max-width: min(420px, 90vw); }
 }
+/* The trial isometric view, under the board */
+.iso { display: block; width: min(100%, 1040px); margin: 12px auto; border: 1px solid #5a4632; border-radius: 6px; }
 /* The Grimoire */
 .grimoire { font-size: 14px; line-height: 1.4; }
 .grimoire .tabs { margin: 8px 0 2px; }

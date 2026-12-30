@@ -11,6 +11,7 @@ use crate::cards::{Card, Group, ALL_CARDS};
 use crate::game::{SPEEDS, WALK_STEPS, BARD_MAX_HP, Change, Game, Phase, Slot, BOMB_COST};
 use crate::grimoire::{self, Chapter};
 use crate::hints::{self, Hint};
+use crate::iso;
 use crate::grid::{Boost, Piece, Roll, View, SPAWNS, ALL_BOOSTS, CANVAS_PX, CELL_PX, GRID_H, GRID_W};
 use crate::profile::{unlock_level, xp_for_level, Lock, Profile};
 use crate::render;
@@ -724,6 +725,9 @@ pub struct App {
     link: yew::html::Scope<Self>,
     game: Rc<RefCell<Game>>,
     canvas: NodeRef,
+    /// The trial isometric view and its sprites, if the address asks for it.
+    iso_canvas: NodeRef,
+    iso_sheet: Option<web_sys::HtmlImageElement>,
     video: NodeRef,
     /// The title screen button that Enter and Space press.
     choice: NodeRef,
@@ -927,6 +931,11 @@ impl Component for App {
             link: ctx.link().clone(),
             game,
             canvas: NodeRef::default(),
+            iso_canvas: NodeRef::default(),
+            iso_sheet: web_sys::window().and_then(|w| w.document()).and_then(|d| d.url().ok())
+                .filter(|u| u.ends_with("?iso"))
+                .and_then(|_| web_sys::HtmlImageElement::new().ok())
+                .inspect(|i| i.set_src(iso::SHEET)),
             video: NodeRef::default(),
             choice: NodeRef::default(),
             raf,
@@ -1029,6 +1038,11 @@ impl Component for App {
                     if let Some(canvas) = self.canvas.cast::<HtmlCanvasElement>() {
                         if let Some(ctx) = ctx_from(&canvas) {
                             render::draw(&g, &ctx);
+                        }
+                    }
+                    if let (Some(sheet), Some(canvas)) = (&self.iso_sheet, self.iso_canvas.cast::<HtmlCanvasElement>()) {
+                        if let Some(ctx) = ctx_from(&canvas) {
+                            iso::draw(&g, &ctx, sheet);
                         }
                     }
                 }
@@ -2183,6 +2197,10 @@ impl Component for App {
                     <div class="hint">{"[R] rotate · [T] turn board · [Esc] cancel / put back · [Space] wave · [B] brush · [S] sell · [1] [2] upgrade tower"}</div>
                 </div>
                 </div>
+                if self.iso_sheet.is_some() {
+                    <canvas class="iso" ref={self.iso_canvas.clone()} width={iso::WIDTH.to_string()} height={iso::HEIGHT.to_string()}
+                        aria-label="The board drawn as an isometric view, a trial"></canvas>
+                }
                 {footer()}
             </div>
         }
