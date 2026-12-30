@@ -58,5 +58,7 @@ for i, name in enumerate(NAMES):
         sys.exit(f"{name} does not fit its cell")
     sheet.paste(cell, ((i % COLS) * CELL[0], (i // COLS) * CELL[1]))
 OUT.parent.mkdir(parents=True, exist_ok=True)
+# 256 colours with their own alpha: a sixth of the bytes, and no change the eye finds at the size it is drawn
+sheet = sheet.quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
 sheet.save(OUT, optimize=True)
 print(f"{OUT.relative_to(ROOT)}: {len(NAMES)} sprites, {sheet.size[0]}x{sheet.size[1]}, {OUT.stat().st_size // 1024} KB")
