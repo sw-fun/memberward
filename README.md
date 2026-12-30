@@ -182,11 +182,10 @@ standing on the board; **2D** goes back. It is a trial: the rules, the clicks an
 board is still where the game starts.
 
 - **Look around** with the pad at the board's corner, or with the keys. The arrows move the view, `+` and `-`
-  zoom (so does the mouse wheel), `0` goes home, and `Q` and `E` go round the board a quarter turn at a time.
+  zoom (so does the mouse wheel), `0` goes home, and `Q` and `E` go round the board an eighth of a turn at a time.
 - **The Bard** has smoke rising from its crown in the colour of the towers that are in tune, so it is found behind a
   tower. In the last seconds before the colour changes, the next colour climbs the smoke.
-- **Not there yet**: the view goes round in quarter turns only, the models stand still but for a step and a flutter,
-  and a phone held sideways has little room for it.
+- **Not there yet**: a phone held sideways has little room for it.
 
 The models are written as code in `iso/sprites.blood` and rendered ahead of time into one picture,
 `art/iso/sprites.png`, which is fetched the first time the view is opened. Rebuilding it needs a checkout of the

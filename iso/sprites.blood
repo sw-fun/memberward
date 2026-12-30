@@ -1,4 +1,4 @@
-/// Isometric sprites for The Bard Dimensional. Each frame is one model from one of its four sides, seen from a fixed corner
+/// Isometric sprites for The Bard Dimensional. Each frame is one model from one of its eight sides, seen from a fixed corner
 /// through a very long lens (as good as orthographic): even frames are the lit picture on black,
 /// odd frames the same object glowing white, which becomes the picture's transparency.
 /// The object's foot is at the origin; scripts/iso-sprites.py cuts the frames into a sheet.
@@ -22,7 +22,7 @@ priv const ELEVATION: f32 = 0.5235988
 @derive(Copy)
 priv struct Part { mesh: bloodshot.MeshId, col: bloodshot.V3, rough: f32, glow: f32 }
 
-/// A model: parts `first .. first + count`, its size, and whether it is seen from all four sides.
+/// A model: parts `first .. first + count`, its size, and from how many sides it is seen.
 @derive(Copy)
 priv struct Obj { first: u64, count: u64, scale: f32, sides: u64 }
 
@@ -66,8 +66,8 @@ impl bloodshot.Painter for Rig {
             stage.scene3d.area_light(r.panel, v(-2.0, 3.0, 7.0), c, up, 6.0, 5.0, v(0.8, 0.88, 1.0).mul(420.0))
             stage.scene3d.area_light(r.panel, v(0.5, 9.0, 0.5), c, v(1.0, 0.0, 0.0), 6.0, 6.0, v(1.0, 1.0, 1.0).mul(500.0))
         }
-        // A quarter turn of the eye to the right is a quarter turn of the model the other way.
-        let place = bloodshot.Transform3D.at(v(0.0, 0.0, 0.0)).yaw(-1.5707963 * shot.side.to_f32()).scaled(o.scale, o.scale, o.scale)
+        // An eighth of a turn of the eye to the right is an eighth of a turn of the model the other way.
+        let place = bloodshot.Transform3D.at(v(0.0, 0.0, 0.0)).yaw(-0.7853982 * shot.side.to_f32()).scaled(o.scale, o.scale, o.scale)
         for i in o.first..(o.first + o.count) {
             let p = r.parts[i]
             let mat = if mask {
@@ -625,89 +625,89 @@ priv fn build_scene(spp: u32) -> bloodshot.Scene<Rig> fails { bloodshot.Error } 
     // Towers: white, blue, red, yellow, orange, purple, black. Then the Bard.
     let from = parts.len()
     tower_white(mut g, mut parts)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 8 })
     let from = parts.len()
     tower_blue(mut g, mut parts)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 8 })
     let from = parts.len()
     tower_red(mut g, mut parts)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 8 })
     let from = parts.len()
     tower_yellow(mut g, mut parts)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 8 })
     let from = parts.len()
     tower_orange(mut g, mut parts)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 8 })
     let from = parts.len()
     tower_purple(mut g, mut parts)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 8 })
     let from = parts.len()
     tower_black(mut g, mut parts)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 8 })
     // The Bard standing, then in the two halves of a stride.
     let from = parts.len()
     bard(mut g, mut parts, 0.0)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 0.92, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 0.92, sides: 8 })
     let from = parts.len()
     bard(mut g, mut parts, 1.0)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 0.92, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 0.92, sides: 8 })
     let from = parts.len()
     bard(mut g, mut parts, -1.0)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 0.92, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 0.92, sides: 8 })
 
     // Pests: white, red, blue, yellow, orange, purple, slate, and the queen; each in the two halves of its step or wingbeat.
     let from = parts.len()
     termite(mut g, mut parts, lin(241.0, 238.0, 230.0), 1.0)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 0.95, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 0.95, sides: 8 })
     let from = parts.len()
     termite(mut g, mut parts, lin(241.0, 238.0, 230.0), -1.0)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 0.95, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 0.95, sides: 8 })
     let from = parts.len()
     blight(mut g, mut parts, 1.0)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 0.95, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 0.95, sides: 8 })
     let from = parts.len()
     blight(mut g, mut parts, -1.0)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 0.95, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 0.95, sides: 8 })
     let from = parts.len()
     moth(mut g, mut parts, lin(74.0, 169.0, 245.0), lin(225.0, 240.0, 255.0), 0.0, 1.0)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.05, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.05, sides: 8 })
     let from = parts.len()
     moth(mut g, mut parts, lin(74.0, 169.0, 245.0), lin(225.0, 240.0, 255.0), 0.0, -1.0)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.05, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.05, sides: 8 })
     let from = parts.len()
     hopper(mut g, mut parts, 1.0)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 8 })
     let from = parts.len()
     hopper(mut g, mut parts, -1.0)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 8 })
     let from = parts.len()
     fungus(mut g, mut parts, 1.0)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 8 })
     let from = parts.len()
     fungus(mut g, mut parts, -1.0)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.0, sides: 8 })
     let from = parts.len()
     moth(mut g, mut parts, lin(171.0, 99.0, 218.0), lin(40.0, 30.0, 50.0), 1.0, 1.0)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.1, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.1, sides: 8 })
     let from = parts.len()
     moth(mut g, mut parts, lin(171.0, 99.0, 218.0), lin(40.0, 30.0, 50.0), 1.0, -1.0)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.1, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.1, sides: 8 })
     let from = parts.len()
     scale(mut g, mut parts, 1.0)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.1, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.1, sides: 8 })
     let from = parts.len()
     scale(mut g, mut parts, -1.0)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.1, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.1, sides: 8 })
     let from = parts.len()
     queen(mut g, mut parts, 1.0)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.7, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.7, sides: 8 })
     let from = parts.len()
     queen(mut g, mut parts, -1.0)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.7, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 1.7, sides: 8 })
 
     let from = parts.len()
     crescendo(mut g, mut parts)
-    objs.push(Obj { first: from, count: parts.len() - from, scale: 0.9, sides: 4 })
+    objs.push(Obj { first: from, count: parts.len() - from, scale: 0.9, sides: 8 })
 
     let shots: Vec<Shot> = []
     for i in 0..objs.len() {
