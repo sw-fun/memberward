@@ -4,9 +4,10 @@
 //! Shown when the page's address ends in `?iso`.
 
 use crate::creep::Kind;
-use crate::game::Game;
+use crate::game::{Game, Phase, BLAST_SECS};
+use crate::path;
 use crate::grid::{CELL_PX, GRID_H, GRID_W, SPAWNS};
-use crate::tower::Family;
+use crate::tower::{Family, Path};
 
 use web_sys::{CanvasRenderingContext2d, HtmlImageElement};
 
@@ -312,6 +313,51 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement) 
         ctx.set_line_width(2.5);
         ctx.stroke();
     }
+    // Between waves: where the next one comes in and the way it will take, and the Bard's walk.
+    if g.phase == Phase::Build && g.turned() >= 1.0 && g.grid.view == g.wave_view() {
+        let dot = |at: (f32, f32), r: f64, colour: &str| {
+            let (px, py) = project(at.0, at.1, 0.0);
+            ctx.begin_path();
+            let _ = ctx.ellipse(px.into(), py.into(), r, r * 0.6, 0.0, 0.0, std::f64::consts::TAU);
+            ctx.set_fill_style_str(colour);
+            ctx.fill();
+        };
+        if let Some(goal) = g.goal {
+            let dist = path::flow_to(&g.grid, goal);
+            for e in g.entrances() {
+                for (x, y) in path::route(&g.grid, &dist, SPAWNS[e]).unwrap_or_default() {
+                    dot(middle(x, y), 2.0, "rgba(255, 154, 60, 0.55)");
+                }
+            }
+            for (x, y) in g.walk_route().into_iter().skip(1) {
+                dot(middle(x, y), 4.0, "#efe6d2");
+            }
+        }
+        for (i, edge) in g.entrances().into_iter().enumerate() {
+            let (sx, sy) = SPAWNS[edge];
+            let route = path::route(&g.grid, &g.dist, (sx, sy));
+            let colour = match (&route, i) {
+                (None, _) => "#ef5350",
+                (_, 0) => "#ff9a3c",
+                _ => "#9fd0ff",
+            };
+            if let Some(cells) = &route {
+                // Dots drift along the way to show its direction.
+                let t = (g.time * 1.5).fract();
+                for w in cells.windows(2) {
+                    let (a, b) = (middle(w[0].0, w[0].1), middle(w[1].0, w[1].1));
+                    dot((a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t), 3.2, colour);
+                }
+            }
+            ground_circle(ctx, middle(sx, sy), 0.0, 0.42);
+            ctx.set_fill_style_str(colour);
+            ctx.fill();
+            label(ctx, "IN", middle(sx, sy), 0.0, 10.0, "#14100e");
+            if route.is_none() {
+                label(ctx, "sealed: will break walls", middle(sx.clamp(3, GRID_W - 4), sy.clamp(1, GRID_H - 2)), 0.6, 12.0, colour);
+            }
+        }
+    }
     for c in g.creeps.iter().flatten().filter(|c| c.elite) {
         ground_circle(ctx, (c.x, c.y), 0.0, c.kind.radius() + 0.12);
         ctx.set_fill_style_str("#ffd54f");
@@ -391,12 +437,71 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement) 
             ctx.set_global_alpha(1.0);
         }
     }
+    // A shot starts at a tower's top and comes down on its pest.
     for p in &g.projs {
-        let (px, py) = project(p.x, p.y, 0.6);
+        let far = g.creeps.get(p.target).and_then(|c| c.as_ref())
+            .map_or(0.0, |c| ((c.x - p.x).powi(2) + (c.y - p.y).powi(2)).sqrt());
+        let (px, py) = project(p.x, p.y, 0.3 + (far / 2.5).min(1.0) * (BLOCK + 0.7));
         ctx.begin_path();
-        let _ = ctx.arc(px.into(), py.into(), 3.0, 0.0, std::f64::consts::TAU);
+        let _ = ctx.arc(px.into(), py.into(), 4.0, 0.0, std::f64::consts::TAU);
         ctx.set_fill_style_str(p.color());
         ctx.fill();
+        ctx.set_stroke_style_str("#14100e");
+        ctx.set_line_width(1.0);
+        ctx.stroke();
+    }
+    // Upgrades: a pip for each, power on the left of the tower and reach on the right.
+    for t in g.towers.iter().flatten() {
+        for (path, side) in [(Path::Power, -13.0), (Path::Reach, 9.0)] {
+            ctx.set_fill_style_str(path.color());
+            for i in 0..t.tiers[path as usize] {
+                let (px, py) = project(t.cell.0 as f32 + 0.5, t.cell.1 as f32 + 0.5, BLOCK + 0.12 + i as f32 * 0.2);
+                ctx.fill_rect((px + side).into(), (py - 4.0).into(), 4.0, 4.0);
+            }
+        }
+        if g.pending_sell {
+            label(ctx, &format!("+{}", t.sale_price()), middle(t.cell.0, t.cell.1), BLOCK + 1.25, 13.0, "#ffd54f");
+        }
+    }
+    // A gnawed shape shows how much of it is left.
+    for piece in g.grid.pieces.iter().filter(|p| !p.cells.is_empty() && p.hp < p.max_hp) {
+        let &(x, y) = piece.cells.first().unwrap();
+        let (px, py) = project(x as f32 + 0.5, y as f32 + 0.5, BLOCK + 0.2);
+        ctx.set_fill_style_str("rgba(0, 0, 0, 0.6)");
+        ctx.fill_rect((px - 14.0).into(), py.into(), 28.0, 4.0);
+        ctx.set_fill_style_str("#c62828");
+        ctx.fill_rect((px - 14.0).into(), py.into(), (28.0 * (piece.hp / piece.max_hp).clamp(0.0, 1.0)).into(), 4.0);
+    }
+    for b in &g.bombs {
+        let left = (b.explode_at - g.time).max(0.0);
+        let (px, py) = project(b.cell.0 as f32 + 0.5, b.cell.1 as f32 + 0.5, top(b.cell.0, b.cell.1) + 0.3);
+        ctx.begin_path();
+        let _ = ctx.arc(px.into(), py.into(), 9.0, 0.0, std::f64::consts::TAU);
+        ctx.set_fill_style_str("#0b0b0b");
+        ctx.fill();
+        ctx.set_stroke_style_str("#ff5252");
+        ctx.set_line_width(1.5);
+        ctx.stroke();
+        // A spark that flickers faster as the fuse runs out.
+        let flick = (g.time * (30.0 - left * 6.0)).sin() * 1.2 + 3.0;
+        ctx.begin_path();
+        let _ = ctx.arc((px + 7.0).into(), (py - 8.0).into(), flick.into(), 0.0, std::f64::consts::TAU);
+        ctx.set_fill_style_str("#ffd54f");
+        ctx.fill();
+        label(ctx, &format!("{}", left.ceil()), middle(b.cell.0, b.cell.1), top(b.cell.0, b.cell.1) + 0.3, 12.0, "#ffffff");
+    }
+    for &((x, y), until) in &g.blasts {
+        let age = 1.0 - ((until - g.time) / BLAST_SECS).clamp(0.0, 1.0);
+        ground_circle(ctx, middle(x, y), 0.3, 0.4 + age * 1.3);
+        ctx.set_fill_style_str(&format!("rgba(255, 154, 60, {:.2})", 0.8 * (1.0 - age)));
+        ctx.fill();
+    }
+    if let (true, Some((x, y))) = (g.pending_bomb, g.ghost) {
+        if g.grid.blocked(x, y) {
+            diamond(ctx, x, y, top(x, y));
+            ctx.set_fill_style_str("rgba(255, 82, 82, 0.5)");
+            ctx.fill();
+        }
     }
     for f in &g.floats {
         let age = (f.until - g.time).max(0.0);
