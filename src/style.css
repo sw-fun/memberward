@@ -306,7 +306,7 @@ footer .sep { opacity: 0.6; }
 @media (max-width: 900px), (max-height: 500px) {
   .game:has(.board.iso-on) .tabs { display: flex; gap: 3px; position: sticky; top: 0; z-index: 3; background: #14100e; padding: 2px 0; }
   .game:has(.board.iso-on) .tabs .btn { flex: 1; padding: 7px 2px; font-size: 12px; }
-  .game:has(.board.iso-on) .tab > .none { display: block; opacity: 0.6; padding: 6px; }
+  .game:has(.board.iso-on) .tab > .none:only-child { display: block; opacity: 0.6; padding: 6px; }
   .game:has(.board.iso-on) .side.tab-0 > .tab:not(.t0), .game:has(.board.iso-on) .side.tab-1 > .tab:not(.t1),
   .game:has(.board.iso-on) .side.tab-2 > .tab:not(.t2), .game:has(.board.iso-on) .side.tab-3 > .tab:not(.t3),
   .game:has(.board.iso-on) .side.tab-4 > .tab:not(.t4) { display: none; }
