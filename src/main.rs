@@ -9,6 +9,7 @@ mod crescendo;
 mod game;
 mod grid;
 mod grimoire;
+mod iso;
 mod hints;
 #[cfg(test)]
 mod icons;

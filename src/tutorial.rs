@@ -65,7 +65,7 @@ impl Step {
             Step::Upgrade => "Click the glowing upgrade to buy it for this tower. The others open as your towers kill more pests.",
             Step::Walk => "It need not stay where it stands. Click the glowing Bard, then Choose where I walk.",
             Step::Goal => "Click a blinking square. It sets off when the next wave starts, a few squares at most, and climbs over shapes. The pests follow it, so keep it near your towers.",
-            Step::Done => "From wave 4 the board will turn and roll between waves, as if seen from another dimension. Shapes and towers stay together, and a note says what changed. Every fifth wave brings a queen. Hover over anything to learn what it does.",
+            Step::Done => "From wave 4 the board will turn and roll between waves, as if seen from another dimension. Shapes and towers stay together, and a note says what changed. Every fifth wave brings a queen. Hover over anything to learn what it does. At the top, 2.5D shows the board from above and to one side, and 📖 is the book of all that is in the game.",
         }
     }
 

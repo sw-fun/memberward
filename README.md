@@ -175,6 +175,24 @@ the board says what the board did every time. The title screen has a box to turn
 - Survive **20 waves** to win. `Space` starts the next wave, `T` turns the board, `M` mutes, `B` takes or drops the
   upgrade brush, `1` and `2` upgrade the selected tower, `Esc` cancels a selected tower, card, bomb, Crescendo or upgrade.
 
+## The 2.5D view (a trial)
+
+The **2.5D** button at the top shows the same game from above and to one side, with modelled towers, pests and Bard
+standing on the board; **2D** goes back. It is a trial: the rules, the clicks and the keys are the same, and the flat
+board is still where the game starts.
+
+- **Look around** with the pad at the board's corner, or with the keys. The arrows move the view, `+` and `-`
+  zoom (so does the mouse wheel), `0` goes home, and `Q` and `E` go round the board an eighth of a turn at a time.
+- **The Bard** has smoke rising from its crown in the colour of the towers that are in tune, so it is found behind a
+  tower. In the last seconds before the colour changes, the next colour climbs the smoke.
+- **Room**: in a desktop window the board fills everything but a narrow list on the right. On a phone, drag a finger to
+  look around and pinch to zoom; the list shows one part at a time, and `☰` holds the lesser buttons of the top bar.
+
+The models are written as code in `iso/sprites.blood` and rendered ahead of time into one picture,
+`art/iso/sprites.png`, which is fetched the first time the view is opened. Rebuilding it needs a checkout of the
+Bloodshot renderer (the script says where it looks for it): `scripts/iso-build.sh` builds the film, `scripts/iso-sprites.py` renders and packs
+it. Playing and building the game need neither.
+
 ## Dev
 
 ```sh

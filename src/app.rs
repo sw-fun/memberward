@@ -11,6 +11,7 @@ use crate::cards::{Card, Group, ALL_CARDS};
 use crate::game::{SPEEDS, WALK_STEPS, BARD_MAX_HP, Change, Game, Phase, Slot, BOMB_COST};
 use crate::grimoire::{self, Chapter};
 use crate::hints::{self, Hint};
+use crate::iso;
 use crate::grid::{Boost, Piece, Roll, View, SPAWNS, ALL_BOOSTS, CANVAS_PX, CELL_PX, GRID_H, GRID_W};
 use crate::profile::{unlock_level, xp_for_level, Lock, Profile};
 use crate::render;
@@ -65,6 +66,8 @@ struct Ui {
     met: Cell<u16>,
     /// Hints are wanted.
     tips: Cell<bool>,
+    /// The trial isometric board is shown in place of the flat one.
+    iso: Cell<bool>,
     /// The step whose target was last scrolled to.
     shown: Cell<Option<tutorial::Step>>,
     /// The last touch or click was a finger's.
@@ -72,6 +75,14 @@ struct Ui {
     /// Where a finger went down on the board, where the shape was then, and
     /// whether it has moved since.
     drag: Cell<Option<((f32, f32), (usize, usize), bool)>>,
+    /// The fingers on the isometric board: which, where on the canvas, and how far each has gone.
+    fingers: RefCell<Vec<(i32, (f32, f32), f32)>>,
+    /// When fingers last moved the isometric view, so that lifting them is not taken for a tap.
+    looked: Cell<f64>,
+    /// Which part of the list a small screen shows beside the isometric board.
+    tab: Cell<u8>,
+    /// The top bar's lesser buttons are out, on a small screen that folds them away.
+    more: Cell<bool>,
     /// Something in hand waits for the board.
     on_board: Cell<bool>,
     /// The upgrade a finger tapped once: its details show, and a second tap
@@ -109,6 +120,9 @@ const LESSONS_KEY: &str = "the-bard-dimensional-lessons";
 const STORY_KEY: &str = "the-bard-dimensional-story";
 /// What was explained once, as words with commas between.
 const SEEN_KEY: &str = "the-bard-dimensional-seen";
+/// One press of an arrow, in pixels of the isometric canvas, and one step of zoom.
+const ISO_STEP: f32 = 90.0;
+const ISO_ZOOM: f32 = 1.25;
 const TIPS_KEY: &str = "the-bard-dimensional-tips";
 const MET_KEY: &str = "the-bard-dimensional-met";
 const SOUND_KEY: &str = "the-bard-dimensional-sound";
@@ -724,6 +738,9 @@ pub struct App {
     link: yew::html::Scope<Self>,
     game: Rc<RefCell<Game>>,
     canvas: NodeRef,
+    /// The trial isometric view and its sprites, if the address asks for it.
+    iso_canvas: NodeRef,
+    iso_sheet: RefCell<Option<web_sys::HtmlImageElement>>,
     video: NodeRef,
     /// The title screen button that Enter and Space press.
     choice: NodeRef,
@@ -739,6 +756,15 @@ fn ctx_from(canvas: &HtmlCanvasElement) -> Option<web_sys::CanvasRenderingContex
         .ok()
         .flatten()
         .map(|o| o.unchecked_into::<web_sys::CanvasRenderingContext2d>())
+}
+
+/// Lets a click through only if it is on the board: the isometric canvas has room around it.
+fn on_board<E: AsRef<MouseEvent> + 'static>(then: Callback<E>) -> Callback<E> {
+    Callback::from(move |e: E| {
+        if canvas_pos(e.as_ref(), &NodeRef::default()).0 >= 0.0 {
+            then.emit(e);
+        }
+    })
 }
 
 /// Mouse position in game pixels; the canvas may be scaled down by CSS.
@@ -759,6 +785,11 @@ fn scroll_to(css: &str) {
 }
 
 fn canvas_pos(e: &MouseEvent, canvas: &NodeRef) -> (f32, f32) {
+    // The trial isometric board stands in for the flat one.
+    if let Some(iso) = e.target_dyn_into::<HtmlCanvasElement>().filter(|c| c.class_name() == "iso") {
+        let k = if iso.client_width() > 0 { iso::view().0 / iso.client_width() as f32 } else { 1.0 };
+        return iso::pick_drawn(e.offset_x() as f32 * k, e.offset_y() as f32 * k).unwrap_or((-1.0, -1.0));
+    }
     let shown = canvas.cast::<HtmlCanvasElement>().map(|c| c.client_width()).unwrap_or(0);
     let k = if shown > 0 { CANVAS_PX / shown as f32 } else { 1.0 };
     (e.offset_x() as f32 * k, e.offset_y() as f32 * k)
@@ -901,6 +932,7 @@ impl Component for App {
         *ui.seen.borrow_mut() = storage().and_then(|s| s.get_item(SEEN_KEY).ok()?).unwrap_or_default();
         ui.music.set(load_music());
         ui.met.set(storage().and_then(|s| s.get_item(MET_KEY).ok()?).and_then(|v| v.parse().ok()).unwrap_or(0));
+        ui.iso.set(web_sys::window().and_then(|w| w.document()).and_then(|d| d.url().ok()).is_some_and(|u| u.ends_with("?iso")));
         ui.tips.set(storage().and_then(|s| s.get_item(TIPS_KEY).ok()?).as_deref() != Some("off"));
         let key_ui = Rc::clone(&ui);
         let key_link = ctx.link().clone();
@@ -927,6 +959,8 @@ impl Component for App {
             link: ctx.link().clone(),
             game,
             canvas: NodeRef::default(),
+            iso_canvas: NodeRef::default(),
+            iso_sheet: RefCell::new(None),
             video: NodeRef::default(),
             choice: NodeRef::default(),
             raf,
@@ -961,6 +995,12 @@ impl Component for App {
         let step = (self.ui.lessons.get() == Lessons::On && self.ui.started.get() && self.ui.story.get().is_none())
             .then(|| tutorial::step(&self.game.borrow()));
         if self.ui.shown.replace(step) != step {
+            // On a small screen the list shows one part at a time: the part the lesson is about.
+            match step {
+                Some(tutorial::Step::Buy | tutorial::Step::Turn | tutorial::Step::Place) => self.ui.tab.set(0),
+                Some(tutorial::Step::Choose | tutorial::Step::Build) => self.ui.tab.set(1),
+                _ => {}
+            }
             if step == Some(tutorial::Step::Walk) {
                 // The tower's menu from the lesson before may lie over the Bard.
                 self.game.borrow_mut().selected_tower = None;
@@ -1031,6 +1071,34 @@ impl Component for App {
                             render::draw(&g, &ctx);
                         }
                     }
+                    if self.ui.iso.get() {
+                        // The sprites are fetched the first time they are wanted.
+                        let mut sheet = self.iso_sheet.borrow_mut();
+                        if sheet.is_none() {
+                            *sheet = web_sys::HtmlImageElement::new().ok().inspect(|i| i.set_src(iso::SHEET));
+                        }
+                        if let (Some(sheet), Some(canvas)) = (sheet.as_ref(), self.iso_canvas.cast::<HtmlCanvasElement>()) {
+                            // The canvas has as many dots as the screen gives it, whatever its shape.
+                            let shown = (canvas.client_width() as f32, canvas.client_height() as f32);
+                            let dots = web_sys::window().map(|w| w.device_pixel_ratio() as f32).unwrap_or(1.0).clamp(1.0, 2.0);
+                            let (wide, high) = ((shown.0 * dots).round().max(1.0) as u32, (shown.1 * dots).round().max(1.0) as u32);
+                            if shown.0 > 0.0 && (canvas.width(), canvas.height()) != (wide, high) {
+                                canvas.set_width(wide);
+                                canvas.set_height(high);
+                            }
+                            iso::set_view(iso::view_for(shown));
+                            if let Some(ctx) = ctx_from(&canvas) {
+                                let k = f64::from(wide) / f64::from(iso::view().0);
+                                let _ = ctx.set_transform(k, 0.0, 0.0, k, 0.0, 0.0);
+                                // The squares a lesson points at glow here as they do on the flat board.
+                                let glows = (self.ui.started.get() && self.ui.story.get().is_none() && self.ui.lessons.get() == Lessons::On && g.over.is_none())
+                                    .then(|| tutorial::step(&g))
+                                    .map(|s| tutorial::squares(&g, s))
+                                    .unwrap_or_default();
+                                iso::draw(&g, &ctx, sheet, &glows);
+                            }
+                        }
+                    }
                 }
                 self.schedule();
                 true
@@ -1085,6 +1153,26 @@ impl Component for App {
                 }
                 if k == "Escape" && (self.ui.sound_box.take() || self.ui.walk_set.take()) {
                     return false;
+                }
+                if self.ui.iso.get() {
+                    // Looking around the isometric board.
+                    let (cam, mid) = (iso::camera(), (iso::view().0 / 2.0, iso::view().1 / 2.0));
+                    let moved = match k.as_str() {
+                        "ArrowLeft" => Some(cam.panned((-ISO_STEP, 0.0))),
+                        "ArrowRight" => Some(cam.panned((ISO_STEP, 0.0))),
+                        "ArrowUp" => Some(cam.panned((0.0, -ISO_STEP))),
+                        "ArrowDown" => Some(cam.panned((0.0, ISO_STEP))),
+                        "+" | "=" => Some(cam.zoomed(ISO_ZOOM, mid)),
+                        "-" | "_" => Some(cam.zoomed(1.0 / ISO_ZOOM, mid)),
+                        "0" => Some(iso::Camera::default()),
+                        "q" | "Q" => Some(cam.rotated(-1)),
+                        "e" | "E" => Some(cam.rotated(1)),
+                        _ => None,
+                    };
+                    if let Some(cam) = moved {
+                        iso::set_camera(cam);
+                        return false;
+                    }
                 }
                 let mut g = self.game.borrow_mut();
                 match k.as_str() {
@@ -1225,6 +1313,102 @@ impl Component for App {
                 game.borrow_mut().rotate_hand();
             })
         };
+
+        // The trial isometric board answers to the same hands as the flat one.
+        // Fingers look around it too: one drags the view, two pinch it closer or further.
+        let iso_touch = |then: Callback<PointerEvent>, kind: u8| {
+            let (ui, game) = (Rc::clone(&self.ui), Rc::clone(&game));
+            Callback::from(move |e: PointerEvent| {
+                if e.pointer_type() != "touch" {
+                    return then.emit(e);
+                }
+                let shown = e.target_dyn_into::<HtmlCanvasElement>().map(|c| c.client_width()).unwrap_or(0);
+                let k = if shown > 0 { iso::view().0 / shown as f32 } else { 1.0 };
+                let at = (e.offset_x() as f32 * k, e.offset_y() as f32 * k);
+                let mut fingers = ui.fingers.borrow_mut();
+                let which = fingers.iter().position(|f| f.0 == e.pointer_id());
+                match (kind, which) {
+                    (0, None) => fingers.push((e.pointer_id(), at, 0.0)),
+                    (1, Some(i)) => {
+                        let (was, gone) = (fingers[i].1, fingers[i].2 + (at.0 - fingers[i].1.0).abs() + (at.1 - fingers[i].1.1).abs());
+                        fingers[i] = (e.pointer_id(), at, gone);
+                        let cam = iso::camera();
+                        if fingers.len() == 2 {
+                            let other = fingers[1 - i].1;
+                            let far = |a: (f32, f32)| ((a.0 - other.0).powi(2) + (a.1 - other.1).powi(2)).sqrt().max(1.0);
+                            let mid = ((at.0 + other.0) / 2.0, (at.1 + other.1) / 2.0);
+                            iso::set_camera(cam.zoomed(far(at) / far(was), mid).panned(((was.0 - at.0) / 2.0, (was.1 - at.1) / 2.0)));
+                            ui.drag.set(None);
+                            ui.looked.set(js_sys::Date::now());
+                            return;
+                        }
+                        // A shape in hand goes with the finger; with nothing in hand the view does.
+                        if game.borrow().hand.is_none() && gone > 12.0 * k {
+                            iso::set_camera(cam.panned((was.0 - at.0, was.1 - at.1)));
+                            ui.looked.set(js_sys::Date::now());
+                            return;
+                        }
+                    }
+                    (2, Some(i)) => {
+                        fingers.remove(i);
+                    }
+                    _ => {}
+                }
+                drop(fingers);
+                if js_sys::Date::now() - ui.looked.get() > 400.0 {
+                    then.emit(e);
+                }
+            })
+        };
+        let iso_tap = {
+            let (ui, then) = (Rc::clone(&self.ui), on_board(on_mouse_down.clone()));
+            Callback::from(move |e: MouseEvent| {
+                if js_sys::Date::now() - ui.looked.get() > 400.0 {
+                    then.emit(e);
+                }
+            })
+        };
+        let iso_events = (
+            iso_tap, on_mouse_move.clone(), on_mouse_leave.clone(), on_ctx.clone(),
+            iso_touch(on_board(on_finger_down.clone()), 0), iso_touch(on_finger_move.clone(), 1),
+            iso_touch(on_finger_up.clone(), 2), iso_touch(on_finger_lost.clone(), 2),
+        );
+
+        let iso_wheel = {
+            let canvas = self.iso_canvas.clone();
+            Callback::from(move |e: WheelEvent| {
+                e.prevent_default();
+                let shown = canvas.cast::<HtmlCanvasElement>().map(|c| c.client_width()).unwrap_or(0);
+                let k = if shown > 0 { iso::view().0 / shown as f32 } else { 1.0 };
+                let about = (e.offset_x() as f32 * k, e.offset_y() as f32 * k);
+                // Two fingers on a trackpad move sideways too: that is looking around, not zooming.
+                let cam = iso::camera();
+                iso::set_camera(if e.ctrl_key() || e.delta_x() == 0.0 {
+                    cam.zoomed(if e.delta_y() < 0.0 { ISO_ZOOM } else { 1.0 / ISO_ZOOM }, about)
+                } else {
+                    cam.panned((e.delta_x() as f32 * k, e.delta_y() as f32 * k))
+                });
+            })
+        };
+        let iso_pad = self.ui.iso.get().then(|| {
+            let go = |label: &'static str, name: &'static str, f: fn(iso::Camera, (f32, f32)) -> iso::Camera| html! {
+                <button class="btn plain" title={name} aria-label={name}
+                    onclick={Callback::from(move |_| iso::set_camera(f(iso::camera(), (iso::view().0 / 2.0, iso::view().1 / 2.0))))}>{label}</button>
+            };
+            html! {
+                <div class="iso-pad">
+                    {go("＋", "Closer [+]", |c, mid| c.zoomed(ISO_ZOOM, mid))}
+                    {go("▲", "Look up [↑]", |c, _| c.panned((0.0, -ISO_STEP)))}
+                    {go("－", "Further [-]", |c, mid| c.zoomed(1.0 / ISO_ZOOM, mid))}
+                    {go("◀", "Look left [←]", |c, _| c.panned((-ISO_STEP, 0.0)))}
+                    {go("⌂", "Back to the start [0]", |_, _| iso::Camera::default())}
+                    {go("▶", "Look right [→]", |c, _| c.panned((ISO_STEP, 0.0)))}
+                    {go("⟲", "Go round the board to the left [Q]", |c, _| c.rotated(-1))}
+                    {go("▼", "Look down [↓]", |c, _| c.panned((0.0, ISO_STEP)))}
+                    {go("⟳", "Go round the board to the right [E]", |c, _| c.rotated(1))}
+                </div>
+            }
+        });
 
         let mut tower_buttons = Vec::new();
         for f in ALL_FAMILIES {
@@ -2009,6 +2193,13 @@ impl Component for App {
                     </span>
                     <span>{if g.phase == Phase::Build { "BUILD" } else { "COMBAT" }}</span>
                     <button class="btn accent" disabled={g.phase != Phase::Build || g.over.is_some()}
+                        data-tip={if g.phase != Phase::Build {
+                            "The pests are on the board. The next wave waits until they are gone."
+                        } else if g.wave_view() != g.grid.view {
+                            "You turned the board to look. This turns it back to the side the wave is fought on."
+                        } else {
+                            "Send in the next wave [Space]. There is no hurry: build first."
+                        }}
                         onclick={Callback::from({
                             let (game, ui) = (Rc::clone(&game), Rc::clone(&self.ui));
                             move |_| {
@@ -2021,19 +2212,33 @@ impl Component for App {
                     } else {
                         "▶ Next wave".to_string()
                     }}</button>
-                    <select class="btn speed plain" title="How fast waves run: creeps, towers and all" onchange={on_speed}>
-                        {for SPEEDS.iter().map(|&s| html! {
-                            <option selected={s == g.speed}>{format!("{s}x")}</option>
-                        })}
-                    </select>
                     <button class="btn" disabled={g.gold < 40 || g.flame_hp >= BARD_MAX_HP}
+                        data-tip={if g.flame_hp >= BARD_MAX_HP {
+                            "Heal the Bard: 5 health for 40 gold. It is in full health now."
+                        } else if g.gold < 40 {
+                            "Heal the Bard: 5 health for 40 gold. You have too little gold."
+                        } else {
+                            "Heal the Bard: 5 health for 40 gold."
+                        }}
                         onclick={Callback::from({
                             let game = Rc::clone(&game);
                             move |_| { game.borrow_mut().repair_flame(); }
                         })}
                     >{"♥ +5 (40g)"}</button>
+                    <button class={if self.ui.more.get() { "btn plain burger sel" } else { "btn plain burger" }}
+                        aria-label="More: speed, sound, the view, the Grimoire and Research" aria-expanded={self.ui.more.get().to_string()}
+                        onclick={Callback::from({
+                            let ui = Rc::clone(&self.ui);
+                            move |_| ui.more.set(!ui.more.get())
+                        })}>{"☰"}</button>
+                    <span class={if self.ui.more.get() { "more open" } else { "more" }}>
+                    <select class="btn speed plain" title="How fast waves run: creeps, towers and all" onchange={on_speed}>
+                        {for SPEEDS.iter().map(|&s| html! {
+                            <option selected={s == g.speed}>{format!("{s}x")}</option>
+                        })}
+                    </select>
                     <span class="sound">
-                        <button class="btn plain" title="Sound [M mutes]" aria-label="Sound" aria-expanded={self.ui.sound_box.get().to_string()}
+                        <button class="btn plain" data-tip="Sound: music and effects [M mutes]" aria-label="Sound" aria-expanded={self.ui.sound_box.get().to_string()}
                             onclick={Callback::from({
                                 let ui = Rc::clone(&self.ui);
                                 move |_| ui.sound_box.set(!ui.sound_box.get())
@@ -2044,7 +2249,17 @@ impl Component for App {
                         {format!("Lv {}", level)}
                         <i class="bar"><i style={format!("width:{level_pct}%")}></i></i>
                     </span>
-                    <button class="btn plain" title="The Grimoire [G]" aria-label="The Grimoire"
+                    <button class="btn plain end" aria-label="Flat or isometric board"
+                        data-tip={if self.ui.iso.get() {
+                            "Back to the flat board, seen from straight above."
+                        } else {
+                            "See the board from above and to one side, with towers, pests and the Bard standing on it. The game is the same."
+                        }}
+                        onclick={Callback::from({
+                            let ui = Rc::clone(&self.ui);
+                            move |_| ui.iso.set(!ui.iso.get())
+                        })}>{if self.ui.iso.get() { "2D" } else { "2.5D" }}</button>
+                    <button class="btn plain end" data-tip="The Grimoire [G]: the book of the Bard, the pests you have met, towers, markers, cards and the board" aria-label="The Grimoire"
                         onclick={Callback::from({
                             let ui = Rc::clone(&self.ui);
                             move |_| {
@@ -2052,7 +2267,8 @@ impl Component for App {
                                 ui.grimoire.set(if ui.grimoire.get().is_some() { None } else { Some(Chapter::Bard) });
                             }
                         })}>{"📖"}</button>
-                    <button class={if news > 0 { "btn research-btn news" } else { "btn research-btn" }}
+                    <button class={if news > 0 { "btn research-btn news end" } else { "btn research-btn end" }}
+                        data-tip={(news == 0).then_some("Research: lasting upgrades that stay with you from game to game")}
                         onclick={Callback::from({
                             let ui = Rc::clone(&self.ui);
                             let game = Rc::clone(&game);
@@ -2077,11 +2293,16 @@ impl Component for App {
                             }}</div>
                         }
                     </button>
+                    </span>
                 </div>
                 {research.unwrap_or_default()}
                 {book.unwrap_or_default()}
                 <div class="main">
-                <div class="board">
+                <div class={classes!("board", self.ui.iso.get().then(|| {
+                    // A menu opens on the side of the board where its owner is not.
+                    let owner = if self.ui.menu.get() { Some(g.grid.bard) } else { g.selected_tower.and_then(|i| g.towers[i].as_ref()).map(|t| t.cell) };
+                    if owner.is_some_and(|c| iso::shown_at(c).0 <= 0.5) { "iso-on menu-right" } else { "iso-on menu-left" }
+                }))}>
                 <canvas
                     ref={self.canvas.clone()}
                     class={(g.over == Some(false)).then_some("faded")}
@@ -2097,6 +2318,14 @@ impl Component for App {
                     onpointercancel={on_finger_lost}
                     oncontextmenu={on_ctx}
                 ></canvas>
+                if self.ui.iso.get() {
+                    <canvas class="iso" ref={self.iso_canvas.clone()} width={iso::WIDTH.to_string()} height={iso::HEIGHT.to_string()}
+                        onmousedown={iso_events.0} onmousemove={iso_events.1} onmouseleave={iso_events.2} oncontextmenu={iso_events.3}
+                        onpointerdown={iso_events.4} onpointermove={iso_events.5} onpointerup={iso_events.6} onpointercancel={iso_events.7}
+                        onwheel={iso_wheel}
+                        aria-label="The board drawn as an isometric view, a trial"></canvas>
+                    {iso_pad.unwrap_or_default()}
+                }
                 {for glow}
                 {mode.unwrap_or_default()}
                 {walk_set.unwrap_or_default()}
@@ -2107,7 +2336,7 @@ impl Component for App {
                 <div class="notices">{for g.notices.iter().map(|n| html! { <div>{&n.0}</div> })}</div>
                 {over_btn.unwrap_or_default()}
                 </div>
-                <div class="side">
+                <div class={format!("side tab-{}", self.ui.tab.get())}>
                     {lesson.unwrap_or_default()}
                     {hint.unwrap_or_default()}
                     <div class="box">
@@ -2124,6 +2353,17 @@ impl Component for App {
                             }
                         </div>
                     </div>
+                    <div class="tabs" role="tablist">
+                        {for ["Piece", "Towers", "Tools", "Cards", "Markers"].into_iter().enumerate().map(|(i, name)| html! {
+                            <button class={if self.ui.tab.get() == i as u8 { "btn sel" } else { "btn" }} role="tab"
+                                aria-selected={(self.ui.tab.get() == i as u8).to_string()}
+                                onclick={Callback::from({
+                                    let ui = Rc::clone(&self.ui);
+                                    move |_| ui.tab.set(i as u8)
+                                })}>{name}</button>
+                        })}
+                    </div>
+                    <div class="tab t0">
                     <div class="box offer">
                         <div class="preview">{piece_preview(&g.offer)}</div>
                         <div class="offer-info">
@@ -2163,15 +2403,24 @@ impl Component for App {
                     {for piece_in_hand.map(|p| html! {
                         <div class="box actions"><span>{"Holding piece"}</span>{p}</div>
                     })}
+                    </div>
+                    <div class="tab t1">
                     <section class="group shop"><h4>{"Towers for sale"}</h4><div class="grid2">{tower_buttons}</div></section>
+                    </div>
                     {walk_box.unwrap_or_default()}
                     {cancel_upgrade.unwrap_or_default()}
+                    <div class="tab t2">
                     <section class="group"><h4>{"Clear a square"}</h4>{bomb_button}</section>
                     <section class="group"><h4>{"Raise gold"}</h4>{sell_button}</section>
                     <section class="group"><h4>{"Last stand · until the wave ends"}</h4>{crescendo_button}</section>
+                    </div>
+                    <div class="tab t3">
                     {cards_all}
                     {cards_tower}
                     {cards_bard}
+                    <small class="none">{"Cards you hold for a while show here."}</small>
+                    </div>
+                    <div class="tab t4">
                     <details class="box legend" open=true>
                         <summary>{if finger { "Markers (tap one for details)" } else { "Markers (hover one for details)" }}</summary>
                         <div class="grid2">
@@ -2180,6 +2429,7 @@ impl Component for App {
                             })}
                         </div>
                     </details>
+                    </div>
                     <div class="hint">{"[R] rotate · [T] turn board · [Esc] cancel / put back · [Space] wave · [B] brush · [S] sell · [1] [2] upgrade tower"}</div>
                 </div>
                 </div>
