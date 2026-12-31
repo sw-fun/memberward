@@ -727,7 +727,8 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, 
             sprite(ctx, sheet, s, at, up + step(s, at));
         }
         if matches!(s, Sprite::Block) && alpha == 1.0 && !moving {
-            if let Some(&(_, x, y)) = marked.iter().find(|m| m.0 == deep) {
+            // Squares on one line across the picture are equally deep: the square is told by its place.
+            if let Some(&(_, x, y)) = marked.iter().find(|m| m.0 == deep && middle(m.1, m.2) == at) {
                 if g.grid.get(x, y).is_some_and(|c| c.tower.is_none()) {
                     marker(x, y);
                     ctx.set_global_alpha(alpha);
