@@ -23,11 +23,11 @@
 .board { position: relative; flex: none; }
 .board canvas {
   display: block; box-sizing: content-box;
-  width: min(714px, 100vh - var(--hud) - var(--foot) - 8px, 100vw - var(--side) - 40px);
+  width: min(714px, 100dvh - var(--hud) - var(--foot) - 8px, 100vw - var(--side) - 40px);
   height: auto;
 }
 .side {
-  width: var(--side); max-height: calc(100vh - var(--hud) - var(--foot) - 4px); overflow-y: auto;
+  width: var(--side); max-height: calc(100dvh - var(--hud) - var(--foot) - 4px); overflow-y: auto;
   display: flex; flex-direction: column; gap: 6px; font-size: 13px;
 }
 .box, .panel { border: 1px solid #3a2f26; border-radius: 4px; padding: 6px 8px; }
@@ -199,7 +199,7 @@ footer .sep { opacity: 0.6; }
   background: rgba(10, 8, 6, 0.75);
 }
 .performance { padding: 10px; border: 1px solid #8a6d4f; border-radius: 6px; background: #14100e; }
-.performance video { display: block; width: min(480px, 100vw - 40px, 100vh - 130px); height: auto; aspect-ratio: 1; object-fit: contain; }
+.performance video { display: block; width: min(480px, 100vw - 40px, 100dvh - 130px); height: auto; aspect-ratio: 1; object-fit: contain; }
 .performance .row { margin-top: 8px; }
 .performance .last { margin-left: auto; }
 .performance .row small { margin-right: auto; opacity: 0.7; }
@@ -289,7 +289,7 @@ footer .sep { opacity: 0.6; }
 @media (min-width: 901px) and (min-height: 501px) {
   .game:has(.board.iso-on) { --side: 232px; }
   .game:has(.board.iso-on) .main { gap: 4px; justify-content: flex-start; }
-  .board.iso-on canvas.iso { width: calc(100vw - var(--side) - 12px); height: calc(100vh - var(--hud) - var(--foot) - 4px); }
+  .board.iso-on canvas.iso { width: calc(100vw - var(--side) - 12px); height: calc(100dvh - var(--hud) - var(--foot) - 4px); }
   .game:has(.board.iso-on) .side .grid2 { grid-template-columns: 1fr; }
   .game:has(.board.iso-on) .side { font-size: 12px; gap: 4px; }
   .game:has(.board.iso-on) .side .offer { flex-wrap: wrap; }
@@ -451,7 +451,7 @@ footer .sep { opacity: 0.6; }
   .game .hud .btn { padding: 5px 6px; font-size: 12px; }
   .tower-menu {
     position: fixed; z-index: 16; left: auto !important; right: 4px !important; top: var(--hud); bottom: auto; transform: none;
-    max-height: calc(100vh - var(--hud) - 4px); overflow-y: auto;
+    max-height: calc(100dvh - var(--hud) - 4px); overflow-y: auto;
   }
 }
 @media (max-width: 800px) and (orientation: landscape) {
@@ -478,4 +478,19 @@ footer .sep { opacity: 0.6; }
   .tower-menu.up { top: auto; bottom: calc((21 - var(--row)) / 21 * 100% + 4px); }
   /* Neither is there for a tooltip. */
   .board > .tip.show { left: 4px !important; right: 4px !important; width: auto; max-width: none; }
+}
+/* A phone held sideways is short, and the browser's own bars make it shorter: a tower's menu lies wide across the
+   window from its top, with the two paths side by side, so that all of it is in sight. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .tower-menu, .board.iso-on .tower-menu {
+    position: fixed; z-index: 30; top: 2px !important; bottom: auto; right: 4px !important; left: auto !important; transform: none; margin: 0;
+    width: min(640px, 100vw - 8px); max-height: calc(100dvh - 4px); overflow-y: auto;
+    display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; align-content: start;
+  }
+  .tower-menu > * { grid-column: 1 / -1; }
+  .tower-menu > .path { grid-column: 1; grid-row: 10; margin-top: 3px; }
+  .tower-menu > .slots { grid-column: 1; grid-row: 11; }
+  .tower-menu > .path:has(+ .slots.low), .tower-menu > .slots.low { grid-column: 2; }
+  .tower-menu > .foot { grid-row: 12; margin-top: 5px; }
+  .tower-menu .slot { height: 38px; }
 }
