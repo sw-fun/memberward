@@ -193,6 +193,15 @@ The models are written as code in `iso/sprites.blood` and rendered ahead of time
 Bloodshot renderer (the script says where it looks for it): `scripts/iso-build.sh` builds the film, `scripts/iso-sprites.py` renders and packs
 it. Playing and building the game need neither.
 
+## On a phone, full screen
+
+A browser's own bars take a good part of a phone's screen, most of all held sideways. Two ways round them:
+
+- **Install it**: "Add to Home screen" in the browser's menu (the share sheet on an iPhone). The game then opens from
+  its own icon without the browser's bars. It still needs the network: nothing is kept for playing offline.
+- **`⛶` in the top bar** (under `☰` in the 2.5D view on a phone) gives the page the whole screen, and takes it back.
+  An iPhone's browser does not allow this, so the button is not shown there.
+
 ## Dev
 
 ```sh

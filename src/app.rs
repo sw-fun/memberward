@@ -1374,6 +1374,8 @@ impl Component for App {
             iso_touch(on_finger_up.clone(), 2), iso_touch(on_finger_lost.clone(), 2),
         );
 
+        // Whether the page has the whole screen; `None` where the browser cannot give it (an iPhone's).
+        let full_screen = web_sys::window().and_then(|w| w.document()).filter(|d| d.fullscreen_enabled()).map(|d| d.fullscreen_element().is_some());
         let iso_wheel = {
             let canvas = self.iso_canvas.clone();
             Callback::from(move |e: WheelEvent| {
@@ -2249,6 +2251,18 @@ impl Component for App {
                         {format!("Lv {}", level)}
                         <i class="bar"><i style={format!("width:{level_pct}%")}></i></i>
                     </span>
+                    if full_screen.is_some() {
+                        <button class="btn plain end" aria-label="Full screen"
+                            data-tip={if full_screen == Some(true) { "Leave full screen [Esc]" } else { "Full screen: the game takes the whole screen, without the browser's bars." }}
+                            onclick={Callback::from(|_| {
+                                let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
+                                if doc.fullscreen_element().is_some() {
+                                    doc.exit_fullscreen();
+                                } else if let Some(page) = doc.document_element() {
+                                    let _ = page.request_fullscreen();
+                                }
+                            })}>{if full_screen == Some(true) { "⤡" } else { "⛶" }}</button>
+                    }
                     <button class="btn plain end" aria-label="Flat or isometric board"
                         data-tip={if self.ui.iso.get() {
                             "Back to the flat board, seen from straight above."
