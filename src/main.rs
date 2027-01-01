@@ -2,6 +2,7 @@ mod app;
 mod audio;
 #[cfg(test)]
 mod balance;
+mod bot;
 mod cards;
 mod colour;
 mod creep;

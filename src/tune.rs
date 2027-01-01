@@ -11,6 +11,7 @@ const BLEND_SECS: f32 = 5.0;
 /// Damage and fire rate of towers in tune.
 pub const TUNE_BOOST: f32 = 1.25;
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Tune {
     pub now: Family,
     pub next: Family,

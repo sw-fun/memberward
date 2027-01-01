@@ -1,4 +1,5 @@
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Card {
     Kindling,
     ChillFlame,

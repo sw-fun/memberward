@@ -84,6 +84,7 @@ pub fn field() -> (usize, usize) {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Boost {
     Range,
     FireRate,
@@ -194,6 +195,7 @@ impl Boost {
 }
 
 #[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Piece {
     pub cells: Vec<(i32, i32)>,
     pub boosts: Vec<Option<Boost>>,
@@ -279,6 +281,7 @@ pub fn random_piece(rng: &mut Rng) -> Piece {
 /// Which side of the board faces the player. Turning it slides every piece
 /// along its rows to its place in the other view.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum View {
     Front,
     Side,
@@ -302,6 +305,7 @@ impl View {
 
 /// A quarter turn of the whole board, like a wheel.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Roll {
     Clockwise,
     Counterclockwise,
@@ -332,6 +336,7 @@ impl Roll {
 }
 
 #[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct PlacedPiece {
     /// Cells to move along the depth line to be where the other view shows it.
     pub shift: i32,
@@ -343,6 +348,7 @@ pub struct PlacedPiece {
 }
 
 #[derive(Clone, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Cell {
     pub piece: Option<usize>,
     pub piece_cell_idx: Option<usize>,
@@ -350,6 +356,7 @@ pub struct Cell {
     pub boost: Option<Boost>,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Grid {
     pub cells: Vec<Cell>,
     pub pieces: Vec<PlacedPiece>,
@@ -372,6 +379,15 @@ fn reserved(cell: (usize, usize)) -> bool {
 fn walk(dist: &[u16]) -> Option<f32> {
     let steps: Vec<u16> = spawns().into_iter().map(|(x, y)| dist[y * grid_w() + x]).collect();
     (!steps.contains(&path::INF)).then(|| steps.iter().map(|&d| d as f32).sum::<f32>() / steps.len() as f32)
+}
+
+impl Grid {
+    /// It is as large as the world is now: a saved board of the other world is not.
+    pub fn fits_world(&self) -> bool {
+        let (w, h) = (grid_w(), grid_h());
+        let inside = |(x, y): (usize, usize)| x < w && y < h;
+        self.cells.len() == w * h && self.other_boosts.len() == w * h && inside(self.bard) && inside(self.other_bard) && self.quarters < 4
+    }
 }
 
 impl Grid {

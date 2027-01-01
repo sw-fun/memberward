@@ -224,7 +224,10 @@ wave it flies back in. Pests dropped past the rim come up over it. The fleet gro
 first four waves, which between them go round all four corners; two ships at two corners for waves 5 to 10, three for
 waves 11 to 15, and four for waves 16 to 19. The last wave brings eight, four of them to drop points straight north,
 south, east and west, twenty squares out. Each ship drops a stream of its own: they take turns. After the win an endless wave is on offer, "The rest is
-silence": sixteen ships at sixteen drop points. Without `?globe` the game is the flat board as
+silence": sixteen ships at sixteen drop points. They ferry: two leave the wormhole together, each drops a dozen
+pests and flies back for another load while the next two set off, so the attack ebbs and flows from one side to
+another. With time more go together (up to four), sooner, faster and fuller (up to 24 pests). The wormhole is
+large, leans, and hangs a little to one side of the Bard. Without `?globe` the game is the flat board as
 before.
 
 ## On a phone, full screen

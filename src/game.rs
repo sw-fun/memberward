@@ -17,12 +17,14 @@ const NEWS_SECS: f32 = 14.0;
 
 /// What the board did between two waves.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Change {
     Turned,
     Rolled(Roll),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Phase {
     Build,
     Combat,
@@ -44,6 +46,7 @@ const BOMB_FUSE: f32 = 3.0;
 /// How long the blast is drawn.
 pub const BLAST_SECS: f32 = 0.4;
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Bomb {
     pub cell: (usize, usize),
     pub explode_at: f32,
@@ -110,17 +113,22 @@ pub enum Slot {
     },
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Game {
     pub profile: Profile,
     /// The profile changed enough that the app should save it.
     pub profile_dirty: bool,
     /// Recent unlocks and when to stop showing them.
+    #[serde(skip)]
     pub notices: Vec<(String, f32)>,
     pub rng: Rng,
     pub grid: Grid,
+    #[serde(skip)]
     pub dist: Vec<u16>,
     pub towers: Vec<Option<Tower>>,
     pub creeps: Vec<Option<Creep>>,
+    /// Shots in flight are not kept in a saved game.
+    #[serde(skip)]
     pub projs: Vec<Proj>,
     pub flame_hp: i32,
     pub gold: i32,
@@ -134,7 +142,9 @@ pub struct Game {
     /// Offer to bring back after a returned piece is bought again, so that
     /// buying and returning is not a free reroll.
     pub shelved_offer: Option<Piece>,
+    #[serde(skip)]
     pub ghost: Option<(usize, usize)>,
+    #[serde(skip)]
     pub mouse: (f32, f32),
     /// Played with a finger, so a held shape waits on the board, here.
     pub touch: bool,
@@ -155,6 +165,7 @@ pub struct Game {
     /// Every click on a tower sells it.
     pub pending_sell: bool,
     /// Recent blasts: cell and when to stop drawing.
+    #[serde(skip)]
     pub blasts: Vec<((usize, usize), f32)>,
     pub hand_cards: Vec<Card>,
     pub time: f32,
@@ -165,9 +176,12 @@ pub struct Game {
     pub chill_flame_until: f32,
     /// A Frost Nova played before a wave, for the creeps that come first.
     pub frost_until: f32,
+    #[serde(skip)]
     pub floats: Vec<FloatText>,
     /// What there was to hear since the player last took it.
+    #[serde(skip)]
     sounds: Vec<Sound>,
+    #[serde(skip)]
     pub banner: Option<(String, f32)>,
     pub spawn_edges: [usize; 2],
     /// On the globe: the drop points of the wave being built for or fought, one to a ship.
@@ -202,16 +216,93 @@ pub struct Game {
     pub turned_at: f32,
     /// When the globe's ships last set off: to their drop points as a wave starts, home after it.
     pub flown_at: f32,
+    /// The endless wave's ships, which ferry pests from the wormhole a load at a time.
+    pub ferries: Vec<Ferry>,
+    /// Queens and flying pests that the next ship out will carry.
+    owed: (usize, usize),
+    /// When a ship last whooshed, so that a group sounds once.
+    whoosh_at: f32,
     /// The board last moved by rolling this way, not by turning.
     pub rolled: Option<Roll>,
     /// How the board changed for the coming wave, until that wave starts.
     pub changed: Option<Change>,
     /// The Bard's latest words and when the bubble goes away.
+    #[serde(skip, default = "quiet")]
     pub speech: (Line, f32),
     /// The Bard's colour, and the one to follow.
     pub tune: Tune,
     /// Picks the Bard's words, apart from `rng` so that they never change a game.
     voice_rng: Rng,
+}
+
+/// The shape of a saved game. A save of another version is not read.
+const SAVE_VERSION: u32 = 1;
+
+#[derive(serde::Serialize)]
+struct Saving<'a> {
+    version: u32,
+    globe: bool,
+    game: &'a Game,
+}
+
+#[derive(serde::Deserialize)]
+struct Saved {
+    version: u32,
+    globe: bool,
+    game: Game,
+}
+
+impl Game {
+    /// Something was done in it: a wave was started, or a shape or tower set down.
+    pub fn begun(&self) -> bool {
+        self.wave > 0 || self.kills > 0 || !self.grid.pieces.is_empty() || self.towers.iter().any(Option::is_some)
+    }
+
+    /// The game as text to keep, to be gone on with later. None for a game that is won or
+    /// lost, or has not begun: there is nothing to go on with.
+    pub fn to_save(&self) -> Option<String> {
+        if self.over.is_some() || !self.begun() {
+            return None;
+        }
+        serde_json::to_string(&Saving { version: SAVE_VERSION, globe: crate::grid::globe(), game: self }).ok()
+    }
+
+    /// The game a save holds, with the world made the one it was played in (flat, or the
+    /// globe). None for anything that is not a whole save of this version.
+    pub fn from_save(text: &str) -> Option<Game> {
+        let saved: Saved = serde_json::from_str(text).ok()?;
+        let mut game = saved.game;
+        if saved.version != SAVE_VERSION || game.over.is_some() {
+            return None;
+        }
+        let was = crate::grid::globe();
+        crate::grid::set_globe(saved.globe);
+        let (w, h) = (crate::grid::grid_w(), crate::grid::grid_h());
+        let fits = game.grid.fits_world()
+            && game.towers.iter().flatten().all(|t| t.cell.0 < w && t.cell.1 < h)
+            && game.creeps.iter().flatten().all(|c| c.x >= 0.0 && c.y >= 0.0 && (c.x as usize) < w && (c.y as usize) < h);
+        if !fits {
+            crate::grid::set_globe(was);
+            return None;
+        }
+        // What was left out is made again: the ways to the Bard. Shots in flight are gone.
+        game.recompute();
+        game.cancel_modes();
+        Some(game)
+    }
+
+    /// A one-line word on where a saved game stands, for the offer to go on with it.
+    pub fn standing(&self) -> String {
+        match self.held() {
+            Some(held) => format!("{}, held {}:{:02}, ♥ {}", ENDLESS_NAME, held as u32 / 60, held as u32 % 60, self.flame_hp),
+            None => format!("wave {} of {}, ♥ {}, {} gold", if self.phase == Phase::Build { self.wave + 1 } else { self.wave }, waves::WIN_WAVE, self.flame_hp, self.gold),
+        }
+    }
+}
+
+/// What the Bard says in a game that was saved: nothing, till the next moment.
+fn quiet() -> (Line, f32) {
+    (Line { text: "", play: None }, 0.0)
 }
 
 impl Game {
@@ -286,6 +377,9 @@ impl Game {
             endless_due: [0.0; 3],
             turned_at: -TURN_SECS,
             flown_at: -FLY_SECS,
+            ferries: Vec::new(),
+            owed: (0, 0),
+            whoosh_at: -1.0,
             rolled: None,
             changed: None,
             speed: 1.0,
@@ -577,8 +671,14 @@ impl Game {
         self.wave = waves::WIN_WAVE + 1;
         self.phase = Phase::Combat;
         self.endless = Some(self.time);
-        self.endless_due = [self.time + FLY_SECS, self.time + 30.0, self.time + 12.0];
+        self.endless_due = [self.time, self.time + 30.0, self.time + 12.0];
         self.pick_drops(self.wave);
+        // The ships take their turns in a chance order, so the attack comes from here, then there.
+        for i in (1..self.drops.len()).rev() {
+            self.drops.swap(i, self.fleet_rng.range(0, i as i32) as usize);
+        }
+        self.ferries = self.drops.iter().map(|&edge| Ferry { edge, leg: Leg::Home, since: self.time, secs: FLY_SECS, load: 0, queens: 0, flyers: 0, next: 0.0 }).collect();
+        self.owed = (0, 0);
         self.dropped = 0;
         self.spawn_queue.clear();
         self.goal = None;
@@ -587,9 +687,6 @@ impl Game {
         self.banner = Some((ENDLESS_NAME.to_string(), self.time + 2.5 * self.speed));
         self.flown_at = self.time;
         self.hear(Sound::WaveStart);
-        if crate::grid::globe() {
-            self.hear(Sound::PortalFly);
-        }
     }
 
     /// How long the endless wave has been held, in seconds.
@@ -610,25 +707,158 @@ impl Game {
         Some((all.into_iter().step_by(every).collect(), party))
     }
 
-    /// The endless wave's stream: pests ever closer together, and queens and flying pests ever
-    /// more often.
+    /// The endless wave: ships leave the wormhole a few at a time, each drops its load and goes
+    /// back for another. With time more go at once, sooner, faster and fuller, and queens and
+    /// flying pests come more often.
     fn update_endless(&mut self) {
         let Some(held) = self.held() else { return };
-        use Kind::*;
-        if self.time >= self.endless_due[0] {
-            let kind = *self.rng.choose(&[White, Red, Blue, Yellow, Orange, Purple, Slate]);
-            let elite = self.rng.chance((0.1 + held / 600.0).min(0.5));
-            self.spawn(kind, elite, false);
-            self.endless_due[0] = self.time + (0.55 - held / 300.0).max(0.1);
-        }
         if self.time >= self.endless_due[1] {
-            self.spawn(Boss, false, false);
+            self.owed.0 += 1;
             self.endless_due[1] = self.time + (45.0 - held / 8.0).max(10.0);
         }
         if self.time >= self.endless_due[2] {
-            self.spawn(waves::FLYER, false, true);
+            self.owed.1 += 1;
             self.endless_due[2] = self.time + (14.0 - held / 12.0).max(2.0);
         }
+        if self.time >= self.endless_due[0] {
+            let (group, secs) = (Ferry::group(held), FLY_SECS / Ferry::speed(held));
+            let mut sent = 0;
+            for _ in 0..self.ferries.len() {
+                if sent == group {
+                    break;
+                }
+                let i = self.dropped % self.ferries.len();
+                self.dropped += 1;
+                if self.ferries[i].leg != Leg::Home {
+                    continue;
+                }
+                // The first of a group carries what queens and flying pests are owed.
+                let (queens, flyers) = std::mem::take(&mut self.owed);
+                let f = &mut self.ferries[i];
+                (f.leg, f.since, f.secs) = (Leg::Out, self.time, secs);
+                (f.load, f.queens, f.flyers) = (Ferry::load(held), queens, flyers);
+                sent += 1;
+            }
+            if sent > 0 {
+                self.whoosh();
+            }
+            self.endless_due[0] = self.time + Ferry::gap(held);
+        }
+        for i in 0..self.ferries.len() {
+            let f = &mut self.ferries[i];
+            match f.leg {
+                Leg::Home => {}
+                Leg::Out if self.time >= f.since + f.secs => (f.leg, f.next) = (Leg::Drop, self.time),
+                Leg::Back if self.time >= f.since + f.secs => f.leg = Leg::Home,
+                Leg::Out | Leg::Back => {}
+                Leg::Drop if f.queens + f.flyers + f.load == 0 => {
+                    (f.leg, f.since) = (Leg::Back, self.time);
+                    self.whoosh();
+                }
+                Leg::Drop if self.time >= f.next => {
+                    f.next = self.time + Ferry::every(held);
+                    let edge = f.edge;
+                    use Kind::*;
+                    let (kind, elite, fly) = if f.queens > 0 {
+                        f.queens -= 1;
+                        (Boss, false, false)
+                    } else if f.flyers > 0 {
+                        f.flyers -= 1;
+                        (waves::FLYER, false, true)
+                    } else {
+                        f.load -= 1;
+                        (*self.rng.choose(&[White, Red, Blue, Yellow, Orange, Purple, Slate]), self.rng.chance((0.1 + held / 600.0).min(0.5)), false)
+                    };
+                    self.spawn_from(edge, kind, elite, fly);
+                }
+                Leg::Drop => {}
+            }
+        }
+    }
+
+    /// The sound of ships setting off. Those that go together sound once.
+    fn whoosh(&mut self) {
+        if crate::grid::globe() && self.time - self.whoosh_at > 0.4 {
+            self.whoosh_at = self.time;
+            self.hear(Sound::PortalFly);
+        }
+    }
+
+    /// How much of its way out from the wormhole the ship for a way in has flown: 0 at home,
+    /// 1 over its drop point. The endless wave's ships each go their own way.
+    pub fn ship_out(&self, edge: usize) -> f32 {
+        let smooth = |t: f32| t * t * (3.0 - 2.0 * t);
+        if let Some(f) = self.ferries.iter().find(|f| f.edge == edge).filter(|_| self.endless.is_some()) {
+            let t = smooth(((self.time - f.since) / f.secs).clamp(0.0, 1.0));
+            return match f.leg {
+                Leg::Home => 0.0,
+                Leg::Out => t,
+                Leg::Drop => 1.0,
+                Leg::Back => 1.0 - t,
+            };
+        }
+        let t = smooth(((self.time - self.flown_at) / FLY_SECS).clamp(0.0, 1.0));
+        if self.phase == Phase::Build { 1.0 - t } else { t }
+    }
+}
+
+/// What a ship of the endless wave is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
+pub enum Leg {
+    /// In the wormhole, taking on its next load.
+    Home,
+    /// Flying out to its drop point.
+    Out,
+    /// Over its drop point, dropping its load.
+    Drop,
+    /// Flying back to the wormhole.
+    Back,
+}
+
+/// A ship of the endless wave.
+#[derive(Clone, Debug, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Ferry {
+    /// The way in it drops at.
+    pub edge: usize,
+    pub leg: Leg,
+    /// When its flight out or back began, and how long that flight takes.
+    pub since: f32,
+    pub secs: f32,
+    /// What is still aboard: pests that walk, queens, and pests that fly.
+    pub load: usize,
+    pub queens: usize,
+    pub flyers: usize,
+    /// When it drops the next one.
+    next: f32,
+}
+
+/// How the endless wave grows with the seconds it has been held.
+impl Ferry {
+    /// How many ships leave the wormhole together.
+    pub fn group(held: f32) -> usize {
+        (2 + (held / 90.0) as usize).min(4)
+    }
+
+    /// Seconds from one group's leaving to the next's.
+    pub fn gap(held: f32) -> f32 {
+        (10.0 - held / 30.0).max(6.0)
+    }
+
+    /// Pests in a ship's load.
+    pub fn load(held: f32) -> usize {
+        (12 + (held / 20.0) as usize).min(24)
+    }
+
+    /// How many times faster than in the twenty waves the ships fly.
+    pub fn speed(held: f32) -> f32 {
+        (1.0 + held / 200.0).min(2.5)
+    }
+
+    /// Seconds between two pests dropped by one ship.
+    pub fn every(held: f32) -> f32 {
+        (0.3 - held / 2000.0).max(0.12)
     }
 }
 
@@ -654,13 +884,16 @@ impl Game {
             // The ships take turns, so each drops a stream of its own.
             self.dropped += 1;
             self.drops[(self.dropped - 1) % self.drops.len()]
-        } else if self.endless.is_some() {
-            self.rng.range(0, 3) as usize
         } else if self.wave >= SIDE_ENTRANCE_WAVE && self.rng.chance(0.4) {
             self.spawn_edges[1]
         } else {
             self.spawn_edges[0]
         };
+        self.spawn_from(edge, kind, elite, fly);
+    }
+
+    /// Sets a pest down at a way in.
+    fn spawn_from(&mut self, edge: usize, kind: Kind, elite: bool, fly: bool) {
         let (sx, sy) = spawns()[edge];
         let hp_mult = self.hp_mult() * if elite { waves::ELITE_HP } else { 1.0 } * if fly { waves::FLYER_HP } else { 1.0 };
         let mut c = Creep::new(kind, sx as f32 + 0.5, sy as f32 + 0.5, hp_mult);
@@ -668,7 +901,9 @@ impl Game {
         c.fly = fly;
         if crate::grid::globe() {
             // It waits in the ship till that is over its drop point.
-            c.drop = DROP_SECS + (self.flown_at + FLY_SECS - self.time).max(0.0);
+            // An endless wave's ship is there already.
+            let wait = if self.endless.is_some() { 0.0 } else { (self.flown_at + FLY_SECS - self.time).max(0.0) };
+            c.drop = DROP_SECS + wait;
         }
         c.speed_mult = waves::wave_speed_mult(self.wave);
         if self.time < self.frost_until {
@@ -2350,6 +2585,18 @@ mod tests {
             assert!(g.over.is_none() && g.phase == Phase::Combat && g.party.is_none() && g.wave == waves::WIN_WAVE + 1);
             assert_eq!(g.entrances().len(), if globe { 16 } else { 4 });
             // Pests keep coming from every side, with queens and flying ones, and the wave never clears.
+            // Two ships set off at once, and the rest wait their turn in the wormhole.
+            g.update(0.05);
+            assert_eq!(g.ferries.iter().filter(|f| f.leg == Leg::Out).count(), 2);
+            assert_eq!(g.take_sounds().contains(&Sound::PortalFly), globe);
+            assert!(g.creeps.iter().flatten().count() == 0, "none dropped till a ship is there");
+            wait(&mut g, FLY_SECS + 12.0 * Ferry::every(0.0) + 0.3);
+            assert_eq!(g.creeps.iter().flatten().count(), 24, "a dozen from each");
+            assert_eq!(g.ferries.iter().filter(|f| f.leg == Leg::Back).count(), 2, "and home for more");
+            assert_eq!(g.take_sounds().iter().filter(|s| **s == Sound::PortalFly).count(), usize::from(globe), "one whoosh for the pair");
+            // With time more go together, sooner, fuller and faster.
+            assert!(Ferry::group(400.0) > Ferry::group(0.0) && Ferry::gap(400.0) < Ferry::gap(0.0));
+            assert!(Ferry::load(400.0) > Ferry::load(0.0) && Ferry::speed(400.0) > Ferry::speed(0.0) && Ferry::every(400.0) < Ferry::every(0.0));
             let (mut boss, mut flying, mut sides) = (false, false, std::collections::BTreeSet::new());
             let early = g.hp_mult();
             for _ in 0..(70.0f32 / 0.05) as u32 {
@@ -2365,6 +2612,10 @@ mod tests {
                 assert!(g.phase == Phase::Combat && g.over.is_none());
             }
             assert!(boss && flying && sides.len() == g.entrances().len(), "{boss} {flying} {sides:?}");
+            // The ships ferry: a few are out at a time, and each goes back for another load.
+            assert_eq!(g.ferries.len(), g.entrances().len());
+            assert!(g.ferries.iter().filter(|f| f.leg != Leg::Home).count() <= 2 * Ferry::group(70.0), "they take turns");
+            assert!((0..g.entrances().len()).all(|e| (0.0..=1.0).contains(&g.ship_out(e))));
             assert!(g.hp_mult() > early * 1.5 && g.held().unwrap() > 69.0);
             // The last stand may be raised at any time now, four of them, and they stay.
             g.gold = 10_000;
@@ -2565,6 +2816,59 @@ mod tests {
 
     fn px(c: usize) -> f32 {
         (c as f32 + 0.5) * CELL_PX
+    }
+
+    #[test]
+    fn a_game_in_progress_is_saved_and_gone_on_with() {
+        for globe in [false, true] {
+            crate::grid::set_globe(globe);
+            let mut g = Game::new(11);
+            assert!(!g.begun() && g.to_save().is_none(), "nothing to keep yet");
+            let (fx, fy) = flame();
+            for (i, f) in [Family::White, Family::Red, Family::Yellow].into_iter().enumerate() {
+                let at = (fx + 2, fy - 1 + i);
+                g.grid.place(&dot(), at.0, at.1);
+                g.recompute();
+                g.gold += 100;
+                g.buy_tower(f, at.0, at.1);
+            }
+            g.next_wave();
+            wait(&mut g, 6.0);
+            assert!(g.phase == Phase::Combat && g.creeps.iter().flatten().count() > 0);
+            let text = g.to_save().expect("a game in progress");
+            // Read in the other world, it makes the world its own again.
+            crate::grid::set_globe(!globe);
+            let mut back = Game::from_save(&text).expect("a whole save");
+            assert_eq!(crate::grid::globe(), globe);
+            assert_eq!((back.wave, back.gold, back.flame_hp, back.kills, back.time), (g.wave, g.gold, g.flame_hp, g.kills, g.time));
+            assert!(back.phase == g.phase && back.dist == g.dist && back.grid.pieces.len() == 3);
+            assert_eq!(back.towers.iter().flatten().map(|t| (t.family, t.cell)).collect::<Vec<_>>(), g.towers.iter().flatten().map(|t| (t.family, t.cell)).collect::<Vec<_>>());
+            assert_eq!(back.creeps.iter().flatten().map(|c| (c.kind, c.x, c.y, c.hp)).collect::<Vec<_>>(), g.creeps.iter().flatten().map(|c| (c.kind, c.x, c.y, c.hp)).collect::<Vec<_>>());
+            assert_eq!(back.rng.range(0, 1_000_000), g.rng.range(0, 1_000_000), "the same chances to come");
+            assert!(back.standing().starts_with("wave 1 of 20"), "{}", back.standing());
+            // It plays on: the wave is cleared and the next can be built for.
+            for _ in 0..4000 {
+                back.update(0.05);
+                if back.phase == Phase::Build {
+                    break;
+                }
+            }
+            assert!(back.phase == Phase::Build && back.wave == 1 && back.over.is_none());
+            // The endless wave is kept too, ships and all.
+            back.skip_to(99);
+            assert!(back.to_save().is_none(), "a game that is won is not kept");
+            back.go_endless();
+            wait(&mut back, 3.0);
+            let endless = Game::from_save(&back.to_save().unwrap()).unwrap();
+            assert!(endless.endless == back.endless && endless.ferries == back.ferries && endless.standing().contains("held 0:0"), "{}", endless.standing());
+            // A game that is lost is not kept, and junk is not a game.
+            back.over = Some(false);
+            assert!(back.to_save().is_none());
+            assert!(Game::from_save("").is_none() && Game::from_save("{\"version\":1}").is_none());
+            assert!(Game::from_save(&text.replacen("\"version\":1", "\"version\":0", 1)).is_none(), "nor a save of another version");
+            assert_eq!(crate::grid::globe(), globe, "what is not read leaves the world alone");
+        }
+        crate::grid::set_globe(false);
     }
 
     fn dot() -> Piece {

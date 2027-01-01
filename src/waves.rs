@@ -6,6 +6,7 @@ pub const WIN_WAVE: u32 = 20;
 pub const ELITE_HP: f32 = 2.2;
 
 #[derive(Clone, Copy)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Spawn {
     pub kind: Kind,
     pub delay: f32,

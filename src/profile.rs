@@ -16,6 +16,7 @@ pub enum Lock {
 }
 
 #[derive(Clone, Default, PartialEq, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Profile {
     pub xp: u32,
     pub mastery: [u32; 7],
@@ -41,7 +42,6 @@ pub fn unlock_level(family: Family) -> u32 {
 
 impl Profile {
     /// Everything unlocked.
-    #[cfg(test)]
     pub fn maxed() -> Self {
         Profile { xp: 1_000_000, mastery: [1_000_000; 7], seen: 0 }
     }

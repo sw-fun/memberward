@@ -2,6 +2,7 @@ use crate::colour::match_mult;
 use crate::tower::{Family, ALL_FAMILIES};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Kind {
     White,
     Red,
@@ -141,6 +142,7 @@ pub fn best_against(kind: Kind) -> Vec<(Family, f32)> {
 }
 
 #[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Creep {
     pub kind: Kind,
     pub hp: f32,
