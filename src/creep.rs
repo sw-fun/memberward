@@ -158,6 +158,8 @@ pub struct Creep {
     pub speed_mult: f32,
     /// Bit per tower family that has hit this creep, for mastery.
     pub hit_by: u8,
+    /// Seconds left of its fall from a flying portal. It does not walk till it lands.
+    pub drop: f32,
 }
 
 impl Creep {
@@ -182,6 +184,7 @@ impl Creep {
             bounty: 0,
             elite: false,
             speed_mult: 1.0,
+            drop: 0.0,
             hit_by: 0,
         }
     }

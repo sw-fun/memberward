@@ -2,7 +2,7 @@
 //! dragged and turned before it is placed, because a finger can't hover.
 
 use crate::game::Game;
-use crate::grid::{CELL_PX, GRID_H, GRID_W};
+use crate::grid::{CELL_PX, grid_h, grid_w};
 
 /// How far beside a target a tap may land, in cells.
 const REACH: f32 = 1.3;
@@ -16,7 +16,7 @@ fn size(g: &Game) -> (i32, i32) {
 /// Moves the waiting shape here, or as near as the board allows.
 fn put(g: &mut Game, x: i32, y: i32) {
     let (w, h) = size(g);
-    let at = (x.clamp(0, GRID_W as i32 - w) as usize, y.clamp(0, GRID_H as i32 - h) as usize);
+    let at = (x.clamp(0, grid_w() as i32 - w) as usize, y.clamp(0, grid_h() as i32 - h) as usize);
     g.stage = Some(at);
     g.ghost = g.stage;
 }
@@ -31,8 +31,8 @@ pub fn hold(g: &mut Game) {
     }
     let (x, y) = g.stage.unwrap_or_else(|| {
         let bard = g.grid.bard;
-        (0..GRID_W * GRID_H)
-            .map(|i| (i % GRID_W, i / GRID_W))
+        (0..grid_w() * grid_h())
+            .map(|i| (i % grid_w(), i / grid_w()))
             .filter(|&(x, y)| g.hand_fits(x, y))
             .min_by_key(|&(x, y)| x.abs_diff(bard.0).pow(2) + y.abs_diff(bard.1).pow(2))
             .unwrap_or(bard)
@@ -78,8 +78,8 @@ pub fn aim(g: &Game, (px, py): (f32, f32)) -> (f32, f32) {
         return (px, py);
     }
     let far = |c: &(usize, usize)| (c.0 as f32 + 0.5 - x).hypot(c.1 as f32 + 0.5 - y);
-    (0..GRID_W * GRID_H)
-        .map(|i| (i % GRID_W, i / GRID_W))
+    (0..grid_w() * grid_h())
+        .map(|i| (i % grid_w(), i / grid_w()))
         .filter(|c| far(c) < REACH && g.is_target(c.0, c.1))
         .min_by(|a, b| far(a).total_cmp(&far(b)))
         .map_or((px, py), |(x, y)| ((x as f32 + 0.5) * CELL_PX, (y as f32 + 0.5) * CELL_PX))
@@ -100,7 +100,7 @@ mod tests {
             assert!(g.ghost_visible() && g.ghost_valid(), "seed {seed}");
             let on_board = |g: &Game| {
                 let (x, y) = g.stage.unwrap();
-                g.hand.as_ref().unwrap().cells.iter().all(|c| x + (c.0 as usize) < GRID_W && y + (c.1 as usize) < GRID_H)
+                g.hand.as_ref().unwrap().cells.iter().all(|c| x + (c.0 as usize) < grid_w() && y + (c.1 as usize) < grid_h())
             };
             // It can't leave the board, however far it is dragged or turned.
             let from = g.stage.unwrap();

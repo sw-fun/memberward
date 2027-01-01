@@ -23,6 +23,8 @@ pub enum Sound {
     BombFuse,
     BombBlast,
     Crescendo,
+    /// A ship on its way from the wormhole to where it drops its pests.
+    PortalFly,
 }
 
 pub struct Spec {
@@ -33,7 +35,7 @@ pub struct Spec {
     pub gap: f64,
 }
 
-pub const COUNT: usize = 23;
+pub const COUNT: usize = 24;
 
 /// Every sound, by `Sound::index`.
 pub const SPECS: [Spec; COUNT] = [
@@ -60,6 +62,7 @@ pub const SPECS: [Spec; COUNT] = [
     spec("bomb-fuse", 0.5, 0.0),
     spec("bomb-blast", 0.9, 0.0),
     spec("crescendo", 0.7, 0.3),
+    spec("portal-fly", 0.6, 0.0),
 ];
 
 const fn spec(file: &'static str, volume: f32, gap: f64) -> Spec {
@@ -87,6 +90,7 @@ impl Sound {
             BombFuse => 20,
             BombBlast => 21,
             Crescendo => 22,
+            PortalFly => 23,
         }
     }
 

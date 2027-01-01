@@ -3,7 +3,7 @@
 use crate::crescendo;
 use crate::creep::Kind;
 use crate::game::{Game, Phase, BLAST_SECS, WELL_RANGE};
-use crate::grid::{Boost, Roll, View, CELL_PX, FLAME, GRID_H, GRID_W, SPAWNS};
+use crate::grid::{Boost, Roll, View, CELL_PX, flame, grid_h, grid_w, spawns};
 use crate::path;
 use crate::colour::mix;
 use crate::tune::TUNE_SECS;
@@ -236,7 +236,7 @@ pub fn swing(g: &Game, from: usize, to: usize) -> f32 {
         return 0.0;
     }
     let a = t * t * (3.0 - 2.0 * t) * std::f32::consts::FRAC_PI_2;
-    let (from, to) = (from as f32 - FLAME.0 as f32, to as f32 - FLAME.0 as f32);
+    let (from, to) = (from as f32 - flame().0 as f32, to as f32 - flame().0 as f32);
     from * a.cos() + to * a.sin() - to
 }
 
@@ -246,7 +246,7 @@ fn draw_walk(g: &Game, ctx: &CanvasRenderingContext2d) {
     let dist = path::flow_to(&g.grid, goal);
     ctx.set_fill_style(&"rgba(255,154,60,0.4)".into());
     for e in g.entrances() {
-        for (x, y) in path::route(&g.grid, &dist, SPAWNS[e]).unwrap_or_default() {
+        for (x, y) in path::route(&g.grid, &dist, spawns()[e]).unwrap_or_default() {
             circle(ctx, x as f32 + 0.5, y as f32 + 0.5, 0.05);
             let _ = ctx.fill();
         }
@@ -268,7 +268,7 @@ fn draw_walk(g: &Game, ctx: &CanvasRenderingContext2d) {
 /// Marks where the next wave enters and the route it will walk.
 fn draw_entrances(g: &Game, ctx: &CanvasRenderingContext2d) {
     for (i, edge) in g.entrances().into_iter().enumerate() {
-        let (sx, sy) = SPAWNS[edge];
+        let (sx, sy) = spawns()[edge];
         let route = path::route(&g.grid, &g.dist, (sx, sy));
         let color = match (&route, i) {
             (None, _) => "#ef5350",
@@ -286,12 +286,15 @@ fn draw_entrances(g: &Game, ctx: &CanvasRenderingContext2d) {
                 let _ = ctx.fill();
             }
         }
+        // A portal past what is in sight is marked where its pests come into sight.
+        let (first, across) = crate::grid::seen();
+        let (sx, sy) = (sx.clamp(first, first + across - 1), sy.clamp(first, first + across - 1));
         circle(ctx, sx as f32 + 0.5, sy as f32 + 0.5, 0.42);
         let _ = ctx.fill();
         text(ctx, "IN", sx as f32 + 0.5, sy as f32 + 0.66, 14.0, "#14100e", true);
         if route.is_none() {
-            let x = (sx as f32 + 0.5).clamp(3.0, GRID_W as f32 - 3.0);
-            let y = if sy == 0 { 1.6 } else { sy as f32 - 0.3 };
+            let x = (sx as f32 + 0.5).clamp(first as f32 + 3.0, (first + across) as f32 - 3.0);
+            let y = if sy == first { first as f32 + 1.6 } else { sy as f32 - 0.3 };
             text(ctx, "sealed: will break walls", x, y, 13.0, color, true);
         }
     }
@@ -301,8 +304,8 @@ fn draw_entrances(g: &Game, ctx: &CanvasRenderingContext2d) {
 /// towers that can't take the picked upgrade.
 fn draw_targets(g: &Game, ctx: &CanvasRenderingContext2d) {
     let on = (g.time * 6.0).sin() * 0.5 + 0.5;
-    for y in 0..GRID_H {
-        for x in 0..GRID_W {
+    for y in 0..grid_h() {
+        for x in 0..grid_w() {
             if g.is_target(x, y) {
                 // Whole areas light up for blocks, so keep those calmer.
                 let (line, fill) = if g.pending_upgrade.is_some() || g.card_targeting.is_some() || g.pending_sell {
@@ -325,25 +328,43 @@ fn draw_targets(g: &Game, ctx: &CanvasRenderingContext2d) {
 }
 
 pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
+    // The canvas shows the squares in sight: all of the flat board, or the globe's middle.
+    let (first, across) = crate::grid::seen();
+    let k = f64::from(crate::grid::FIELD as f32 / across as f32);
+    ctx.save();
+    let _ = ctx.scale(k, k);
+    let _ = ctx.translate((-(first as f32) * CELL_PX).into(), (-(first as f32) * CELL_PX).into());
+    draw_world(g, ctx);
+    ctx.restore();
+}
+
+/// A place on the canvas's flat board, as a place in the world: they differ on the globe.
+fn far(x: f32, y: f32) -> (f32, f32) {
+    let (first, across) = crate::grid::seen();
+    let k = across as f32 / crate::grid::FIELD as f32;
+    (first as f32 + x * k, first as f32 + y * k)
+}
+
+fn draw_world(g: &Game, ctx: &CanvasRenderingContext2d) {
     let front = g.grid.view == View::Front;
     ctx.set_fill_style(&if front { "#1a1512" } else { "#11171c" }.into());
-    let _ = ctx.fill_rect(0.0, 0.0, (GRID_W as f32 * CELL_PX).into(), (GRID_H as f32 * CELL_PX).into());
+    let _ = ctx.fill_rect(0.0, 0.0, (grid_w() as f32 * CELL_PX).into(), (grid_h() as f32 * CELL_PX).into());
 
-    for y in 0..GRID_H {
-        for x in 0..GRID_W {
+    for y in 0..grid_h() {
+        for x in 0..grid_w() {
             ctx.set_stroke_style(&if front { "#2a221c" } else { "#1d2932" }.into());
             stroke_rect(ctx, x, y, 0.0);
         }
     }
-    text(ctx, if front { "FRONT VIEW" } else { "SIDE VIEW" }, 19.2, 20.72, 13.0, "rgba(232,220,200,0.45)", true);
+    text(ctx, if front { "FRONT VIEW" } else { "SIDE VIEW" }, far(19.2, 20.72).0, far(19.2, 20.72).1, 13.0, "rgba(232,220,200,0.45)", true);
 
     // Everything on the board rolls with it; entrances and grid stay.
     ctx.save();
-    spin(ctx, (GRID_W as f32 / 2.0, GRID_H as f32 / 2.0), roll_angle(g));
+    spin(ctx, (grid_w() as f32 / 2.0, grid_h() as f32 / 2.0), roll_angle(g));
     ctx.set_global_alpha(if g.rolled.is_some() { 1.0 } else { g.turned().into() });
 
-    for y in 0..GRID_H {
-        for x in 0..GRID_W {
+    for y in 0..grid_h() {
+        for x in 0..grid_w() {
             let Some(cell) = g.grid.get(x, y) else { continue };
             if let Some(b) = cell.boost {
                 if cell.piece.is_none() {
@@ -408,7 +429,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
         } else {
             let to = g.wave_view().name();
             let note = format!("Wave {} comes from the {to}. Press T to turn the board.", g.wave + 1);
-            text(ctx, &note, 10.5, 19.4, 16.0, "#ffd54f", true);
+            text(ctx, &note, far(10.5, 19.4).0, far(10.5, 19.4).1, 16.0, "#ffd54f", true);
         }
     }
 
@@ -615,7 +636,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
         let piece = g.hand.as_ref().unwrap();
         for (&(dx, dy), boost) in piece.cells.iter().zip(&piece.boosts) {
             let (x, y) = (gx as i32 + dx, gy as i32 + dy);
-            if x < 0 || y < 0 || x >= GRID_W as i32 || y >= GRID_H as i32 {
+            if x < 0 || y < 0 || x >= grid_w() as i32 || y >= grid_h() as i32 {
                 continue;
             }
             ctx.set_fill_style(&color.into());
@@ -646,19 +667,19 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d) {
     }
 
     if g.phase == Phase::Build && g.wave == 0 {
-        text(ctx, "Buy a piece, place it, add towers, then NEXT WAVE", 10.5, 3.2, 16.0, "#e8dcc8", true);
+        text(ctx, "Buy a piece, place it, add towers, then NEXT WAVE", far(10.5, 3.2).0, far(10.5, 3.2).1, 16.0, "#e8dcc8", true);
     }
     if let Some((banner, until)) = &g.banner {
         if g.time < *until {
-            text(ctx, banner, 10.5, 10.5, 40.0, "rgba(232,220,200,0.9)", true);
+            text(ctx, banner, far(10.5, 10.5).0, far(10.5, 10.5).1, 40.0, "rgba(232,220,200,0.9)", true);
         }
     }
     if let Some(won) = g.over {
         ctx.set_fill_style(&"rgba(10,8,6,0.75)".into());
-        let _ = ctx.fill_rect(0.0, 0.0, (GRID_W as f32 * CELL_PX).into(), (GRID_H as f32 * CELL_PX).into());
+        let _ = ctx.fill_rect(0.0, 0.0, (grid_w() as f32 * CELL_PX).into(), (grid_h() as f32 * CELL_PX).into());
         let msg = if won { "THE BARD SINGS ON!" } else { "THE BARD FALLS SILENT" };
-        text(ctx, msg, 10.5, 10.0, 36.0, if won { "#ffd54f" } else { "#ef5350" }, true);
-        text(ctx, &format!("waves: {}  kills: {}", g.wave, g.kills), 10.5, 11.2, 18.0, "#e8dcc8", true);
-        text(ctx, crate::story::ending(won), 10.5, 12.1, 18.0, "#efe6d2", true);
+        text(ctx, msg, far(10.5, 10.0).0, far(10.5, 10.0).1, 36.0, if won { "#ffd54f" } else { "#ef5350" }, true);
+        text(ctx, &format!("waves: {}  kills: {}", g.wave, g.kills), far(10.5, 11.2).0, far(10.5, 11.2).1, 18.0, "#e8dcc8", true);
+        text(ctx, crate::story::ending(won), far(10.5, 12.1).0, far(10.5, 12.1).1, 18.0, "#efe6d2", true);
     }
 }

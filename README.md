@@ -193,6 +193,17 @@ The models are written as code in `iso/sprites.blood` and rendered ahead of time
 Bloodshot renderer (the script says where it looks for it): `scripts/iso-build.sh` builds the film, `scripts/iso-sprites.py` renders and packs
 it. Playing and building the game need neither.
 
+## The globe (a trial)
+
+Add `?globe` to the address (`?iso&globe` for the 2.5D view of it) and the board has no edge: it is the top of a large
+ball, with far more ground than is ever in sight. Pests have four drop points, over the corners of what is in sight,
+fourteen squares each way from the Bard's first place, and they take the shortest way, so no wall can be closed against
+the board's side: they go round it. The flat view shows the 31 by 31 squares round the middle. The 2.5D view shows the
+ball's curve, and what stands on it leans away from its middle. A wormhole, a slowly spinning funnel, hangs past the
+ball's far rim; as a wave starts a ship flies out of it to the wave's drop point and lets its pests fall, and after the
+wave it flies back in. Pests dropped past the rim come up over it. Without `?globe` the game is the flat board as
+before.
+
 ## On a phone, full screen
 
 A browser's own bars take a good part of a phone's screen, most of all held sideways. Two ways round them:

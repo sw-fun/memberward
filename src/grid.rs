@@ -2,16 +2,74 @@ use crate::path;
 use crate::rng::Rng;
 use crate::tower::Family;
 
-pub const GRID_W: usize = 21;
-pub const GRID_H: usize = 21;
+/// The flat board's side in squares, and the side of the part of any board that a game is set out on.
+pub const FIELD: usize = 21;
+/// The globe's world: far more than is ever in sight, so that its edges are never met.
+pub const GLOBE: usize = 63;
+/// How many squares across the flat picture shows of the globe.
+pub const SIGHT: usize = 31;
+/// How many rows and as many columns from the Bard's first place the globe's portals hang: on
+/// the corners of what is in sight, so that in the 2.5D view one is straight past the ball's far rim.
+pub const PORTAL: usize = 14;
 pub const CELL_PX: f32 = 34.0;
-pub const CANVAS_PX: f32 = GRID_W as f32 * CELL_PX;
+/// The flat canvas's side, whatever the world's size.
+pub const CANVAS_PX: f32 = FIELD as f32 * CELL_PX;
 
-/// Where the Bard starts.
-pub const FLAME: (usize, usize) = (10, 10);
 /// The Bard keeps to this many rows and columns around its start.
 const GROVE: usize = 6;
-pub const SPAWNS: [(usize, usize); 4] = [(10, 0), (10, 20), (0, 10), (20, 10)];
+
+thread_local! {
+    /// The world's side in squares. It is set before a game is made and not while one is played.
+    static SIDE: std::cell::Cell<usize> = const { std::cell::Cell::new(FIELD) };
+}
+
+/// Makes the world the globe's (or the flat board's again). Games made before do not fit after.
+pub fn set_globe(on: bool) {
+    SIDE.with(|s| s.set(if on { GLOBE } else { FIELD }));
+}
+
+/// The world has no edge in reach: pests drop from flying portals, not from a side.
+pub fn globe() -> bool {
+    grid_w() != FIELD
+}
+
+pub fn grid_w() -> usize {
+    SIDE.with(|s| s.get())
+}
+
+pub fn grid_h() -> usize {
+    grid_w()
+}
+
+/// The whole world's side in the flat picture's pixels.
+pub fn world_px() -> f32 {
+    grid_w() as f32 * CELL_PX
+}
+
+/// The Bard's first place: the world's middle.
+pub fn flame() -> (usize, usize) {
+    (grid_w() / 2, grid_h() / 2)
+}
+
+/// Where pests come in: the middle of each side of the flat board, or the globe's four portals.
+pub fn spawns() -> [(usize, usize); 4] {
+    let c = grid_w() / 2;
+    if globe() {
+        return [(c - PORTAL, c - PORTAL), (c + PORTAL, c + PORTAL), (c - PORTAL, c + PORTAL), (c + PORTAL, c - PORTAL)];
+    }
+    [(c, 0), (c, 2 * c), (0, c), (2 * c, c)]
+}
+
+/// The first row or column in sight on the flat picture, and how many are: all of the flat board,
+/// or the globe's middle. The Bard keeps to his grove, so he is always in it.
+pub fn seen() -> (usize, usize) {
+    if globe() { (grid_w() / 2 - SIGHT / 2, SIGHT) } else { (0, FIELD) }
+}
+
+/// The first and last row or column of the part a game is set out on: the flat board, or as much round the globe's middle.
+pub fn field() -> (usize, usize) {
+    (grid_w() / 2 - FIELD / 2, grid_w() / 2 + FIELD / 2)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Boost {
@@ -248,8 +306,8 @@ impl Roll {
     /// Where a cell goes. Entrances land on entrances, the center stays.
     pub fn cell(self, (x, y): (usize, usize)) -> (usize, usize) {
         match self {
-            Roll::Clockwise => (GRID_H - 1 - y, x),
-            Roll::Counterclockwise => (y, GRID_W - 1 - x),
+            Roll::Clockwise => (grid_h() - 1 - y, x),
+            Roll::Counterclockwise => (y, grid_w() - 1 - x),
         }
     }
 
@@ -295,40 +353,42 @@ pub struct Grid {
 }
 
 fn reserved(cell: (usize, usize)) -> bool {
-    cell == FLAME || SPAWNS.contains(&cell)
+    cell == flame() || spawns().contains(&cell)
 }
 
 /// Average steps from the entrances to the Bard; none if any is walled off.
 fn walk(dist: &[u16]) -> Option<f32> {
-    let steps = SPAWNS.map(|(x, y)| dist[y * GRID_W + x]);
+    let steps = spawns().map(|(x, y)| dist[y * grid_w() + x]);
     (!steps.contains(&path::INF)).then(|| steps.iter().map(|&d| d as f32).sum::<f32>() / 4.0)
 }
 
 impl Grid {
     pub fn new(rng: &mut Rng) -> Self {
-        let mut cells = vec![Cell::default(); GRID_W * GRID_H];
-        let protected: Vec<(usize, usize)> = SPAWNS.to_vec();
+        let mut cells = vec![Cell::default(); grid_w() * grid_h()];
+        let protected: Vec<(usize, usize)> = spawns().to_vec();
         let mut placed = 0;
         while placed < 7 {
-            let x = rng.range(0, GRID_W as i32 - 1) as usize;
-            let y = rng.range(0, GRID_H as i32 - 1) as usize;
-            if (x, y) == FLAME || protected.contains(&(x, y)) {
+            // On the globe too the markers lie where the game is played, round its middle.
+            let (low, high) = field();
+            let x = rng.range(low as i32, high as i32) as usize;
+            let y = rng.range(low as i32, high as i32) as usize;
+            if (x, y) == flame() || protected.contains(&(x, y)) {
                 continue;
             }
-            let i = y * GRID_W + x;
+            let i = y * grid_w() + x;
             if cells[i].boost.is_none() {
                 cells[i].boost = Some(*rng.choose(&ALL_BOOSTS));
                 placed += 1;
             }
         }
         // Each marker keeps its row and has another column in the other view.
-        let mut other_boosts = vec![None; GRID_W * GRID_H];
+        let mut other_boosts = vec![None; grid_w() * grid_h()];
         for i in 0..cells.len() {
             while let Some(b) = cells[i].boost {
-                let x = rng.range(0, GRID_W as i32 - 1) as usize;
-                let y = i / GRID_W;
-                if !reserved((x, y)) && other_boosts[y * GRID_W + x].is_none() {
-                    other_boosts[y * GRID_W + x] = Some(b);
+                let x = rng.range(field().0 as i32, field().1 as i32) as usize;
+                let y = i / grid_w();
+                if !reserved((x, y)) && other_boosts[y * grid_w() + x].is_none() {
+                    other_boosts[y * grid_w() + x] = Some(b);
                     break;
                 }
             }
@@ -337,8 +397,8 @@ impl Grid {
             cells,
             pieces: Vec::new(),
             view: View::Front,
-            bard: FLAME,
-            other_bard: FLAME,
+            bard: flame(),
+            other_bard: flame(),
             other_boosts,
             quarters: 0,
         }
@@ -358,18 +418,18 @@ impl Grid {
     pub fn along(&self, (x, y): (usize, usize), shift: i32) -> Option<(usize, usize)> {
         let (dx, dy) = if self.upright() { (0, shift) } else { (shift, 0) };
         let (x, y) = (x as i32 + dx, y as i32 + dy);
-        let inside = (0..GRID_W as i32).contains(&x) && (0..GRID_H as i32).contains(&y);
+        let inside = (0..grid_w() as i32).contains(&x) && (0..grid_h() as i32).contains(&y);
         inside.then_some((x as usize, y as usize))
     }
 
     /// Rolls the board a quarter turn, both views together as one solid block.
     pub fn roll(&mut self, way: Roll) {
-        let was = std::mem::replace(&mut self.cells, vec![Cell::default(); GRID_W * GRID_H]);
-        let markers = std::mem::replace(&mut self.other_boosts, vec![None; GRID_W * GRID_H]);
+        let was = std::mem::replace(&mut self.cells, vec![Cell::default(); grid_w() * grid_h()]);
+        let markers = std::mem::replace(&mut self.other_boosts, vec![None; grid_w() * grid_h()]);
         for (i, (c, m)) in was.into_iter().zip(markers).enumerate() {
-            let (x, y) = way.cell((i % GRID_W, i / GRID_W));
-            self.cells[y * GRID_W + x] = c;
-            self.other_boosts[y * GRID_W + x] = m;
+            let (x, y) = way.cell((i % grid_w(), i / grid_w()));
+            self.cells[y * grid_w() + x] = c;
+            self.other_boosts[y * grid_w() + x] = m;
         }
         // On screen, right becomes down and down becomes left when clockwise.
         let flips = self.upright() == (way == Roll::Clockwise);
@@ -399,9 +459,9 @@ impl Grid {
     }
 
     fn other_blocked(&self) -> Vec<bool> {
-        let mut blocked = vec![false; GRID_W * GRID_H];
+        let mut blocked = vec![false; grid_w() * grid_h()];
         for ((x, y), _) in self.other_cells() {
-            blocked[y * GRID_W + x] = true;
+            blocked[y * grid_w() + x] = true;
         }
         blocked
     }
@@ -409,8 +469,8 @@ impl Grid {
     /// Shifts at which a piece on `cells` has room in the other view.
     fn free_shifts(&self, cells: &[(usize, usize)]) -> Vec<i32> {
         let blocked = self.other_blocked();
-        let free = |c| !SPAWNS.contains(&c) && c != self.other_bard && !blocked[c.1 * GRID_W + c.0];
-        let w = GRID_W as i32;
+        let free = |c| !spawns().contains(&c) && c != self.other_bard && !blocked[c.1 * grid_w() + c.0];
+        let w = grid_w() as i32;
         (1 - w..w).filter(|&s| cells.iter().all(|&c| self.along(c, s).is_some_and(free))).collect()
     }
 
@@ -428,7 +488,7 @@ impl Grid {
         let off = |x: f32, bard: (usize, usize)| (x - self.on_line(bard).0 as f32).abs();
         let cost = |s: i32| {
             let put: Vec<_> = cells.iter().filter_map(|&c| self.along(c, s)).collect();
-            let there = walk(&path::flow_where(self.other_bard, |x, y| blocked[y * GRID_W + x] || put.contains(&(x, y))));
+            let there = walk(&path::flow_where(self.other_bard, |x, y| blocked[y * grid_w() + x] || put.contains(&(x, y))));
             let uneven = match (here, there) {
                 (_, None) => 1000.0,
                 (None, Some(_)) => 0.0,
@@ -449,7 +509,7 @@ impl Grid {
     /// Shows the other view. Returns where each piece cell went.
     pub fn turn(&mut self) -> Vec<((usize, usize), (usize, usize))> {
         let mut moves = Vec::new();
-        let mut cells = vec![Cell::default(); GRID_W * GRID_H];
+        let mut cells = vec![Cell::default(); grid_w() * grid_h()];
         for (c, b) in cells.iter_mut().zip(&self.other_boosts) {
             c.boost = *b;
         }
@@ -457,10 +517,10 @@ impl Grid {
         for (id, p) in pieces.iter_mut().enumerate() {
             for (j, c) in p.cells.iter_mut().enumerate() {
                 let Some(to) = self.along(*c, p.shift) else { continue };
-                let new = &mut cells[to.1 * GRID_W + to.0];
+                let new = &mut cells[to.1 * grid_w() + to.0];
                 new.piece = Some(id);
                 new.piece_cell_idx = Some(j);
-                new.tower = self.cells[c.1 * GRID_W + c.0].tower;
+                new.tower = self.cells[c.1 * grid_w() + c.0].tower;
                 moves.push((*c, to));
                 *c = to;
             }
@@ -479,7 +539,7 @@ impl Grid {
 
     /// Whether the Bard may stand on a cell: open, and not out by the edge.
     pub fn bard_fits(&self, c: (usize, usize)) -> bool {
-        c.0.abs_diff(FLAME.0) <= GROVE && c.1.abs_diff(FLAME.1) <= GROVE && !self.blocked(c.0, c.1)
+        c.0.abs_diff(flame().0) <= GROVE && c.1.abs_diff(flame().1) <= GROVE && !self.blocked(c.0, c.1)
     }
 
     /// Moves the Bard. In the other view it goes to the same line, or as near
@@ -488,9 +548,9 @@ impl Grid {
         self.bard = to;
         let blocked = self.other_blocked();
         let (at, line) = (self.on_line(self.other_bard).0, self.on_line(to).1);
-        self.other_bard = (0..GRID_W * GRID_H)
-            .map(|i| (i % GRID_W, i / GRID_W))
-            .filter(|&c| !blocked[c.1 * GRID_W + c.0] && !SPAWNS.contains(&c))
+        self.other_bard = (0..grid_w() * grid_h())
+            .map(|i| (i % grid_w(), i / grid_w()))
+            .filter(|&c| !blocked[c.1 * grid_w() + c.0] && !spawns().contains(&c))
             .min_by_key(|&c| self.on_line(c).0.abs_diff(at) + 3 * self.on_line(c).1.abs_diff(line))
             .unwrap_or(self.other_bard);
     }
@@ -503,18 +563,18 @@ impl Grid {
     }
 
     pub fn get(&self, x: usize, y: usize) -> Option<&Cell> {
-        if x >= GRID_W || y >= GRID_H {
+        if x >= grid_w() || y >= grid_h() {
             None
         } else {
-            Some(&self.cells[y * GRID_W + x])
+            Some(&self.cells[y * grid_w() + x])
         }
     }
 
     pub fn get_mut(&mut self, x: usize, y: usize) -> Option<&mut Cell> {
-        if x >= GRID_W || y >= GRID_H {
+        if x >= grid_w() || y >= grid_h() {
             None
         } else {
-            Some(&mut self.cells[y * GRID_W + x])
+            Some(&mut self.cells[y * grid_w() + x])
         }
     }
 
@@ -524,13 +584,13 @@ impl Grid {
 
     pub fn can_place(&self, cells: &[(usize, usize)]) -> bool {
         for &(x, y) in cells {
-            if x >= GRID_W || y >= GRID_H {
+            if x >= grid_w() || y >= grid_h() {
                 return false;
             }
-            if SPAWNS.contains(&(x, y)) || (x, y) == self.bard {
+            if spawns().contains(&(x, y)) || (x, y) == self.bard {
                 return false;
             }
-            let c = &self.cells[y * GRID_W + x];
+            let c = &self.cells[y * grid_w() + x];
             if c.piece.is_some() {
                 return false;
             }
@@ -559,7 +619,7 @@ impl Grid {
             protected,
         });
         for (j, &(x, y)) in cells.iter().enumerate() {
-            let c = &mut self.cells[y * GRID_W + x];
+            let c = &mut self.cells[y * grid_w() + x];
             c.piece = Some(id);
             c.piece_cell_idx = Some(j);
         }
@@ -580,7 +640,7 @@ impl Grid {
         piece.max_hp *= left;
         let cells = piece.cells.clone();
         for (j, (cx, cy)) in cells.into_iter().enumerate() {
-            self.cells[cy * GRID_W + cx].piece_cell_idx = Some(j);
+            self.cells[cy * grid_w() + cx].piece_cell_idx = Some(j);
         }
         self.pieces[pid].protected = self.shielded(pid);
         tower
@@ -592,7 +652,7 @@ impl Grid {
             // Cells refer to pieces by index, so keep the slot but empty it.
             p.boosts.clear();
             for (x, y) in std::mem::take(&mut p.cells) {
-                let c = &mut self.cells[y * GRID_W + x];
+                let c = &mut self.cells[y * grid_w() + x];
                 c.piece = None;
                 c.piece_cell_idx = None;
                 if let Some(t) = c.tower.take() {
@@ -637,7 +697,7 @@ mod tests {
             assert_eq!(g.view, View::Side);
             assert_ne!(look(&g), before);
             assert_eq!(g.cells.iter().filter(|c| c.piece.is_some()).count(), count, "pieces overlap");
-            assert!(!g.blocked(FLAME.0, FLAME.1) && SPAWNS.iter().all(|s| !g.blocked(s.0, s.1)));
+            assert!(!g.blocked(flame().0, flame().1) && spawns().iter().all(|s| !g.blocked(s.0, s.1)));
             g.turn();
             assert_eq!(look(&g), before);
         }
@@ -673,7 +733,7 @@ mod tests {
                 assert_eq!(look(&g), before);
             }
         }
-        assert!(SPAWNS.iter().all(|&s| SPAWNS.contains(&Roll::Clockwise.cell(s))) && Roll::Clockwise.cell(FLAME) == FLAME);
+        assert!(spawns().iter().all(|&s| spawns().contains(&Roll::Clockwise.cell(s))) && Roll::Clockwise.cell(flame()) == flame());
         assert_eq!(Roll::Clockwise.cell((10, 0)), (20, 10), "top goes to the right");
     }
 

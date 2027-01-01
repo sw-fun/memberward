@@ -168,7 +168,7 @@ footer .sep { opacity: 0.6; }
   border: 1px solid #efe6d2; border-radius: 8px; background: #1c1511; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.6);
 }
 /* As far down the menu as the tower is down the board, so it never leaves it. */
-.tower-menu { --at: calc((var(--row) + 0.5) / 21 * 100%); top: var(--at); transform: translateY(calc(-1 * var(--at))); }
+.tower-menu { --at: calc((var(--row) + 0.5) / var(--rows, 21) * 100%); top: var(--at); transform: translateY(calc(-1 * var(--at))); }
 .extras { margin-top: 4px; line-height: 1.35; }
 .extras small { opacity: 0.75; }
 .extras .now { color: #ffe9a8; }
@@ -474,8 +474,8 @@ footer .sep { opacity: 0.6; }
    the lower rows, where it still fits on the page. */
 @media (max-width: 720px) and (orientation: portrait) {
   .tower-menu { left: 0 !important; right: 0 !important; margin: 0 auto; transform: none; }
-  .tower-menu:not(.up) { top: calc((var(--row) + 1) / 21 * 100% + 4px); }
-  .tower-menu.up { top: auto; bottom: calc((21 - var(--row)) / 21 * 100% + 4px); }
+  .tower-menu:not(.up) { top: calc((var(--row) + 1) / var(--rows, 21) * 100% + 4px); }
+  .tower-menu.up { top: auto; bottom: calc((var(--rows, 21) - var(--row)) / var(--rows, 21) * 100% + 4px); }
   /* Neither is there for a tooltip. */
   .board > .tip.show { left: 4px !important; right: 4px !important; width: auto; max-width: none; }
 }

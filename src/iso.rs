@@ -7,7 +7,7 @@ use crate::creep::Kind;
 use crate::game::{Game, Phase, BLAST_SECS};
 use crate::path;
 use crate::render;
-use crate::grid::{CELL_PX, GRID_H, GRID_W, SPAWNS};
+use crate::grid::{globe, grid_h, grid_w, spawns, CELL_PX, FIELD};
 use crate::tower::{Family, Path};
 
 use web_sys::{CanvasRenderingContext2d, HtmlImageElement};
@@ -66,7 +66,7 @@ impl Default for Camera {
     fn default() -> Self {
         // As close as shows the whole board on a wide canvas, and never further than the square one had it.
         let (w, h) = view();
-        Camera { zoom: (w / WIDTH).min(h / 650.0).clamp(1.6, MAX_ZOOM), at: place(GRID_W as f32 / 2.0, GRID_H as f32 / 2.0, 0.0, 0.0), turn: 0, angle: 0.0 }.kept()
+        Camera { zoom: (w / WIDTH).min(h / 650.0).clamp(1.6, MAX_ZOOM), at: place(grid_w() as f32 / 2.0, grid_h() as f32 / 2.0, 0.0, 0.0), turn: 0, angle: 0.0 }.kept()
     }
 }
 
@@ -258,14 +258,199 @@ pub fn project(x: f32, y: f32, up: f32) -> (f32, f32) {
 /// The same for an eye that went round the board by an angle. The board stands still.
 fn place(x: f32, y: f32, up: f32, angle: f32) -> (f32, f32) {
     let (x, y) = wheeled((x, y), angle);
+    let (x, y, up) = lifted(x, y, up);
     (ORIGIN.0 + (x - y) * TILE / 2.0, ORIGIN.1 + (x + y) * TILE / 4.0 - up * SHEET_UP * SCALE)
+}
+
+/// The globe's radius, in squares: small enough that the far portal hangs past its rim.
+const RADIUS: f32 = 36.0;
+/// How high over the ground a flying portal hangs, in squares.
+const ALOFT: f32 = 3.5;
+
+/// How much the globe's ground at a place faces the eye: under nought it is past the rim, and
+/// what stands there shows only as far as it rises over it. The flat board all faces the eye.
+fn faces(at: (f32, f32)) -> f32 {
+    if !globe() {
+        return 1.0;
+    }
+    let c = grid_w() as f32 / 2.0;
+    let (x, y) = wheeled(at, camera().angle);
+    let (dx, dy) = (x - c, y - c);
+    let r = (dx * dx + dy * dy).sqrt();
+    if r < 1e-4 {
+        return 1.0;
+    }
+    let round = r / RADIUS;
+    // The way to the eye, in the space the picture is drawn from.
+    round.sin() * (dx + dy) / r + round.cos() * TILE / 2.0 / (SHEET_UP * SCALE)
+}
+
+/// How high a pest is on its fall from a portal.
+fn fall(c: &crate::creep::Creep) -> f32 {
+    ALOFT * (c.drop / crate::game::DROP_SECS).clamp(0.0, 1.0).powi(2)
+}
+
+/// The light a flying portal sheds on the ground under it.
+fn beam(ctx: &CanvasRenderingContext2d, at: (f32, f32)) {
+    let (top, foot) = (project(at.0, at.1, ALOFT), project(at.0, at.1, 0.0));
+    ctx.begin_path();
+    ctx.move_to((top.0 - 7.0).into(), (top.1 + 24.0).into());
+    ctx.line_to((top.0 + 7.0).into(), (top.1 + 24.0).into());
+    ctx.line_to((foot.0 + 10.0).into(), foot.1.into());
+    ctx.line_to((foot.0 - 10.0).into(), foot.1.into());
+    ctx.close_path();
+    ctx.set_fill_style_str("rgba(197, 140, 255, 0.16)");
+    ctx.fill();
+}
+
+/// Where the wormhole hangs: past the ball's far rim, beyond the Bard as the eye sees him,
+/// whichever way the eye has gone round.
+fn wormhole() -> (f32, f32) {
+    let far = grid_w() as f32 / 2.0 - crate::grid::PORTAL as f32;
+    wheeled((far, far), -camera().angle)
+}
+
+/// Where the ship for a way in is now, and how much of its way out it has flown. As a wave
+/// starts it flies out of the wormhole to its drop point; after the wave it flies back in.
+fn ship_at(g: &Game, e: usize) -> ((f32, f32), f32) {
+    let (home, drop) = (wormhole(), (spawns()[e].0 as f32 + 0.5, spawns()[e].1 as f32 + 0.5));
+    let t = ((g.time - g.flown_at) / crate::game::FLY_SECS).clamp(0.0, 1.0);
+    let t = t * t * (3.0 - 2.0 * t);
+    let t = if g.phase == Phase::Build { 1.0 - t } else { t };
+    ((home.0 + (drop.0 - home.0) * t, home.1 + (drop.1 - home.1) * t), t)
+}
+
+/// The ship that carries pests from the wormhole to their drop point. `out` is how much of its
+/// way it has flown: it grows as it leaves the wormhole.
+fn ship(ctx: &CanvasRenderingContext2d, at: (f32, f32), out: f32, time: f32, colour: &str) {
+    use std::f64::consts::{PI, TAU};
+    let (px, py) = project(at.0, at.1, ALOFT);
+    let size = f64::from((out * 5.0).clamp(0.0, 1.0));
+    ctx.save();
+    let _ = ctx.translate(px.into(), f64::from(py) + f64::from((time * 2.3).sin()) * 1.5);
+    let _ = ctx.scale(size, size);
+    ctx.begin_path();
+    let _ = ctx.ellipse(0.0, -3.0, 11.0, 9.0, 0.0, PI, TAU);
+    ctx.set_fill_style_str("#8c96ab");
+    ctx.fill();
+    ctx.begin_path();
+    let _ = ctx.ellipse(0.0, 0.0, 24.0, 7.5, 0.0, 0.0, TAU);
+    ctx.set_fill_style_str("#3a3f4a");
+    ctx.fill();
+    ctx.set_stroke_style_str(colour);
+    ctx.set_line_width(2.0);
+    ctx.stroke();
+    // Lights run round its rim.
+    for n in 0..5 {
+        let lit = ((time * 3.0) as i32 + n).rem_euclid(5) == 0;
+        ctx.begin_path();
+        let _ = ctx.arc(f64::from(n - 2) * 8.0, 2.0 + f64::from((n - 2).abs()) * -0.9, 1.8, 0.0, TAU);
+        ctx.set_fill_style_str(if lit { "#ffffff" } else { colour });
+        ctx.fill();
+    }
+    ctx.restore();
+}
+
+/// A flying portal: a wormhole, which is a funnel seen from over its mouth, slowly spinning.
+fn portal(ctx: &CanvasRenderingContext2d, at: (f32, f32), time: f32, colour: &str, word: &str) {
+    use std::f64::consts::TAU;
+    let (px, py) = project(at.0, at.1, ALOFT);
+    let (px, py) = (f64::from(px), f64::from(py) + f64::from((time * 1.7).sin()) * 2.0);
+    // From the throat up to the mouth, so that the mouth lies over the rest.
+    for k in (0..=6).rev() {
+        let t = f64::from(k) / 6.0;
+        let wide = 6.0 + 24.0 * (1.0 - t) * (1.0 - t);
+        ctx.begin_path();
+        let _ = ctx.ellipse(px, py + t * 26.0, wide, wide * 0.36, 0.0, 0.0, TAU);
+        ctx.set_fill_style_str("#1b1030");
+        ctx.fill();
+        ctx.set_stroke_style_str(if k == 0 { colour } else { "rgba(197, 140, 255, 0.55)" });
+        ctx.set_line_width(if k == 0 { 3.0 } else { 1.0 });
+        ctx.stroke();
+    }
+    // Two arms wind down into it.
+    let turn = f64::from(time) * 0.8;
+    ctx.set_stroke_style_str("#efe6d2");
+    ctx.set_line_width(1.5);
+    for arm in 0..2 {
+        ctx.begin_path();
+        for n in 0..=24 {
+            let s = f64::from(n) / 24.0;
+            let (angle, r) = (turn + f64::from(arm) * TAU / 2.0 + s * 6.0, 26.0 * (1.0 - s) + 2.0);
+            let (x, y) = (px + angle.cos() * r, py + angle.sin() * r * 0.36 + s * 5.0);
+            if n == 0 { ctx.move_to(x, y) } else { ctx.line_to(x, y) }
+        }
+        ctx.stroke();
+    }
+    ctx.set_font("bold 11px sans-serif");
+    ctx.set_text_align("center");
+    ctx.set_text_baseline("middle");
+    ctx.set_fill_style_str(colour);
+    let _ = ctx.fill_text(word, px, py - 20.0);
+}
+
+/// What is past the globe's rim, drawn before the ground so that the ground hides what of it
+/// is under the rim: pests that walk up to it, and the light of the portals that dropped them.
+fn past_the_rim(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement) {
+    let middle = |(x, y): (usize, usize)| (x as f32 + 0.5, y as f32 + 0.5);
+    for e in g.entrances() {
+        if faces(middle(spawns()[e])) < 0.0 && g.phase != Phase::Build && ship_at(g, e).1 >= 1.0 {
+            beam(ctx, middle(spawns()[e]));
+        }
+    }
+    let mut pests: Vec<(f32, usize)> = g.creeps.iter().enumerate()
+        .filter_map(|(i, c)| c.as_ref().filter(|c| c.drop <= crate::game::DROP_SECS && faces((c.x, c.y)) < 0.0).map(|c| (depth((c.x, c.y)), i)))
+        .collect();
+    pests.sort_by(|a, b| a.0.total_cmp(&b.0));
+    WALKS.with_borrow(|walks| {
+        for (_, i) in pests {
+            let c = g.creeps[i].as_ref().unwrap();
+            let looks = walks.get(i).map_or(0, |w| w.2);
+            let s = Sprite::Pest(c.kind, looks, gait(c.kind, (c.x, c.y), g.time, i));
+            sprite(ctx, sheet, s, (c.x, c.y), fall(c) + step(s, (c.x, c.y)));
+        }
+    });
+}
+
+/// Where a point of the world is in the space the picture is drawn from. The flat board lies as
+/// it is. The globe's world is laid over a ball whose top is the world's middle: a point as far
+/// from the middle as it is along the ground is as far round the ball, and what is `up` stands
+/// away from the ball's middle. The globe's middle squares are drawn where the flat board is.
+fn lifted(x: f32, y: f32, up: f32) -> (f32, f32, f32) {
+    if !globe() {
+        return (x, y, up);
+    }
+    let (c, off) = (grid_w() as f32 / 2.0, (grid_w() - FIELD) as f32 / 2.0);
+    let (dx, dy) = (x - c, y - c);
+    let r = (dx * dx + dy * dy).sqrt();
+    if r < 1e-4 {
+        return (c - off, c - off, up);
+    }
+    let round = r / RADIUS;
+    let out = (RADIUS + up) * round.sin() / r;
+    (c - off + dx * out, c - off + dy * out, (RADIUS + up) * round.cos() - RADIUS)
 }
 
 /// The point of the board, `up` high, that such an eye sees at a point of the picture.
 fn unplace(px: f32, py: f32, up: f32, angle: f32) -> (f32, f32) {
     let across = (px - ORIGIN.0) / (TILE / 2.0);
     let down = (py - ORIGIN.1 + up * SHEET_UP * SCALE) / (TILE / 4.0);
-    wheeled(((down + across) / 2.0, (down - across) / 2.0), -angle)
+    if !globe() {
+        return wheeled(((down + across) / 2.0, (down - across) / 2.0), -angle);
+    }
+    // The ball has no such plain answer: a guess is put right by how far off it is drawn.
+    let off = (grid_w() - FIELD) as f32 / 2.0;
+    let mut at = ((down + across) / 2.0 + off, (down - across) / 2.0 + off);
+    for _ in 0..200 {
+        let (x, y, z) = lifted(at.0, at.1, up);
+        let drawn = (ORIGIN.0 + (x - y) * TILE / 2.0, ORIGIN.1 + (x + y) * TILE / 4.0 - z * SHEET_UP * SCALE);
+        let (across, down) = ((px - drawn.0) / (TILE / 2.0), (py - drawn.1) / (TILE / 4.0));
+        at = (at.0 + (down + across) / 2.0, at.1 + (down - across) / 2.0);
+        if across.abs() + down.abs() < 1e-3 {
+            break;
+        }
+    }
+    wheeled(at, -angle)
 }
 
 /// A direction on the board, turned by an angle.
@@ -279,7 +464,7 @@ const HOP: f32 = 0.9;
 /// A point of the board after it went round the board's middle by an angle: clockwise for a
 /// positive one, as the flat board shows a roll.
 fn wheeled((x, y): (f32, f32), angle: f32) -> (f32, f32) {
-    let (cx, cy) = (GRID_W as f32 / 2.0, GRID_H as f32 / 2.0);
+    let (cx, cy) = (grid_w() as f32 / 2.0, grid_h() as f32 / 2.0);
     let (dx, dy) = (x - cx, y - cy);
     (cx + dx * angle.cos() - dy * angle.sin(), cy + dx * angle.sin() + dy * angle.cos())
 }
@@ -287,6 +472,7 @@ fn wheeled((x, y): (f32, f32), angle: f32) -> (f32, f32) {
 /// How near a point is to the eye: what is nearer is drawn later.
 fn depth(at: (f32, f32)) -> f32 {
     let (x, y) = wheeled(at, camera().angle);
+    let (x, y, _) = lifted(x, y, 0.0);
     x + y
 }
 
@@ -298,7 +484,7 @@ fn unproject(px: f32, py: f32, up: f32) -> (f32, f32) {
 /// Which point of the flat board, in its pixels, a point of this canvas means:
 /// the top of a shape if one is drawn there, else the ground. `None` beside the board.
 pub fn pick(px: f32, py: f32, raised: impl Fn(usize, usize) -> bool) -> Option<(f32, f32)> {
-    let on_board = |(x, y): (f32, f32)| x >= 0.0 && y >= 0.0 && x < GRID_W as f32 && y < GRID_H as f32;
+    let on_board = |(x, y): (f32, f32)| x >= 0.0 && y >= 0.0 && x < grid_w() as f32 && y < grid_h() as f32;
     let top = unproject(px, py, BLOCK);
     let at = if on_board(top) && raised(top.0 as usize, top.1 as usize) { top } else { unproject(px, py, 0.0) };
     on_board(at).then_some((at.0 * CELL_PX, at.1 * CELL_PX))
@@ -307,7 +493,7 @@ pub fn pick(px: f32, py: f32, raised: impl Fn(usize, usize) -> bool) -> Option<(
 /// `pick` with the shapes as they were last drawn.
 pub fn pick_drawn(px: f32, py: f32) -> Option<(f32, f32)> {
     let (px, py) = camera().see((px, py));
-    RAISED.with_borrow(|r| pick(px, py, |x, y| r.get(y * GRID_W + x).copied().unwrap_or(false)))
+    RAISED.with_borrow(|r| pick(px, py, |x, y| r.get(y * grid_w() + x).copied().unwrap_or(false)))
 }
 
 /// One square of a shape, standing on `up`: the sides that face the eye and its top. It is
@@ -440,6 +626,17 @@ fn step(s: Sprite, at: (f32, f32)) -> f32 {
 fn sprite(ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, s: Sprite, (x, y): (f32, f32), up: f32) {
     let i = s.index();
     let (px, py) = project(x, y, up);
+    // On the globe what stands, stands away from the ball's middle: it leans as the ground does.
+    let lean = if globe() {
+        let tip = project(x, y, up + 1.0);
+        (tip.0 - px).atan2(py - tip.1)
+    } else {
+        0.0
+    };
+    ctx.save();
+    let _ = ctx.translate(px.into(), py.into());
+    let _ = ctx.rotate(lean.into());
+    let (px, py) = (0.0, 0.0);
     let _ = ctx.draw_image_with_html_image_element_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(
         sheet,
         ((i % COLS) as f32 * CELL.0).into(),
@@ -451,6 +648,7 @@ fn sprite(ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, s: Sprite, (
         (CELL.0 * SCALE).into(),
         (CELL.1 * SCALE).into(),
     );
+    ctx.restore();
 }
 
 /// A circle on the ground, which is an ellipse from here. `r` is in squares.
@@ -505,7 +703,55 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, 
     let _ = ctx.scale(cam.zoom.into(), cam.zoom.into());
     // The ground lies under everything, so it goes first: its rim, its top, and the lines
     // between its squares. It is drawn and not a picture, so that it can be seen from any side.
-    let (w, h) = (GRID_W as f32, GRID_H as f32);
+    if globe() {
+        past_the_rim(g, ctx, sheet);
+        ground_ball(ctx);
+    } else {
+        ground_flat(ctx);
+    }
+    ground_marks(g, ctx, sheet, glows);
+    ctx.restore();
+}
+
+/// The globe's ground: every square of the ball that faces the eye and is in sight, as the ball
+/// bends it. The ball goes on past the world's last squares, to its own rim.
+fn ground_ball(ctx: &CanvasRenderingContext2d) {
+    let (c, cam, (wide, high)) = (grid_w() as f32 / 2.0, camera(), view());
+    // As far round the ball as the eye can see on its far side, and a little more.
+    let reach = (RADIUS * 1.2) as i32;
+    ctx.set_fill_style_str("#56704f");
+    ctx.set_stroke_style_str("#33452f");
+    ctx.set_line_width(1.6);
+    for j in -reach..reach {
+        // A row at a time: one path of them all is more than a canvas fills.
+        ctx.begin_path();
+        for i in -reach..reach {
+            let (dx, dy) = (i as f32 + 0.5, j as f32 + 0.5);
+            let r = (dx * dx + dy * dy).sqrt();
+            if r > reach as f32 {
+                continue;
+            }
+            // The ground here faces away from the eye, or is out of sight.
+            let facing = faces((c + dx, c + dy));
+            let (sx, sy) = cam.show(project(c + dx, c + dy, 0.0));
+            if facing < 0.03 || sx < -80.0 || sy < -80.0 || sx > wide + 80.0 || sy > high + 80.0 {
+                continue;
+            }
+            let (x, y) = (c + i as f32, c + j as f32);
+            for (n, (cx, cy)) in [(x, y), (x + 1.0, y), (x + 1.0, y + 1.0), (x, y + 1.0)].into_iter().enumerate() {
+                let (px, py) = project(cx, cy, 0.0);
+                if n == 0 { ctx.move_to(px.into(), py.into()) } else { ctx.line_to(px.into(), py.into()) }
+            }
+            ctx.close_path();
+        }
+        ctx.fill();
+        ctx.stroke();
+    }
+}
+
+/// The flat board's ground.
+fn ground_flat(ctx: &CanvasRenderingContext2d) {
+    let (w, h) = (grid_w() as f32, grid_h() as f32);
     let corners = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)];
     let quad = |points: [(f32, f32, f32); 4]| {
         ctx.begin_path();
@@ -525,7 +771,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, 
     ctx.set_fill_style_str("#56704f");
     ctx.fill();
     ctx.begin_path();
-    for i in 0..=GRID_W.max(GRID_H) {
+    for i in 0..=grid_w().max(grid_h()) {
         let n = i as f32;
         for (from, to) in [((n, 0.0), (n, h)), ((0.0, n), (w, n))] {
             let (a, b) = (project(from.0, from.1, 0.0), project(to.0, to.1, 0.0));
@@ -536,8 +782,15 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, 
     ctx.set_stroke_style_str("#33452f");
     ctx.set_line_width(1.6);
     ctx.stroke();
+}
+
+/// All that lies and stands on the ground.
+fn ground_marks(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, glows: &[(usize, usize)]) {
     for i in g.entrances() {
-        let (x, y) = SPAWNS[i];
+        let (x, y) = spawns()[i];
+        if faces((x as f32 + 0.5, y as f32 + 0.5)) < 0.0 {
+            continue;
+        }
         diamond(ctx, x, y, 0.0);
         ctx.set_fill_style_str("rgba(255, 82, 82, 0.55)");
         ctx.fill();
@@ -545,7 +798,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, 
     let raised = |x: usize, y: usize| g.grid.get(x, y).is_some_and(|c| c.piece.is_some());
     RAISED.with_borrow_mut(|r| {
         r.clear();
-        r.extend((0..GRID_W * GRID_H).map(|i| raised(i % GRID_W, i / GRID_W)));
+        r.extend((0..grid_w() * grid_h()).map(|i| raised(i % grid_w(), i / grid_w())));
     });
     let top = |x: usize, y: usize| if raised(x, y) { BLOCK } else { 0.0 };
     let middle = |x: usize, y: usize| (x as f32 + 0.5, y as f32 + 0.5);
@@ -565,8 +818,8 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, 
         let letter = b.letter();
         label(ctx, if letter.len() == 1 { letter } else { "◆" }, middle(x, y), top(x, y), 11.0, "#14100e");
     };
-    for y in 0..GRID_H {
-        for x in 0..GRID_W {
+    for y in 0..grid_h() {
+        for x in 0..grid_w() {
             if !raised(x, y) && !moving {
                 marker(x, y);
             }
@@ -589,6 +842,9 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, 
     // Between waves: where the next one comes in and the way it will take, and the Bard's walk.
     if g.phase == Phase::Build && g.turned() >= 1.0 && g.grid.view == g.wave_view() {
         let dot = |at: (f32, f32), r: f64, colour: &str| {
+            if faces(at) < 0.0 {
+                return;
+            }
             let (px, py) = project(at.0, at.1, 0.0);
             ctx.begin_path();
             let _ = ctx.ellipse(px.into(), py.into(), r, r * 0.6, 0.0, 0.0, std::f64::consts::TAU);
@@ -598,7 +854,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, 
         if let Some(goal) = g.goal {
             let dist = path::flow_to(&g.grid, goal);
             for e in g.entrances() {
-                for (x, y) in path::route(&g.grid, &dist, SPAWNS[e]).unwrap_or_default() {
+                for (x, y) in path::route(&g.grid, &dist, spawns()[e]).unwrap_or_default() {
                     dot(middle(x, y), 2.0, "rgba(255, 154, 60, 0.55)");
                 }
             }
@@ -607,7 +863,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, 
             }
         }
         for (i, edge) in g.entrances().into_iter().enumerate() {
-            let (sx, sy) = SPAWNS[edge];
+            let (sx, sy) = spawns()[edge];
             let route = path::route(&g.grid, &g.dist, (sx, sy));
             let colour = match (&route, i) {
                 (None, _) => "#ef5350",
@@ -622,16 +878,20 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, 
                     dot((a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t), 3.2, colour);
                 }
             }
+            if globe() {
+                // The way in is a portal in the sky, drawn later with its word.
+                continue;
+            }
             ground_circle(ctx, middle(sx, sy), 0.0, 0.42);
             ctx.set_fill_style_str(colour);
             ctx.fill();
             label(ctx, "IN", middle(sx, sy), 0.0, 10.0, "#14100e");
             if route.is_none() {
-                label(ctx, "sealed: will break walls", middle(sx.clamp(3, GRID_W - 4), sy.clamp(1, GRID_H - 2)), 0.6, 12.0, colour);
+                label(ctx, "sealed: will break walls", middle(sx.clamp(3, grid_w() - 4), sy.clamp(1, grid_h() - 2)), 0.6, 12.0, colour);
             }
         }
     }
-    for c in g.creeps.iter().flatten().filter(|c| c.elite) {
+    for c in g.creeps.iter().flatten().filter(|c| c.elite && c.drop <= 0.0 && faces((c.x, c.y)) >= 0.0) {
         ground_circle(ctx, (c.x, c.y), 0.0, c.kind.radius() + 0.12);
         ctx.set_fill_style_str("#ffd54f");
         ctx.fill();
@@ -695,7 +955,10 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, 
             let near = (c.x - x).abs() + (c.y - y).abs() < 1.0;
             let facing = heading((x, y), (c.x, c.y)).filter(|_| near).unwrap_or(if near { was } else { 0 });
             walks[i] = (c.x, c.y, facing);
-            things.push((depth((c.x, c.y)), Sprite::Pest(c.kind, facing, gait(c.kind, (c.x, c.y), g.time, i)), (c.x, c.y), 0.0, 1.0));
+            // One past the globe's rim was drawn before the ground.
+            if c.drop <= crate::game::DROP_SECS && faces((c.x, c.y)) >= 0.0 {
+                things.push((depth((c.x, c.y)), Sprite::Pest(c.kind, facing, gait(c.kind, (c.x, c.y), g.time, i)), (c.x, c.y), fall(c), 1.0));
+            }
         }
     });
     // The shape in the hand, where it would land.
@@ -703,7 +966,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, 
     if let (true, Some((gx, gy)), Some(piece)) = (g.ghost_visible(), g.ghost, g.hand.as_ref()) {
         for &(dx, dy) in &piece.cells {
             let (x, y) = (gx as i32 + dx, gy as i32 + dy);
-            if x >= 0 && y >= 0 && x < GRID_W as i32 && y < GRID_H as i32 {
+            if x >= 0 && y >= 0 && x < grid_w() as i32 && y < grid_h() as i32 {
                 held.push((x as usize, y as usize));
                 let at = (x as f32 + 0.5, y as f32 + 0.5);
                 things.push((depth(at) + 0.02, Sprite::Block, at, top(x as usize, y as usize), 0.7));
@@ -715,7 +978,7 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, 
         ctx.set_global_alpha(alpha);
         // The light is at the picture's upper left, so the shadow lies a little to the right.
         let wide = shadow(s);
-        if wide > 0.0 {
+        if wide > 0.0 && !(matches!(s, Sprite::Pest(..)) && up > 0.0) {
             let lean = swung((0.06, -0.06), -camera().angle);
             ground_circle(ctx, (at.0 + lean.0, at.1 + lean.1), up, wide);
             ctx.set_fill_style_str("rgba(0, 0, 0, 0.3)");
@@ -757,7 +1020,24 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, 
         let bob = (g.time * 4.0 + t.cell.0 as f32).sin() * 0.06;
         label(ctx, "♪", middle(t.cell.0, t.cell.1), BLOCK + 1.3 + bob, 15.0, "#ffffff");
     }
-    for c in g.creeps.iter().flatten() {
+    // The flying portals, and under the near ones their light.
+    if globe() {
+        let ways = g.entrances();
+        let sealed = |e: usize| path::route(&g.grid, &g.dist, spawns()[e]).is_none();
+        let shut = g.phase == Phase::Build && ways.iter().any(|&e| sealed(e));
+        portal(ctx, wormhole(), g.time, if shut { "#ef5350" } else { "#c58cff" }, if shut { "IN · sealed: will break walls" } else { "IN" });
+        for (i, &e) in ways.iter().enumerate() {
+            let (at, out) = ship_at(g, e);
+            if out <= 0.0 {
+                continue;
+            }
+            if out >= 1.0 && g.phase != Phase::Build && faces(at) >= 0.0 {
+                beam(ctx, at);
+            }
+            ship(ctx, at, out, g.time, if sealed(e) { "#ef5350" } else if i == 0 { "#ff9a3c" } else { "#9fd0ff" });
+        }
+    }
+    for c in g.creeps.iter().flatten().filter(|c| c.drop <= 0.0 && faces((c.x, c.y)) >= 0.0) {
         let (px, py) = project(c.x, c.y, c.kind.radius() * 2.0 + 0.25);
         let wide = c.kind.radius() * 62.0;
         ctx.set_fill_style_str("rgba(0, 0, 0, 0.6)");
@@ -859,8 +1139,8 @@ pub fn draw(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageElement, 
     }
     if g.armed() || g.pending_walk {
         let blink = 0.35 + 0.25 * (g.time * 5.0).sin() as f64;
-        for y in 0..GRID_H {
-            for x in 0..GRID_W {
+        for y in 0..grid_h() {
+            for x in 0..grid_w() {
                 if g.is_target(x, y) {
                     diamond(ctx, x, y, top(x, y));
                     ctx.set_fill_style_str(&format!("rgba(105, 240, 120, {blink:.2})"));
@@ -890,7 +1170,7 @@ mod tests {
 
     #[test]
     fn the_whole_board_and_what_stands_on_it_fit_the_canvas() {
-        for (x, y) in [(0.0, 0.0), (GRID_W as f32, 0.0), (0.0, GRID_H as f32), (GRID_W as f32, GRID_H as f32)] {
+        for (x, y) in [(0.0, 0.0), (grid_w() as f32, 0.0), (0.0, grid_h() as f32), (grid_w() as f32, grid_h() as f32)] {
             let (px, py) = project(x, y, 0.0);
             assert!((0.0..=WIDTH).contains(&px) && (0.0..=HEIGHT).contains(&py), "corner {x},{y} at {px},{py}");
         }
@@ -971,7 +1251,7 @@ mod tests {
             let (px, py) = place(spot.0, spot.1, BLOCK, angle);
             assert!(near(unplace(px, py, BLOCK, angle), spot), "angle {angle}");
             // The whole board stays in the picture, from every side.
-            for (x, y) in [(0.0, 0.0), (GRID_W as f32, 0.0), (0.0, GRID_H as f32), (GRID_W as f32, GRID_H as f32)] {
+            for (x, y) in [(0.0, 0.0), (grid_w() as f32, 0.0), (0.0, grid_h() as f32), (grid_w() as f32, grid_h() as f32)] {
                 let (px, py) = place(x, y, 0.0, angle);
                 assert!((0.0..=WIDTH).contains(&px) && (0.0..=HEIGHT).contains(&py), "corner {x},{y} at {px},{py}");
             }
@@ -1038,6 +1318,77 @@ mod tests {
         // They do not rise in step.
         let at: Vec<f32> = (0..MOTES).map(|i| mote(i, 3.0).0).collect();
         assert!(at.iter().any(|r| *r < 0.3) && at.iter().any(|r| *r > 0.7));
+    }
+
+    #[test]
+    fn on_the_globe_a_click_finds_its_square_and_things_lean_away_from_the_middle() {
+        crate::grid::set_globe(true);
+        // The globe's middle is drawn where the flat board's is.
+        let mid = grid_w() as f32 / 2.0;
+        assert_eq!(place(mid, mid, 0.0, 0.0), (ORIGIN.0, ORIGIN.1 + FIELD as f32 * TILE / 4.0));
+        for angle in [0.0, EIGHTH, 3.0 * EIGHTH] {
+            for (x, y) in [(31.5, 31.5), (22.25, 27.5), (40.5, 19.75), (43.5, 43.5), (19.5, 31.5)] {
+                for up in [0.0, BLOCK] {
+                    let (px, py) = place(x, y, up, angle);
+                    let (bx, by) = unplace(px, py, up, angle);
+                    assert!((bx - x).abs() < 0.01 && (by - y).abs() < 0.01, "{x},{y} up {up} at {angle}: back at {bx},{by}");
+                }
+            }
+        }
+        // The ground falls away from the middle, and what stands far from it leans outward.
+        let (near, far) = (place(mid, mid + 1.0, 0.0, 0.0), place(mid, mid + 12.0, 0.0, 0.0));
+        assert!(far.1 > near.1);
+        let flat_far = ORIGIN.1 + (FIELD as f32 + 12.0) * TILE / 4.0;
+        assert!(far.1 > flat_far, "the ground drops: {} against {flat_far}", far.1);
+        let (foot, head) = (place(mid + 12.0, mid - 12.0, 0.0, 0.0), place(mid + 12.0, mid - 12.0, 1.0, 0.0));
+        assert!(head.0 > foot.0 + 1.0 && head.1 < foot.1, "a tower to the right leans right: {foot:?} {head:?}");
+    }
+
+    #[test]
+    fn the_globes_portals_hang_in_the_sky_past_its_far_rim() {
+        crate::grid::set_globe(true);
+        set_camera(Camera::default());
+        let [north, south, west, east] = spawns().map(|(x, y)| (x as f32 + 0.5, y as f32 + 0.5));
+        // The far one is over ground that is past the rim; the others are not.
+        assert!(faces(north) < 0.0, "{}", faces(north));
+        assert!(faces(south) > 0.0 && faces(west) > 0.0 && faces(east) > 0.0);
+        // The middle, and where shapes are set out, face the eye.
+        let mid = grid_w() as f32 / 2.0;
+        assert!(faces((mid, mid)) > 0.5 && faces((mid - 10.0, mid - 10.0)) > 0.15);
+        // The wormhole hangs there, whichever way the eye has gone round.
+        let mut g = Game::new(3);
+        for angle in [0.0, 3.0 * EIGHTH] {
+            set_camera(Camera { angle, ..Camera::default() });
+            let (at, sky) = (wormhole(), project(wormhole().0, wormhole().1, ALOFT));
+            assert!(faces(at) < 0.0, "at {angle}");
+            assert!((sky.0 - 520.0).abs() < 1.0 && sky.1 > 60.0 && sky.1 < 330.0, "{sky:?}");
+        }
+        set_camera(Camera::default());
+        // As a wave starts a ship flies out of it to the drop point, and after the wave back in.
+        g.spawn_edges = [1, 1];
+        assert_eq!(ship_at(&g, 1), (wormhole(), 0.0), "in the wormhole between waves");
+        g.next_wave();
+        assert_eq!(ship_at(&g, 1), (wormhole(), 0.0), "sets off from it");
+        g.time += crate::game::FLY_SECS / 2.0;
+        let (half, out) = ship_at(&g, 1);
+        assert!(out == 0.5 && (half.0 - mid).abs() < 0.3 && (half.1 - mid).abs() < 0.3, "half-way is over the middle: {half:?}");
+        g.time += crate::game::FLY_SECS;
+        assert_eq!(ship_at(&g, 1), (south, 1.0));
+        g.phase = Phase::Build;
+        g.flown_at = g.time;
+        assert_eq!(ship_at(&g, 1), (south, 1.0), "sets off for home");
+        g.time += crate::game::FLY_SECS;
+        assert_eq!(ship_at(&g, 1), (wormhole(), 0.0));
+        // A far portal is drawn over the rim, in the picture; a pest falls from it to the ground.
+        let (sky, ground) = (project(north.0, north.1, ALOFT), project(north.0, north.1, 0.0));
+        assert!(sky.1 < ground.1 - 100.0 && sky.1 > 0.0 && sky.0 > 0.0 && sky.0 < 1040.0, "{sky:?} {ground:?}");
+        let mut pest = crate::creep::Creep::new(Kind::White, north.0, north.1, 1.0);
+        pest.drop = crate::game::DROP_SECS;
+        assert_eq!(fall(&pest), ALOFT);
+        pest.drop += 1.0;
+        assert_eq!(fall(&pest), ALOFT, "waiting in the portal");
+        pest.drop = 0.0;
+        assert_eq!(fall(&pest), 0.0);
     }
 
     #[test]

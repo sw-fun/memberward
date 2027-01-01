@@ -1,7 +1,7 @@
 use crate::crescendo::{self, Crescendo};
 use crate::cards::{Card, ALL_CARDS};
 use crate::creep::{self, Creep, Kind};
-use crate::grid::{Boost, Grid, Piece, Roll, View, CELL_PX, SPAWNS};
+use crate::grid::{Boost, Grid, Piece, Roll, View, CELL_PX, spawns};
 use crate::path;
 use crate::profile::{Lock, Profile};
 use crate::rng::Rng;
@@ -186,6 +186,8 @@ pub struct Game {
     climbed_from: Option<[(usize, usize); 2]>,
     /// When the board was last turned.
     pub turned_at: f32,
+    /// When the globe's ships last set off: to their drop points as a wave starts, home after it.
+    pub flown_at: f32,
     /// The board last moved by rolling this way, not by turning.
     pub rolled: Option<Roll>,
     /// How the board changed for the coming wave, until that wave starts.
@@ -262,6 +264,7 @@ impl Game {
             banner: None,
             spawn_edges: [e1, e2],
             turned_at: -TURN_SECS,
+            flown_at: -FLY_SECS,
             rolled: None,
             changed: None,
             speed: 1.0,
@@ -289,14 +292,14 @@ impl Game {
         let steps = path::stride_flow(&self.grid, self.grid.bard);
         if self.pending_walk {
             for (i, &d) in steps.iter().enumerate() {
-                let c = (i % crate::grid::GRID_W, i / crate::grid::GRID_W);
+                let c = (i % crate::grid::grid_w(), i / crate::grid::grid_w());
                 if (1..=WALK_STEPS).contains(&d) && self.grid.bard_fits(c) {
                     self.walk_cells.push(c);
                 }
             }
         }
         if let Some(goal) = self.goal {
-            if steps[goal.1 * crate::grid::GRID_W + goal.0] > WALK_STEPS {
+            if steps[goal.1 * crate::grid::grid_w() + goal.0] > WALK_STEPS {
                 self.goal = None;
                 let (x, y) = self.grid.bard;
                 self.float(x as f32 + 0.5, y as f32, "My way is barred!".into(), "#ff8a65");
@@ -362,6 +365,10 @@ impl Game {
         self.speech.1 = self.speech.1.min(self.time + SPEECH_TAIL_SECS * self.speed);
         self.step_cd = STEP_SECS / 2.0;
         self.hear(Sound::WaveStart);
+        if crate::grid::globe() {
+            self.flown_at = self.time;
+            self.hear(Sound::PortalFly);
+        }
     }
 
     /// The view that the wave being built for, or fought, attacks.
@@ -392,8 +399,8 @@ impl Game {
         // The entrances stay, so each will lead to what rolls in front of it.
         let steps = |way: Option<Roll>| -> Option<u32> {
             self.entrances().into_iter().map(|e| {
-                let (x, y) = way.map_or(SPAWNS[e], |w| w.back().cell(SPAWNS[e]));
-                let d = self.dist[y * crate::grid::GRID_W + x];
+                let (x, y) = way.map_or(spawns()[e], |w| w.back().cell(spawns()[e]));
+                let d = self.dist[y * crate::grid::grid_w() + x];
                 (d != path::INF).then_some(d as u32)
             }).sum()
         };
@@ -475,17 +482,28 @@ impl Game {
             vec![main]
         }
     }
+}
 
+/// How long a pest falls from a flying portal to the globe's ground.
+pub const DROP_SECS: f32 = 1.2;
+/// How long a ship flies between the wormhole over the far rim and its drop point.
+pub const FLY_SECS: f32 = 1.4;
+
+impl Game {
     fn spawn_creep(&mut self, kind: Kind, elite: bool) {
         let edge = if self.wave >= SIDE_ENTRANCE_WAVE && self.rng.chance(0.4) {
             self.spawn_edges[1]
         } else {
             self.spawn_edges[0]
         };
-        let (sx, sy) = SPAWNS[edge];
+        let (sx, sy) = spawns()[edge];
         let hp_mult = waves::wave_hp_mult(self.wave) * if elite { waves::ELITE_HP } else { 1.0 };
         let mut c = Creep::new(kind, sx as f32 + 0.5, sy as f32 + 0.5, hp_mult);
         c.elite = elite;
+        if crate::grid::globe() {
+            // It waits in the ship till that is over its drop point.
+            c.drop = DROP_SECS + (self.flown_at + FLY_SECS - self.time).max(0.0);
+        }
         c.speed_mult = waves::wave_speed_mult(self.wave);
         if self.time < self.frost_until {
             (c.slow_until, c.slow_factor) = (self.frost_until, 0.5);
@@ -588,6 +606,7 @@ impl Game {
             self.crescendo = None;
             self.profile_dirty = true;
             self.hear(Sound::WaveClear);
+            self.flown_at = self.time;
             let bonus = 25 + 10 * self.wave as i32;
             self.gold += bonus;
             self.float(
@@ -748,7 +767,7 @@ impl Game {
         }
         let bard = self.grid.bard;
         let far = |b: &Creep| {
-            let steps = self.dist[b.y as usize * crate::grid::GRID_W + b.x as usize];
+            let steps = self.dist[b.y as usize * crate::grid::grid_w() + b.x as usize];
             let straight = (b.x - bard.0 as f32 - 0.5).hypot(b.y - bard.1 as f32 - 0.5);
             (steps, straight)
         };
@@ -797,6 +816,10 @@ impl Game {
             if creep.flash > 0.0 {
                 creep.flash -= dt;
             }
+            if creep.drop > 0.0 {
+                creep.drop -= dt;
+                continue;
+            }
             let (cx, cy) = (creep.x as usize, creep.y as usize);
             let bard = self.grid.bard;
             if (cx, cy) == bard {
@@ -818,7 +841,7 @@ impl Game {
                 self.climb();
                 continue;
             }
-            let cur = self.dist[cy * crate::grid::GRID_W + cx];
+            let cur = self.dist[cy * crate::grid::grid_w() + cx];
             let mut speed = creep.effective_speed(time);
             if time < self.chill_flame_until {
                 let dx = creep.x - (bard.0 as f32 + 0.5);
@@ -991,7 +1014,7 @@ impl Game {
     pub fn goal_is_sealed(&self) -> bool {
         let Some(goal) = self.goal else { return false };
         let dist = path::flow_to(&self.grid, goal);
-        self.entrances().into_iter().all(|e| dist[SPAWNS[e].1 * crate::grid::GRID_W + SPAWNS[e].0] == path::INF)
+        self.entrances().into_iter().all(|e| dist[spawns()[e].1 * crate::grid::grid_w() + spawns()[e].0] == path::INF)
     }
 
     /// Why the Bard can't be sent for a walk now, if it can't.
@@ -1013,7 +1036,7 @@ impl Game {
         let steps = path::stride_flow(&self.grid, self.grid.bard);
         let any = steps.iter().enumerate().any(|(i, d)| {
             (1..=WALK_STEPS).contains(d)
-                && self.grid.bard_fits((i % crate::grid::GRID_W, i / crate::grid::GRID_W))
+                && self.grid.bard_fits((i % crate::grid::grid_w(), i / crate::grid::grid_w()))
         });
         (!any).then_some(WALLED_IN)
     }
@@ -1021,10 +1044,10 @@ impl Game {
     /// Steps the nearest creep would need to a cell, counting those yet to come.
     fn safety(&self, cell: (usize, usize)) -> u16 {
         let dist = path::flow_to(&self.grid, cell);
-        let at = |(x, y): (usize, usize)| dist[y * crate::grid::GRID_W + x];
+        let at = |(x, y): (usize, usize)| dist[y * crate::grid::grid_w() + x];
         let here = self.creeps.iter().flatten().map(|c| at((c.x as usize, c.y as usize)));
         let coming = self.entrances().into_iter().filter(|_| !self.spawn_queue.is_empty());
-        here.chain(coming.map(|e| at(SPAWNS[e]))).min().unwrap_or(0)
+        here.chain(coming.map(|e| at(spawns()[e]))).min().unwrap_or(0)
     }
 
     /// Once a wave, a Bard under attack strides over a block next to it, if
@@ -1096,7 +1119,7 @@ impl Game {
                 if d2 > stats.range * stats.range {
                     continue;
                 }
-                let d = self.dist[c.y as usize * crate::grid::GRID_W + c.x as usize];
+                let d = self.dist[c.y as usize * crate::grid::grid_w() + c.x as usize];
                 targets.push((cid, if d == path::INF { 10000.0 + d2 } else { d as f32 }));
             }
             if targets.is_empty() {
@@ -1854,7 +1877,7 @@ impl Game {
         }
         let gx = (px / CELL_PX) as isize;
         let gy = (py / CELL_PX) as isize;
-        if gx < 0 || gy < 0 || gx >= crate::grid::GRID_W as isize || gy >= crate::grid::GRID_H as isize {
+        if gx < 0 || gy < 0 || gx >= crate::grid::grid_w() as isize || gy >= crate::grid::grid_h() as isize {
             return;
         }
         let (gx, gy) = (gx as usize, gy as usize);
@@ -1937,37 +1960,77 @@ impl Game {
 
     pub fn hover(&mut self, px: f32, py: f32) {
         self.mouse = (px, py);
-        if px < 0.0 || py < 0.0 || px >= crate::grid::CANVAS_PX || py >= crate::grid::CANVAS_PX {
+        if px < 0.0 || py < 0.0 || px >= crate::grid::world_px() || py >= crate::grid::world_px() {
             self.ghost = None;
             return;
         }
         let gx = (px / CELL_PX) as usize;
         let gy = (py / CELL_PX) as usize;
-        self.ghost = Some((gx.min(crate::grid::GRID_W - 1), gy.min(crate::grid::GRID_H - 1)));
+        self.ghost = Some((gx.min(crate::grid::grid_w() - 1), gy.min(crate::grid::grid_h() - 1)));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::grid::{Grid, FLAME, SPAWNS};
+    use crate::grid::{Grid, flame, spawns};
+
+    #[test]
+    fn the_globe_has_portals_in_sight_and_no_edge_to_wall_against() {
+        crate::grid::set_globe(true);
+        let mut g = Game::new(11);
+        let (mid, (first, across)) = (crate::grid::flame(), crate::grid::seen());
+        assert_eq!(g.grid.bard, mid);
+        // The portals and the markers are among the squares in sight.
+        let in_sight = |(x, y): (usize, usize)| (first..first + across).contains(&x) && (first..first + across).contains(&y);
+        assert!(crate::grid::spawns().into_iter().all(in_sight));
+        let marked: Vec<_> = (0..g.grid.cells.len()).filter(|&i| g.grid.cells[i].boost.is_some())
+            .map(|i| (i % crate::grid::grid_w(), i / crate::grid::grid_w())).collect();
+        assert!(marked.len() == 7 && marked.into_iter().all(in_sight));
+        // A wall right across all that is in sight does not seal a portal: the pests go round it.
+        let portal = crate::grid::spawns()[0];
+        let straight = path::route(&g.grid, &g.dist, portal).unwrap().len();
+        for x in first..first + across {
+            let cell = g.grid.get_mut(x, mid.1 - 4).unwrap();
+            cell.piece = Some(0);
+        }
+        g.dist = path::flow(&g.grid);
+        let round = path::route(&g.grid, &g.dist, portal).expect("no edge, so a way round");
+        assert!(round.len() > straight, "round the wall: {} against {straight}", round.len());
+    }
+
+    #[test]
+    fn on_the_globe_a_pest_falls_before_it_walks() {
+        crate::grid::set_globe(true);
+        let mut g = Game::new(5);
+        g.next_wave();
+        wait(&mut g, 1.0);
+        let at: Vec<_> = g.creeps.iter().flatten().map(|c| (c.x, c.y)).collect();
+        assert!(!at.is_empty() && g.creeps.iter().flatten().any(|c| c.drop > 0.0));
+        let portal = spawns()[g.spawn_edges[0]];
+        assert!(at.iter().all(|&(x, y)| (x as usize, y as usize) == portal), "still under the portal");
+        assert!(g.take_sounds().contains(&Sound::PortalFly));
+        assert!(g.creeps.iter().flatten().all(|c| c.drop > DROP_SECS - 1.0), "none left the portal before it got there");
+        wait(&mut g, 4.0);
+        assert!(g.creeps.iter().flatten().any(|c| c.drop <= 0.0 && (c.x as usize, c.y as usize) != portal), "then on its way");
+    }
 
     #[test]
     fn path_reaches_flame() {
         let mut g = Game::new(42);
         g.recompute();
-        let (sx, sy) = SPAWNS[0];
-        let d = g.dist[sy * crate::grid::GRID_W + sx];
+        let (sx, sy) = spawns()[0];
+        let d = g.dist[sy * crate::grid::grid_w() + sx];
         assert!(d != path::INF && d > 0);
-        assert_eq!(g.dist[FLAME.1 * crate::grid::GRID_W + FLAME.0], 0);
+        assert_eq!(g.dist[flame().1 * crate::grid::grid_w() + flame().0], 0);
     }
 
     #[test]
     fn placement_blocks_and_reroutes() {
         let mut g = Game::new(7);
         let piece = crate::grid::random_piece(&mut g.rng);
-        let px = FLAME.0;
-        let py = FLAME.1 - 1;
+        let px = flame().0;
+        let py = flame().1 - 1;
         let cells: Vec<(usize, usize)> = piece
             .cells
             .iter()
@@ -1975,10 +2038,10 @@ mod tests {
             .collect();
         let can = g.grid.can_place(&cells);
         if can {
-            let before = g.dist[(FLAME.1 - 2) * crate::grid::GRID_W + FLAME.0];
+            let before = g.dist[(flame().1 - 2) * crate::grid::grid_w() + flame().0];
             g.grid.place(&piece, px, py);
             g.recompute();
-            let after = g.dist[(FLAME.1 - 2) * crate::grid::GRID_W + FLAME.0];
+            let after = g.dist[(flame().1 - 2) * crate::grid::grid_w() + flame().0];
             assert!(before == path::INF || after > before || after == path::INF);
             assert!(g.grid.blocked(px, py));
         }
@@ -2002,20 +2065,20 @@ mod tests {
     fn towers_kill_creeps() {
         let mut g = Game::new(123);
         g.gold = 10000;
-        for wy in [FLAME.1 - 1, FLAME.1 + 1] {
+        for wy in [flame().1 - 1, flame().1 + 1] {
             g.grid.place(
                 &crate::grid::Piece {
                     cells: vec![(0, 0), (1, 0), (2, 0)],
                     boosts: vec![None; 3],
                 },
-                FLAME.0 - 1,
+                flame().0 - 1,
                 wy,
             );
         }
         g.recompute();
         for dx in 0..3 {
-            g.buy_tower(Family::Black, FLAME.0 - 1 + dx, FLAME.1 - 1);
-            g.buy_tower(Family::Black, FLAME.0 - 1 + dx, FLAME.1 + 1);
+            g.buy_tower(Family::Black, flame().0 - 1 + dx, flame().1 - 1);
+            g.buy_tower(Family::Black, flame().0 - 1 + dx, flame().1 + 1);
         }
         g.next_wave();
         let mut killed_any = false;
@@ -2046,8 +2109,8 @@ mod tests {
             let _ = id;
         }
         g.recompute();
-        let (sx, sy) = SPAWNS[0];
-        assert_eq!(g.dist[sy * crate::grid::GRID_W + sx], path::INF);
+        let (sx, sy) = spawns()[0];
+        assert_eq!(g.dist[sy * crate::grid::grid_w() + sx], path::INF);
         g.next_wave();
         let mut piece_destroyed = false;
         for _ in 0..12000 {
@@ -2064,20 +2127,20 @@ mod tests {
     fn full_game_survivable() {
         let mut g = Game::new(2024);
         g.gold = 5000;
-        for wy in [FLAME.1 - 1, FLAME.1 + 1] {
+        for wy in [flame().1 - 1, flame().1 + 1] {
             g.grid.place(
                 &crate::grid::Piece {
                     cells: vec![(0, 0), (1, 0), (2, 0), (3, 0)],
                     boosts: vec![None; 4],
                 },
-                FLAME.0 - 2,
+                flame().0 - 2,
                 wy,
             );
         }
         g.recompute();
         for dx in 0..4 {
-            g.buy_tower(Family::Red, FLAME.0 - 2 + dx, FLAME.1 - 1);
-            g.buy_tower(Family::Blue, FLAME.0 - 2 + dx, FLAME.1 + 1);
+            g.buy_tower(Family::Red, flame().0 - 2 + dx, flame().1 - 1);
+            g.buy_tower(Family::Blue, flame().0 - 2 + dx, flame().1 + 1);
         }
         let mut waves_done = 0;
         for _ in 0..120000 {
@@ -2089,12 +2152,12 @@ mod tests {
                 }
                 g.gold += 200;
                 for dx in 0..4 {
-                    for wy in [FLAME.1 - 2, FLAME.1 + 2] {
+                    for wy in [flame().1 - 2, flame().1 + 2] {
                         g.grid.place(
                             &crate::grid::Piece { cells: vec![(0, 0)], boosts: vec![None] },
-                            FLAME.0 - 2 + dx, wy,
+                            flame().0 - 2 + dx, wy,
                         );
-                        g.buy_tower(Family::Yellow, FLAME.0 - 2 + dx, wy);
+                        g.buy_tower(Family::Yellow, flame().0 - 2 + dx, wy);
                     }
                 }
                 g.recompute();
@@ -2109,7 +2172,7 @@ mod tests {
     #[test]
     fn grid_and_rng_sanity() {
         let mut g = Game::new(1);
-        assert_eq!(g.grid.cells.len(), crate::grid::GRID_W * crate::grid::GRID_H);
+        assert_eq!(g.grid.cells.len(), crate::grid::grid_w() * crate::grid::grid_h());
         assert!(g.grid.pieces.is_empty());
         let mut rng = crate::rng::Rng::new(9);
         let a = rng.next_u64();
@@ -2247,7 +2310,7 @@ mod tests {
             for wave in [0, 6] {
                 let mut g = Game::new(seed);
                 g.wave = wave;
-                let shown: Vec<_> = g.entrances().iter().map(|e| SPAWNS[*e]).collect();
+                let shown: Vec<_> = g.entrances().iter().map(|e| spawns()[*e]).collect();
                 g.next_wave();
                 for _ in 0..40 {
                     g.spawn_creep(Kind::White, false);
@@ -2262,13 +2325,13 @@ mod tests {
     #[test]
     fn route_reaches_flame_or_reports_sealed() {
         let mut g = Game::new(3);
-        let route = path::route(&g.grid, &g.dist, SPAWNS[0]).unwrap();
-        assert_eq!((route[0], *route.last().unwrap()), (SPAWNS[0], FLAME));
+        let route = path::route(&g.grid, &g.dist, spawns()[0]).unwrap();
+        assert_eq!((route[0], *route.last().unwrap()), (spawns()[0], flame()));
         for (x, y) in [(9, 10), (11, 10), (10, 9), (10, 11)] {
             g.grid.place(&dot(), x, y);
         }
         g.recompute();
-        assert!(path::route(&g.grid, &g.dist, SPAWNS[0]).is_none());
+        assert!(path::route(&g.grid, &g.dist, spawns()[0]).is_none());
     }
 
     #[test]
@@ -2404,7 +2467,7 @@ mod tests {
     fn bombing_and_blocking_reroutes_creeps() {
         let mut g = Game::new(3);
         // Wall across the board with a single gap at x = 0.
-        for x in 1..crate::grid::GRID_W {
+        for x in 1..crate::grid::grid_w() {
             g.grid.place(&dot(), x, 5);
         }
         g.recompute();
@@ -2575,12 +2638,12 @@ mod tests {
         click_cell(&mut g, 12, 11);
         assert_eq!((g.goal, g.pending_walk), (Some((12, 11)), false));
         wait(&mut g, 5.0);
-        assert_eq!(g.grid.bard, FLAME, "walked while building");
+        assert_eq!(g.grid.bard, flame(), "walked while building");
         g.next_wave();
         wait(&mut g, 7.5);
         assert_eq!((g.grid.bard, g.goal), ((12, 11), None));
-        assert_eq!(g.dist[11 * crate::grid::GRID_W + 12], 0);
-        assert!(!g.grid.can_place(&[(12, 11)]) && g.grid.can_place(&[FLAME]));
+        assert_eq!(g.dist[11 * crate::grid::grid_w() + 12], 0);
+        assert!(!g.grid.can_place(&[(12, 11)]) && g.grid.can_place(&[flame()]));
         assert_eq!(g.grid.other_bard, (10, 11), "same row in the other view");
     }
 
@@ -2602,7 +2665,7 @@ mod tests {
     fn early_rolls_lengthen_the_way_and_late_ones_shorten_it() {
         for (tilt, edge) in [(Tilt::Longer, 3), (Tilt::Shorter, 0)] {
             let mut g = lopsided(edge);
-            let steps = |g: &Game| g.dist[SPAWNS[edge].1 * crate::grid::GRID_W + SPAWNS[edge].0];
+            let steps = |g: &Game| g.dist[spawns()[edge].1 * crate::grid::grid_w() + spawns()[edge].0];
             let before = steps(&g);
             g.roll(tilt);
             assert!(g.rolled.is_some() && g.notices.len() == 1, "{tilt:?} did not roll");
@@ -2698,7 +2761,7 @@ mod tests {
         let gold = g.gold;
         g.pending_family = Some(Family::White);
         let at = |c: usize| (c as f32 + 0.5) * CELL_PX;
-        assert!(g.asks_bard(at(FLAME.0), at(FLAME.1)));
+        assert!(g.asks_bard(at(flame().0), at(flame().1)));
         assert!(!g.asks_bard(at(5), at(5)));
         assert!(g.hand.is_some() && g.pending_family.is_some(), "asking drops nothing");
         g.choose_walk();
@@ -2829,7 +2892,7 @@ mod tests {
     fn a_protected_shape_in_a_ring_holds_while_a_plain_one_stands() {
         for seed in 1..=6 {
             let mut g = Game::new(seed);
-            let ring: Vec<_> = (9..=11).flat_map(|x| (9..=11).map(move |y| (x, y))).filter(|&c| c != FLAME).collect();
+            let ring: Vec<_> = (9..=11).flat_map(|x| (9..=11).map(move |y| (x, y))).filter(|&c| c != flame()).collect();
             let shield = Piece { cells: vec![(0, 0)], boosts: vec![Some(Boost::Protected)] };
             // Protected on all four sides; plain at the corners.
             for &(x, y) in &ring {
@@ -2859,7 +2922,7 @@ mod tests {
         let mut g = Game::new(3);
         assert_eq!(g.walk_barred(), None);
         // Two rings of blocks: too thick to stride over.
-        let rings: Vec<_> = (8..=12).flat_map(|x| (8..=12).map(move |y| (x, y))).filter(|&c| c != FLAME).collect();
+        let rings: Vec<_> = (8..=12).flat_map(|x| (8..=12).map(move |y| (x, y))).filter(|&c| c != flame()).collect();
         wall(&mut g, &rings);
         assert_eq!(g.walk_barred(), Some(WALLED_IN));
         g.choose_walk();
@@ -2890,13 +2953,13 @@ mod tests {
         assert_eq!(g.grid.bard, (if g.phase == Phase::Build { 10 } else { 12 }, 10), "climbed twice");
         wait(&mut g, 5.0);
         assert!(g.phase == Phase::Build);
-        assert_eq!((g.grid.bard, g.grid.other_bard), (FLAME, FLAME));
+        assert_eq!((g.grid.bard, g.grid.other_bard), (flame(), flame()));
     }
 
     #[test]
     fn a_hurt_bard_climbs_only_a_single_block_beside_it() {
         // (nearest block, thickness, where it ends up)
-        for (near, thick, to) in [(11, 1, (12, 10)), (11, 2, FLAME), (12, 1, FLAME)] {
+        for (near, thick, to) in [(11, 1, (12, 10)), (11, 2, flame()), (12, 1, flame())] {
             let mut g = Game::new(3);
             for x in near..near + thick {
                 for y in 6..15 {
@@ -2918,7 +2981,7 @@ mod tests {
         g.next_wave();
         g.creeps.push(Some(Creep::new(Kind::White, 10.5, 10.5, 1.0)));
         g.update(0.05);
-        assert_eq!(g.grid.bard, FLAME);
+        assert_eq!(g.grid.bard, flame());
     }
 
     #[test]
@@ -3112,7 +3175,7 @@ mod tests {
         g.grid.place(&dot(), 4, 2);
         g.recompute();
         (g.wave, g.phase, g.gold) = (5, Phase::Combat, gold);
-        let edge = SPAWNS[g.spawn_edges[0]];
+        let edge = spawns()[g.spawn_edges[0]];
         let mut boss = Creep::new(Kind::Boss, edge.0 as f32 + 0.5, edge.1 as f32 + 0.5, 4.0);
         boss.speed_mult = 0.0;
         g.creeps.push(Some(boss));
