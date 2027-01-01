@@ -481,7 +481,7 @@ footer .sep { opacity: 0.6; }
 }
 /* A phone held sideways is short, and the browser's own bars make it shorter: a tower's menu lies wide across the
    window from its top, with the two paths side by side, so that all of it is in sight. */
-@media (max-height: 500px) and (orientation: landscape) {
+@media (max-height: 500px) and (orientation: landscape), (max-height: 760px) and (max-width: 1100px) and (orientation: landscape) {
   .tower-menu, .board.iso-on .tower-menu {
     position: fixed; z-index: 30; top: 2px !important; bottom: auto; right: 4px !important; left: auto !important; transform: none; margin: 0;
     width: min(640px, 100vw - 8px); max-height: calc(100dvh - 4px); overflow-y: auto;
@@ -493,4 +493,21 @@ footer .sep { opacity: 0.6; }
   .tower-menu > .path:has(+ .slots.low), .tower-menu > .slots.low { grid-column: 2; }
   .tower-menu > .foot { grid-row: 12; margin-top: 5px; }
   .tower-menu .slot { height: 38px; }
+}
+/* A phone held upright: the menu is pinned inside the window, at its foot, or at its head for a tower low on the
+   board, and scrolls within itself if it is ever taller than the window. Wide enough, its paths lie side by side. */
+@media (max-width: 800px) and (orientation: portrait) {
+  .tower-menu, .board.iso-on .tower-menu {
+    position: fixed; z-index: 30; left: 4px !important; right: 4px !important; top: auto !important; bottom: 4px !important;
+    width: auto; max-width: none; margin: 0; transform: none; max-height: calc(100dvh - 8px); overflow-y: auto;
+  }
+  .tower-menu.up, .board.iso-on .tower-menu.up { top: 4px !important; bottom: auto !important; }
+}
+@media (min-width: 520px) and (max-width: 800px) and (orientation: portrait) {
+  .tower-menu, .board.iso-on .tower-menu { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; align-content: start; }
+  .tower-menu > * { grid-column: 1 / -1; }
+  .tower-menu > .path { grid-column: 1; grid-row: 10; margin-top: 3px; }
+  .tower-menu > .slots { grid-column: 1; grid-row: 11; }
+  .tower-menu > .path:has(+ .slots.low), .tower-menu > .slots.low { grid-column: 2; }
+  .tower-menu > .foot { grid-row: 12; margin-top: 5px; }
 }
