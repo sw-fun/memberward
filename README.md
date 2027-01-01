@@ -201,7 +201,10 @@ fourteen squares each way from the Bard's first place, and they take the shortes
 the board's side: they go round it. The flat view shows the 31 by 31 squares round the middle. The 2.5D view shows the
 ball's curve, and what stands on it leans away from its middle. A wormhole, a slowly spinning funnel, hangs past the
 ball's far rim; as a wave starts a ship flies out of it to the wave's drop point and lets its pests fall, and after the
-wave it flies back in. Pests dropped past the rim come up over it. Without `?globe` the game is the flat board as
+wave it flies back in. Pests dropped past the rim come up over it. The fleet grows: one ship for each of the
+first four waves, which between them go round all four corners; two ships at two corners for waves 5 to 10, three for
+waves 11 to 15, and four for waves 16 to 19. The last wave brings eight, four of them to drop points straight north,
+south, east and west, twenty squares out. Each ship drops a stream of its own: they take turns. Without `?globe` the game is the flat board as
 before.
 
 ## On a phone, full screen

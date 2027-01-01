@@ -123,7 +123,8 @@ fn before(wave: u32, rng: &mut Rng) -> Line {
     if sideways && !(1..wave).any(|w| waves::view(w) == View::Side) {
         return TURNED;
     }
-    if wave == waves::SIDE_ENTRANCE_WAVE {
+    // The globe has a second ship where the flat board has a side gate.
+    if if crate::grid::globe() { waves::ships(wave) == 2 && waves::ships(wave - 1) == 1 } else { wave == waves::SIDE_ENTRANCE_WAVE } {
         return SIDE_GATE;
     }
     if waves::elites(wave) > 0 && waves::elites(wave - 1) == 0 {

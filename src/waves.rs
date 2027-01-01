@@ -37,6 +37,18 @@ pub fn tilt(wave: u32) -> Option<Tilt> {
 /// First wave that also uses the side entrance.
 pub const SIDE_ENTRANCE_WAVE: u32 = 6;
 
+/// How many ships drop a wave's pests on the globe, each at a drop point of its own: one for
+/// the first four waves, then two, three and four, and eight for the last wave.
+pub fn ships(wave: u32) -> usize {
+    match wave {
+        0..=4 => 1,
+        5..=10 => 2,
+        11..=15 => 3,
+        w if w < WIN_WAVE => 4,
+        _ => 8,
+    }
+}
+
 /// Creep hp grows a little faster every wave.
 pub fn wave_hp_mult(wave: u32) -> f32 {
     let w = wave as f32 - 1.0;

@@ -2365,6 +2365,9 @@ impl Component for App {
                         if crate::waves::view(next) == View::Side {
                             <b class="sideways">{" · from the side"}</b>
                         }
+                        if crate::grid::globe() {
+                            <small>{match crate::waves::ships(next) { 1 => " · 1 ship".to_string(), n => format!(" · {n} ships") }}</small>
+                        }
                         <div class="creeps">
                             {for wave_creeps}
                             if elites > 0 {

@@ -11,6 +11,8 @@ pub const SIGHT: usize = 31;
 /// How many rows and as many columns from the Bard's first place the globe's portals hang: on
 /// the corners of what is in sight, so that in the 2.5D view one is straight past the ball's far rim.
 pub const PORTAL: usize = 14;
+/// How far straight north, south, east and west the last wave's four more drop points are.
+pub const STRAIGHT: usize = 20;
 pub const CELL_PX: f32 = 34.0;
 /// The flat canvas's side, whatever the world's size.
 pub const CANVAS_PX: f32 = FIELD as f32 * CELL_PX;
@@ -52,12 +54,14 @@ pub fn flame() -> (usize, usize) {
 }
 
 /// Where pests come in: the middle of each side of the flat board, or the globe's four portals.
-pub fn spawns() -> [(usize, usize); 4] {
+pub fn spawns() -> Vec<(usize, usize)> {
     let c = grid_w() / 2;
     if globe() {
-        return [(c - PORTAL, c - PORTAL), (c + PORTAL, c + PORTAL), (c - PORTAL, c + PORTAL), (c + PORTAL, c - PORTAL)];
+        // Four over the corners of what is in sight, and for the last wave four between them.
+        let (p, s) = (PORTAL, STRAIGHT);
+        return vec![(c - p, c - p), (c + p, c + p), (c - p, c + p), (c + p, c - p), (c, c - s), (c, c + s), (c - s, c), (c + s, c)];
     }
-    [(c, 0), (c, 2 * c), (0, c), (2 * c, c)]
+    vec![(c, 0), (c, 2 * c), (0, c), (2 * c, c)]
 }
 
 /// The first row or column in sight on the flat picture, and how many are: all of the flat board,
@@ -358,14 +362,14 @@ fn reserved(cell: (usize, usize)) -> bool {
 
 /// Average steps from the entrances to the Bard; none if any is walled off.
 fn walk(dist: &[u16]) -> Option<f32> {
-    let steps = spawns().map(|(x, y)| dist[y * grid_w() + x]);
-    (!steps.contains(&path::INF)).then(|| steps.iter().map(|&d| d as f32).sum::<f32>() / 4.0)
+    let steps: Vec<u16> = spawns().into_iter().map(|(x, y)| dist[y * grid_w() + x]).collect();
+    (!steps.contains(&path::INF)).then(|| steps.iter().map(|&d| d as f32).sum::<f32>() / steps.len() as f32)
 }
 
 impl Grid {
     pub fn new(rng: &mut Rng) -> Self {
         let mut cells = vec![Cell::default(); grid_w() * grid_h()];
-        let protected: Vec<(usize, usize)> = spawns().to_vec();
+        let protected: Vec<(usize, usize)> = spawns();
         let mut placed = 0;
         while placed < 7 {
             // On the globe too the markers lie where the game is played, round its middle.
