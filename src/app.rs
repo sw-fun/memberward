@@ -495,7 +495,7 @@ fn tower_menu(g: &Game, t: &Tower, game: &Rc<RefCell<Game>>, ui: &Rc<Ui>) -> Htm
                 <b style={format!("color:{}", f.ink(t.shade().1))}>{format!("{} tower", f.name())}</b>
                 <button class="btn close plain" title="Close [Esc]" aria-label="Close" onclick={act(|g| g.selected_tower = None)}>{"✕"}</button>
             </div>
-            <small>{format!("dmg {:.1} | {:.1}/s | range {:.1}", stats.hit.dmg, stats.rate, stats.range)}</small>
+            <small>{format!("dmg {:.1} | {:.1}/s | range {:.1} | flying pests: {}", stats.hit.dmg, stats.rate, stats.range, grimoire::against_flying(t.family))}</small>
             {tower_extras(g, t)}
             <div class="uses">{for cards}</div>
             {for rows}
@@ -609,7 +609,7 @@ fn grimoire_view(g: &Game, chapter: Chapter, ui: &Rc<Ui>, finger: bool) -> Html 
                         <p>{format!("It starts with 20 health and can hold {BARD_MAX_HP}. ♥ +5 at the top mends it for 40 gold; a Ballad card does it for nothing.")}</p>
                         <p>{"Its song has a colour, shown by the ♪ at the top with the one that follows. Towers of that colour deal 25% more damage and fire 25% faster while it lasts."}</p>
                         <p>{format!("Between waves it can be sent for a walk: {} it, then Choose where I walk. It goes up to {WALK_STEPS} squares when the wave starts and climbs over shapes. The pests go where it goes.", if finger { "tap" } else { "click" })}</p>
-                        <p>{format!("In a boss wave it can raise a Crescendo for {} gold: all seven colours in one tower that strikes only bosses, and is gone when the wave ends.", crate::crescendo::COST)}</p>
+                        <p>{format!("In a boss wave it can raise a Crescendo for {} gold: all seven colours in one tower that strikes only bosses, and is gone when the wave ends. In the endless wave after the win it can raise up to {} of them at any time, and they stay.", crate::crescendo::COST, crate::crescendo::ENDLESS_STANDS)}</p>
                         <p>{"It also sings, if asked: a lute song at rest, another on the road."}</p>
                     </div>
                 </div>
@@ -645,13 +645,26 @@ fn grimoire_view(g: &Game, chapter: Chapter, ui: &Rc<Ui>, finger: bool) -> Html 
                         </div>
                     </div>
                 }
-            })}</div>
+            })}
+                <div class="entry text"><div>
+                    <h4>{"On the wing"}<small>{" · waves 4, 9, 14 and 19, and the endless wave"}</small></h4>
+                    {for grimoire::FLYING.iter().map(|t| html! { <p>{*t}</p> })}
+                </div></div>
+            </div>
         },
         Chapter::Towers => html! {
             <div class="entries">{for ALL_FAMILIES.into_iter().map(|f| {
                 let def = tower_def(f);
                 let have = g.profile.has_tower(f);
-                let path = |p: Path| (1..=TIERS as u8).map(|t| upgrades::upgrade(f, p, t).name).collect::<Vec<_>>().join(" › ");
+                let path = |p: Path| html! {
+                    <div class="tiers">
+                        <b style={format!("color:{}", p.color())}>{p.name()}</b>
+                        {for (1..=TIERS as u8).map(|t| {
+                            let up = upgrades::upgrade(f, p, t);
+                            html! { <span>{format!("{t}. {} ({}g): {}", up.name, upgrades::cost(f, t), up.desc())}</span> }
+                        })}
+                    </div>
+                };
                 html! {
                     <div class={classes!("entry", (!have).then_some("locked"))}>
                         {tower_picture(f)}
@@ -665,8 +678,10 @@ fn grimoire_view(g: &Game, chapter: Chapter, ui: &Rc<Ui>, finger: bool) -> Html 
                                 {fact("damage", format!("{:.0}", def.dmg))}
                                 {fact("shots", format!("{:.1} a second", 1.0 / def.cd))}
                                 {fact("range", format!("{:.1} squares", def.range))}
+                                {fact("flying pests", grimoire::against_flying(f).to_string())}
                             </div>
-                            <p class="best">{format!("Power: {}", path(Path::Power))}<br />{format!("Reach: {}", path(Path::Reach))}</p>
+                            {path(Path::Power)}
+                            {path(Path::Reach)}
                         </div>
                     </div>
                 }
@@ -1692,7 +1707,7 @@ impl Component for App {
                         </b>
                         <small>{format!(" · {} shade", t.shade().0)}</small>
                         <br />{tower_def(t.family).desc}
-                        <br /><small>{format!("dmg {:.1} | {:.1}/s | range {:.1}", stats.hit.dmg, stats.rate, stats.range)}</small>
+                        <br /><small>{format!("dmg {:.1} | {:.1}/s | range {:.1} | flying pests: {}", stats.hit.dmg, stats.rate, stats.range, grimoire::against_flying(t.family))}</small>
                         {tower_extras(&g, t)}
                         {matchups(t.shade().1, next)}
                         </div>
@@ -1708,10 +1723,10 @@ impl Component for App {
                     </div>
                 }
             });
-            let stand = g.crescendo.as_ref().filter(|c| c.cell == (x, y)).map(|c| html! {
+            let stand = g.crescendos.iter().find(|c| c.cell == (x, y)).map(|c| html! {
                 <div>
                     <b style="color:#ffd54f">{"The Crescendo"}</b>
-                    <br /><small>{format!("Strikes only bosses, for {:.0}% of their full health. Next in {:.1}s. Gone when the wave ends.", crescendo::SHARE * 100.0, c.cd)}</small>
+                    <br /><small>{format!("Strikes only bosses, for {:.0}% of their full health. Next in {:.1}s. {}", crescendo::SHARE * 100.0, c.cd, if g.endless.is_some() { "It stays to the end." } else { "Gone when the wave ends." })}</small>
                 </div>
             });
             let bard = ((x, y) == g.grid.bard && !g.pending_walk && !self.ui.menu.get()).then(|| {
@@ -2466,7 +2481,7 @@ impl Component for App {
                     <div class="tab t2">
                     <section class="group"><h4>{"Clear a square"}</h4>{bomb_button}</section>
                     <section class="group"><h4>{"Raise gold"}</h4>{sell_button}</section>
-                    <section class="group"><h4>{"Last stand · until the wave ends"}</h4>{crescendo_button}</section>
+                    <section class="group"><h4>{if g.endless.is_some() { format!("Last stand · up to {}, to the end", crescendo::ENDLESS_STANDS) } else { "Last stand · until the wave ends".to_string() }}</h4>{crescendo_button}</section>
                     </div>
                     <div class="tab t3">
                     {cards_all}
