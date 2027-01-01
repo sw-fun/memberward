@@ -63,7 +63,7 @@ impl Boost {
             Boost::FireRate => "+20% fire rate",
             Boost::Damage => "+20% damage",
             Boost::Gold => "+1 gold per kill",
-            Boost::Protected => "creeps can't break piece",
+            Boost::Protected => "creeps break other pieces first",
             Boost::Blue => "Blue tower +25% dmg",
             Boost::Red => "Red tower +25% dmg",
             Boost::Yellow => "Yellow tower +25% dmg",

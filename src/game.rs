@@ -836,7 +836,8 @@ impl Game {
                 // or a sealed Bard would leave the wave without an end.
                 let spare = self.grid.pieces.iter().any(|p| !p.protected && !p.cells.is_empty());
                 let mut target = None;
-                for (dx, dy) in [(1i32, 0), (-1, 0), (0, 1), (0, -1)] {
+                // Its own square first: a straight walk can end on a shape.
+                for (dx, dy) in [(0i32, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
                     let nx = cx as i32 + dx;
                     let ny = cy as i32 + dy;
                     if nx < 0 || ny < 0 {
@@ -2822,6 +2823,35 @@ mod tests {
         g.next_wave();
         wait(&mut g, 90.0);
         assert!(g.phase == Phase::Build && g.flame_hp < BARD_MAX_HP, "the wave never ends");
+    }
+
+    #[test]
+    fn a_protected_shape_in_a_ring_holds_while_a_plain_one_stands() {
+        for seed in 1..=6 {
+            let mut g = Game::new(seed);
+            let ring: Vec<_> = (9..=11).flat_map(|x| (9..=11).map(move |y| (x, y))).filter(|&c| c != FLAME).collect();
+            let shield = Piece { cells: vec![(0, 0)], boosts: vec![Some(Boost::Protected)] };
+            // Protected on all four sides; plain at the corners.
+            for &(x, y) in &ring {
+                let side = x == 10 || y == 10;
+                let plain = dot();
+                g.grid.place(if side { &shield } else { &plain }, x, y);
+            }
+            g.recompute();
+            g.next_wave();
+            let mut fell = false;
+            for _ in 0..(400.0f32 / 0.05) as u32 {
+                g.update(0.05);
+                let plain = g.grid.pieces.iter().any(|p| !p.protected && !p.cells.is_empty());
+                let hurt = g.grid.pieces.iter().any(|p| p.protected && (p.hp < p.max_hp || p.cells.is_empty()));
+                assert!(!(plain && hurt), "seed {seed}: a protected shape was gnawed while a plain one stood");
+                fell |= !plain;
+                if g.phase == Phase::Build {
+                    break;
+                }
+            }
+            assert!(g.phase == Phase::Build, "seed {seed}: the wave never ended (plain all gone: {fell}) {:?} {:?}", g.creeps.iter().flatten().map(|c| (c.x, c.y, c.attacking)).collect::<Vec<_>>(), g.grid.pieces.iter().map(|p| (p.cells.clone(), p.hp)).collect::<Vec<_>>());
+        }
     }
 
     #[test]
