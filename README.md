@@ -193,6 +193,20 @@ The models are written as code in `iso/sprites.blood` and rendered ahead of time
 Bloodshot renderer (the script says where it looks for it): `scripts/iso-build.sh` builds the film, `scripts/iso-sprites.py` renders and packs
 it. Playing and building the game need neither.
 
+## Flying pests, fireworks and the endless wave
+
+In waves 4, 9, 14 and 19 some Lanternflies come on the wing: they fly straight at the Bard, over every shape, and only
+White, Yellow and Purple towers can shoot them. The wave box says how many are coming.
+
+When wave 20 is won, fireworks go up from the marker squares and from the shapes, with or without a tower. The game
+then offers a choice: "All's well that ends well", which starts a new game, or "The rest is silence" (Hamlet's last
+words), one wave with no end. Pests come from every side in a stream
+that grows thicker and tougher, with queens and flying pests more and more often, until the Bard is overwhelmed. The
+time held is shown.
+
+To try later waves without playing up to them, add `?wave=12` to the address (with `&` after another flag, as in
+`?iso&globe&wave=19`): the game starts before that wave, with gold to build for it. `?wave=21` starts at the win.
+
 ## The globe (a trial)
 
 Add `?globe` to the address (`?iso&globe` for the 2.5D view of it) and the board has no edge: it is the top of a large
@@ -204,7 +218,8 @@ ball's far rim; as a wave starts a ship flies out of it to the wave's drop point
 wave it flies back in. Pests dropped past the rim come up over it. The fleet grows: one ship for each of the
 first four waves, which between them go round all four corners; two ships at two corners for waves 5 to 10, three for
 waves 11 to 15, and four for waves 16 to 19. The last wave brings eight, four of them to drop points straight north,
-south, east and west, twenty squares out. Each ship drops a stream of its own: they take turns. Without `?globe` the game is the flat board as
+south, east and west, twenty squares out. Each ship drops a stream of its own: they take turns. After the win an endless wave is on offer, "The rest is
+silence": sixteen ships at sixteen drop points. Without `?globe` the game is the flat board as
 before.
 
 ## On a phone, full screen

@@ -553,6 +553,16 @@ fn draw_world(g: &Game, ctx: &CanvasRenderingContext2d) {
             ctx.set_stroke_style(&"#ff5252".into());
             stroke_rect(ctx, tx, ty, 2.0);
         }
+        if c.fly {
+            // On the wing: a shadow under it, and a pale ring round it.
+            circle(ctx, c.x + 0.14, c.y + 0.2, r);
+            ctx.set_fill_style(&"rgba(0,0,0,0.4)".into());
+            let _ = ctx.fill();
+            circle(ctx, c.x, c.y, r + 0.16);
+            ctx.set_stroke_style(&"rgba(255,255,255,0.8)".into());
+            ctx.set_line_width(1.5);
+            let _ = ctx.stroke();
+        }
         if c.elite {
             circle(ctx, c.x, c.y, r + 0.09);
             ctx.set_fill_style(&"#ffd54f".into());
@@ -677,9 +687,37 @@ fn draw_world(g: &Game, ctx: &CanvasRenderingContext2d) {
     if let Some(won) = g.over {
         ctx.set_fill_style(&"rgba(10,8,6,0.75)".into());
         let _ = ctx.fill_rect(0.0, 0.0, (grid_w() as f32 * CELL_PX).into(), (grid_h() as f32 * CELL_PX).into());
+        // Fireworks after the win: a rocket's spark climbs from each square, then bursts in rings.
+        if let Some((sites, party)) = g.fireworks() {
+            for (i, (x, y)) in sites.into_iter().enumerate() {
+                let (turn, _, colour) = crate::iso::rocket(i, party);
+                let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
+                ctx.set_fill_style(&colour.into());
+                if turn < 0.35 {
+                    circle(ctx, cx, cy, 0.1 + turn * 0.3);
+                    let _ = ctx.fill();
+                    continue;
+                }
+                let age = (turn - 0.35) / 0.65;
+                ctx.set_global_alpha((1.0 - age).max(0.0).into());
+                for ring in 1..=2 {
+                    let (sparks, reach) = (6 + ring * 5, ring as f32 * 0.7 * (1.0 - (1.0 - age).powi(3)));
+                    for n in 0..sparks {
+                        let angle = n as f32 * 6.2832 / sparks as f32 + ring as f32;
+                        circle(ctx, cx + angle.cos() * reach, cy + angle.sin() * reach, 0.07);
+                        let _ = ctx.fill();
+                    }
+                }
+                ctx.set_global_alpha(1.0);
+            }
+        }
         let msg = if won { "THE BARD SINGS ON!" } else { "THE BARD FALLS SILENT" };
         text(ctx, msg, far(10.5, 10.0).0, far(10.5, 10.0).1, 36.0, if won { "#ffd54f" } else { "#ef5350" }, true);
-        text(ctx, &format!("waves: {}  kills: {}", g.wave, g.kills), far(10.5, 11.2).0, far(10.5, 11.2).1, 18.0, "#e8dcc8", true);
+        let tally = match g.held() {
+            Some(held) => format!("{}: held {}:{:02}  kills: {}", crate::game::ENDLESS_NAME, held as u32 / 60, held as u32 % 60, g.kills),
+            None => format!("waves: {}  kills: {}", g.wave, g.kills),
+        };
+        text(ctx, &tally, far(10.5, 11.2).0, far(10.5, 11.2).1, 18.0, "#e8dcc8", true);
         text(ctx, crate::story::ending(won), far(10.5, 12.1).0, far(10.5, 12.1).1, 18.0, "#efe6d2", true);
     }
 }

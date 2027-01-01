@@ -26,6 +26,11 @@ pub const ALL_FAMILIES: [Family; 7] = [
 pub const SHADES: usize = 5;
 
 impl Family {
+    /// Whether its towers can shoot a pest that flies.
+    pub fn anti_air(self) -> bool {
+        matches!(self, Family::White | Family::Yellow | Family::Purple)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Family::White => "White",
@@ -117,12 +122,12 @@ pub struct TowerDef {
 }
 
 pub const TOWER_DEFS: [TowerDef; 7] = [
-    TowerDef { family: Family::White, cost: 15, range: 2.6, dmg: 7.5, cd: 0.9, desc: "baseline dps" },
+    TowerDef { family: Family::White, cost: 15, range: 2.6, dmg: 7.5, cd: 0.9, desc: "baseline dps · hits flying" },
     TowerDef { family: Family::Blue, cost: 25, range: 2.4, dmg: 6.5, cd: 0.9, desc: "slows 60%" },
     TowerDef { family: Family::Red, cost: 25, range: 2.5, dmg: 10.0, cd: 0.9, desc: "splash + burn 3s" },
-    TowerDef { family: Family::Yellow, cost: 35, range: 3.0, dmg: 10.0, cd: 0.9, desc: "chains x2" },
+    TowerDef { family: Family::Yellow, cost: 35, range: 3.0, dmg: 10.0, cd: 0.9, desc: "chains x2 · hits flying" },
     TowerDef { family: Family::Orange, cost: 25, range: 2.8, dmg: 8.0, cd: 0.8, desc: "poison stacks" },
-    TowerDef { family: Family::Purple, cost: 40, range: 3.1, dmg: 21.0, cd: 1.2, desc: "halves colour mismatch" },
+    TowerDef { family: Family::Purple, cost: 40, range: 3.1, dmg: 21.0, cd: 1.2, desc: "halves colour mismatch · hits flying" },
     TowerDef { family: Family::Black, cost: 20, range: 2.0, dmg: 28.0, cd: 1.6, desc: "x2 vs boss, short range" },
 ];
 

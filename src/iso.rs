@@ -285,6 +285,60 @@ fn faces(at: (f32, f32)) -> f32 {
     round.sin() * (dx + dy) / r + round.cos() * TILE / 2.0 / (SHEET_UP * SCALE)
 }
 
+/// How high a flying pest flies, in squares.
+const FLIGHT: f32 = 1.5;
+
+/// How high a pest is: on its fall from a ship, or on the wing.
+fn aloft(c: &crate::creep::Creep) -> f32 {
+    if c.fly { fall(c).max(FLIGHT) } else { fall(c) }
+}
+
+/// A rocket's look at a moment of its flight, by chance but the same each time it is asked:
+/// where in its turn it is (0 to 1), how high it bursts, and which colour.
+pub fn rocket(i: usize, party: f32) -> (f32, f32, &'static str) {
+    const COLOURS: [&str; 6] = ["#ffd54f", "#ff5252", "#69f078", "#9fd0ff", "#c58cff", "#ffffff"];
+    let chance = |n: usize| ((i * 2654435761 + n * 40503) % 1000) as f32 / 1000.0;
+    let every = 2.2 + chance(1) * 1.4;
+    let turns = party / every + chance(2);
+    (turns.fract(), 3.0 + chance(3) * 2.5, COLOURS[(i + turns as usize) % COLOURS.len()])
+}
+
+/// Fireworks after the win: from each square a rocket climbs, bursts, and its sparks fall.
+fn fireworks(g: &Game, ctx: &CanvasRenderingContext2d, top: impl Fn(usize, usize) -> f32) {
+    use std::f64::consts::TAU;
+    let Some((sites, party)) = g.fireworks() else { return };
+    for (i, (x, y)) in sites.into_iter().enumerate() {
+        let (turn, high, colour) = rocket(i, party);
+        let at = (x as f32 + 0.5, y as f32 + 0.5);
+        const CLIMB: f32 = 0.35;
+        if turn < CLIMB {
+            let up = top(x, y) + high * (turn / CLIMB).sqrt();
+            let (head, tail) = (project(at.0, at.1, up), project(at.0, at.1, (up - 0.6).max(top(x, y))));
+            ctx.begin_path();
+            ctx.move_to(tail.0.into(), tail.1.into());
+            ctx.line_to(head.0.into(), head.1.into());
+            ctx.set_stroke_style_str("#fff3c4");
+            ctx.set_line_width(2.0);
+            ctx.stroke();
+            continue;
+        }
+        let age = f64::from((turn - CLIMB) / (1.0 - CLIMB));
+        let (px, py) = project(at.0, at.1, top(x, y) + high);
+        ctx.set_global_alpha((1.0 - age).max(0.0));
+        ctx.set_fill_style_str(colour);
+        for ring in 1..=2 {
+            let (sparks, reach) = (6 + ring * 5, f64::from(ring) * 22.0 * (1.0 - (1.0 - age).powi(3)));
+            for n in 0..sparks {
+                let angle = f64::from(n) * TAU / f64::from(sparks) + f64::from(ring);
+                ctx.begin_path();
+                let _ = ctx.arc(f64::from(px) + angle.cos() * reach, f64::from(py) + angle.sin() * reach * 0.8 + age * age * 26.0, 2.2, 0.0, TAU);
+                ctx.fill();
+            }
+        }
+        ctx.set_global_alpha(1.0);
+    }
+}
+
 /// How high a pest is on its fall from a portal.
 fn fall(c: &crate::creep::Creep) -> f32 {
     ALOFT * (c.drop / crate::game::DROP_SECS).clamp(0.0, 1.0).powi(2)
@@ -407,7 +461,7 @@ fn past_the_rim(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageEleme
             let c = g.creeps[i].as_ref().unwrap();
             let looks = walks.get(i).map_or(0, |w| w.2);
             let s = Sprite::Pest(c.kind, looks, gait(c.kind, (c.x, c.y), g.time, i));
-            sprite(ctx, sheet, s, (c.x, c.y), fall(c) + step(s, (c.x, c.y)));
+            sprite(ctx, sheet, s, (c.x, c.y), aloft(c) + step(s, (c.x, c.y)));
         }
     });
 }
@@ -891,7 +945,13 @@ fn ground_marks(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageEleme
             }
         }
     }
-    for c in g.creeps.iter().flatten().filter(|c| c.elite && c.drop <= 0.0 && faces((c.x, c.y)) >= 0.0) {
+    // One on the wing shows where it is over the ground by its shadow.
+    for c in g.creeps.iter().flatten().filter(|c| c.fly && c.drop <= 0.0 && faces((c.x, c.y)) >= 0.0) {
+        ground_circle(ctx, (c.x, c.y), 0.0, c.kind.radius());
+        ctx.set_fill_style_str("rgba(0, 0, 0, 0.3)");
+        ctx.fill();
+    }
+    for c in g.creeps.iter().flatten().filter(|c| c.elite && !c.fly && c.drop <= 0.0 && faces((c.x, c.y)) >= 0.0) {
         ground_circle(ctx, (c.x, c.y), 0.0, c.kind.radius() + 0.12);
         ctx.set_fill_style_str("#ffd54f");
         ctx.fill();
@@ -957,7 +1017,7 @@ fn ground_marks(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageEleme
             walks[i] = (c.x, c.y, facing);
             // One past the globe's rim was drawn before the ground.
             if c.drop <= crate::game::DROP_SECS && faces((c.x, c.y)) >= 0.0 {
-                things.push((depth((c.x, c.y)), Sprite::Pest(c.kind, facing, gait(c.kind, (c.x, c.y), g.time, i)), (c.x, c.y), fall(c), 1.0));
+                things.push((depth((c.x, c.y)), Sprite::Pest(c.kind, facing, gait(c.kind, (c.x, c.y), g.time, i)), (c.x, c.y), aloft(c), 1.0));
             }
         }
     });
@@ -1038,7 +1098,7 @@ fn ground_marks(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageEleme
         }
     }
     for c in g.creeps.iter().flatten().filter(|c| c.drop <= 0.0 && faces((c.x, c.y)) >= 0.0) {
-        let (px, py) = project(c.x, c.y, c.kind.radius() * 2.0 + 0.25);
+        let (px, py) = project(c.x, c.y, c.kind.radius() * 2.0 + 0.25 + aloft(c));
         let wide = c.kind.radius() * 62.0;
         ctx.set_fill_style_str("rgba(0, 0, 0, 0.6)");
         ctx.fill_rect((px - wide / 2.0).into(), py.into(), wide.into(), 3.0);
@@ -1126,6 +1186,7 @@ fn ground_marks(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageEleme
             ctx.fill();
         }
     }
+    fireworks(g, ctx, top);
     for f in &g.floats {
         let age = (f.until - g.time).max(0.0);
         label(ctx, &f.text, (f.x, f.y), 0.9 + (1.0 - age) * 0.8, 12.0, f.color);
