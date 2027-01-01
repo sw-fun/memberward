@@ -489,7 +489,7 @@ fn draw_world(g: &Game, ctx: &CanvasRenderingContext2d) {
     }
     ctx.restore();
 
-    if let Some(c) = &g.crescendo {
+    for c in &g.crescendos {
         let (x, y) = (c.cell.0 as f32 + 0.5, c.cell.1 as f32 + 0.5);
         // The seven colours light up as it gathers strength.
         let lit = (1.0 - c.cd / crescendo::RELOAD) * ALL_FAMILIES.len() as f32;
@@ -610,7 +610,7 @@ fn draw_world(g: &Game, ctx: &CanvasRenderingContext2d) {
         }
     }
 
-    if let Some((c, ((bx, by), at))) = g.crescendo.as_ref().and_then(|c| Some((c, c.shot?))) {
+    for (c, ((bx, by), at)) in g.crescendos.iter().filter_map(|c| Some((c, c.shot?))) {
         let fade = 1.0 - (g.time - at) / crescendo::SHOT_SECS;
         if fade > 0.0 {
             ctx.save();

@@ -149,7 +149,8 @@ pub struct Game {
     /// The last upgrade bought or brushed, for picking the brush up again.
     last_upgrade: Option<(Family, Path, u8)>,
     pub bombs: Vec<Bomb>,
-    pub crescendo: Option<Crescendo>,
+    /// The Crescendos that stand: one at most, but several in the endless wave.
+    pub crescendos: Vec<Crescendo>,
     pub pending_crescendo: bool,
     /// Every click on a tower sells it.
     pub pending_sell: bool,
@@ -260,7 +261,7 @@ impl Game {
             pending_upgrade: None,
             last_upgrade: None,
             bombs: Vec::new(),
-            crescendo: None,
+            crescendos: Vec::new(),
             pending_crescendo: false,
             pending_sell: false,
             blasts: Vec::new(),
@@ -774,7 +775,7 @@ impl Game {
             && self.projs.is_empty()
         {
             self.gold_bonus = 0;
-            self.crescendo = None;
+            self.crescendos.clear();
             self.profile_dirty = true;
             self.hear(Sound::WaveClear);
             self.flown_at = self.time;
@@ -890,14 +891,18 @@ impl Game {
     pub fn crescendo_barred(&self) -> Option<String> {
         let boss_left = self.spawn_queue.iter().any(|s| s.kind == Kind::Boss)
             || self.creeps.iter().flatten().any(|c| c.kind == Kind::Boss && c.hp > 0.0);
-        if self.crescendo.is_some() {
-            Some("It is singing now".into())
+        let most = if self.endless.is_some() { crescendo::ENDLESS_STANDS } else { 1 };
+        let short = crescendo::COST - self.gold;
+        if self.crescendos.len() >= most {
+            Some(if most == 1 { "It is singing now".into() } else { format!("All {most} are singing") })
+        } else if self.endless.is_some() {
+            // The endless wave always has a queen coming.
+            (short > 0).then(|| format!("{short}g short: sell towers?"))
         } else if self.phase != Phase::Combat || self.boss_wave() != Some(self.wave) {
             Some(self.boss_wave().map_or("No more bosses".into(), |w| format!("During a boss wave; next: wave {w}")))
         } else if !boss_left {
             Some("No boss left in this wave".into())
         } else {
-            let short = crescendo::COST - self.gold;
             (short > 0).then(|| format!("{short}g short: sell towers?"))
         }
     }
@@ -912,7 +917,7 @@ impl Game {
     /// A block with nothing on it.
     pub fn free_block(&self, x: usize, y: usize) -> bool {
         self.grid.get(x, y).is_some_and(|c| c.piece.is_some() && c.tower.is_none())
-            && !self.crescendo.as_ref().is_some_and(|c| c.cell == (x, y))
+            && !self.crescendos.iter().any(|c| c.cell == (x, y))
     }
 
     pub fn place_crescendo(&mut self, x: usize, y: usize) {
@@ -921,38 +926,43 @@ impl Game {
             return;
         }
         self.gold -= crescendo::COST;
-        self.crescendo = Some(Crescendo::new((x, y)));
+        self.crescendos.push(Crescendo::new((x, y)));
         self.pending_crescendo = false;
         self.hear(Sound::TowerBuild);
         self.say(Moment::LastStand);
     }
 
-    /// Strikes the boss nearest the Bard, anywhere on the board.
+    /// Each strikes the boss nearest the Bard, anywhere on the board.
     fn update_crescendo(&mut self, dt: f32) {
-        let Some(c) = self.crescendo.as_mut() else { return };
-        if self.grid.get(c.cell.0, c.cell.1).is_none_or(|cell| cell.piece.is_none()) {
-            self.crescendo = None; // its block was bombed or gnawed away
-            return;
-        }
-        c.cd = (c.cd - dt).max(0.0);
-        if c.cd > 0.0 {
-            return;
-        }
+        // One goes with its block, if that was bombed or gnawed away.
+        let grid = &self.grid;
+        self.crescendos.retain(|c| grid.get(c.cell.0, c.cell.1).is_some_and(|cell| cell.piece.is_some()));
         let bard = self.grid.bard;
-        let far = |b: &Creep| {
-            let steps = self.dist[b.y as usize * crate::grid::grid_w() + b.x as usize];
-            let straight = (b.x - bard.0 as f32 - 0.5).hypot(b.y - bard.1 as f32 - 0.5);
-            (steps, straight)
-        };
-        let boss = self.creeps.iter_mut().flatten()
-            .filter(|b| b.kind == Kind::Boss && b.hp > 0.0)
-            .min_by(|a, b| far(a).partial_cmp(&far(b)).unwrap_or(std::cmp::Ordering::Equal));
-        let Some(boss) = boss else { return };
-        boss.hp -= boss.max_hp * crescendo::SHARE;
-        boss.flash = 0.1;
-        c.shot = Some(((boss.x, boss.y), self.time));
-        c.cd = crescendo::RELOAD;
-        self.hear(Sound::Crescendo);
+        for i in 0..self.crescendos.len() {
+            let c = &mut self.crescendos[i];
+            c.cd = (c.cd - dt).max(0.0);
+            if c.cd > 0.0 {
+                continue;
+            }
+            let far = |b: &Creep| {
+                let steps = self.dist[b.y as usize * crate::grid::grid_w() + b.x as usize];
+                let straight = (b.x - bard.0 as f32 - 0.5).hypot(b.y - bard.1 as f32 - 0.5);
+                (steps, straight)
+            };
+            let nearest = self.creeps.iter().enumerate()
+                .filter_map(|(id, b)| Some((id, b.as_ref()?)))
+                .filter(|(_, b)| b.kind == Kind::Boss && b.hp > 0.0)
+                .min_by(|a, b| far(a.1).partial_cmp(&far(b.1)).unwrap_or(std::cmp::Ordering::Equal))
+                .map(|(id, _)| id);
+            let Some(boss) = nearest.and_then(|id| self.creeps[id].as_mut()) else { continue };
+            boss.hp -= boss.max_hp * crescendo::SHARE;
+            boss.flash = 0.1;
+            let at = (boss.x, boss.y);
+            let c = &mut self.crescendos[i];
+            c.shot = Some((at, self.time));
+            c.cd = crescendo::RELOAD;
+            self.hear(Sound::Crescendo);
+        }
     }
 
     /// Open ground with no creep standing on it.
@@ -2356,6 +2366,28 @@ mod tests {
             }
             assert!(boss && flying && sides.len() == g.entrances().len(), "{boss} {flying} {sides:?}");
             assert!(g.hp_mult() > early * 1.5 && g.held().unwrap() > 69.0);
+            // The last stand may be raised at any time now, four of them, and they stay.
+            g.gold = 10_000;
+            let blocks = [(3, 3), (5, 3), (7, 3), (9, 3), (11, 3)];
+            for &(x, y) in &blocks {
+                g.grid.place(&dot(), x, y);
+            }
+            g.creeps.clear();
+            for &(x, y) in &blocks {
+                assert_eq!(g.crescendo_barred().is_none(), g.crescendos.len() < crescendo::ENDLESS_STANDS);
+                g.place_crescendo(x, y);
+            }
+            assert_eq!(g.crescendos.len(), crescendo::ENDLESS_STANDS);
+            assert_eq!(g.crescendo_barred().as_deref(), Some("All 4 are singing"));
+            // She is nearer the Bard than any other queen the wave may send meanwhile.
+            let mut queen = Creep::new(Kind::Boss, flame().0 as f32 + 2.5, flame().1 as f32 + 0.5, 50.0);
+            queen.speed_mult = 0.0;
+            g.creeps.push(Some(queen));
+            let id = g.creeps.len() - 1;
+            wait(&mut g, crescendo::RELOAD + 0.1);
+            let left = g.creeps[id].as_ref().unwrap();
+            assert!(left.hp / left.max_hp < 1.0 - 3.9 * crescendo::SHARE, "all four struck her: {}", left.hp / left.max_hp);
+            g.crescendos.clear();
             // Left alone it overwhelms the Bard, and that ends the game.
             g.towers.clear();
             for _ in 0..(600.0f32 / 0.05) as u32 {
@@ -3550,7 +3582,7 @@ mod tests {
         assert!(g.towers.is_empty());
         g.creeps.clear();
         wait(&mut g, 0.2);
-        assert!(g.phase == Phase::Build && g.crescendo.is_none());
+        assert!(g.phase == Phase::Build && g.crescendos.is_empty());
         g.buy_tower(Family::White, 2, 2);
         assert_eq!(g.towers.len(), 1);
     }
@@ -3579,7 +3611,7 @@ mod tests {
         assert!(!g.armed());
         g.toggle_pending_crescendo();
         click_cell(&mut g, 4, 2);
-        assert!(g.crescendo.is_some() && g.gold == 0);
+        assert!(g.crescendos.len() == 1 && g.gold == 0);
     }
 
     #[test]
@@ -3595,13 +3627,13 @@ mod tests {
         let gold = g.gold;
         g.place_crescendo(2, 2); // a tower stands there
         g.place_crescendo(9, 2); // open ground
-        assert!(g.crescendo.is_none() && g.gold == gold);
+        assert!(g.crescendos.is_empty() && g.gold == gold);
         g.place_crescendo(4, 2);
-        assert!(g.crescendo.is_some());
+        assert!(g.crescendos.len() == 1);
         // It goes with its block.
         g.place_bomb(4, 2);
         wait(&mut g, BOMB_FUSE + 0.1);
-        assert!(g.crescendo.is_none());
+        assert!(g.crescendos.is_empty());
         (g.wave, g.phase) = (6, Phase::Build);
         assert!(g.crescendo_barred().unwrap().ends_with("wave 10"));
     }

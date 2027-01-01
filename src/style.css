@@ -163,6 +163,8 @@ footer .sep { opacity: 0.6; }
 @media (prefers-reduced-motion: reduce) {
   .btn.news { animation: none; background: #2f5a35; }
 }
+.tiers { display: flex; flex-direction: column; margin-top: 4px; font-size: 12px; line-height: 1.35; }
+.tiers span { opacity: 0.9; }
 .tower-menu {
   position: absolute; z-index: 6; width: 340px; box-sizing: border-box; padding: 7px 9px; font-size: 13px;
   border: 1px solid #efe6d2; border-radius: 8px; background: #1c1511; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.6);
@@ -265,7 +267,7 @@ footer .sep { opacity: 0.6; }
 .burger { display: none; }
 /* The list's parts. Only a small screen beside the isometric board shows one at a time. */
 .tab { display: contents; }
-.tabs, .tab > .none { display: none; }
+.side > .tabs, .tab > .none { display: none; }
 .iso-pad { position: absolute; z-index: 4; right: 6px; bottom: 6px; display: grid; grid-template-columns: repeat(3, 34px); gap: 3px; opacity: 0.85; }
 .iso-pad .btn { width: 34px; height: 34px; padding: 0; font-size: 15px; }
 .board.iso-on > canvas:not(.iso), .board.iso-on .glow { display: none; }
@@ -304,8 +306,8 @@ footer .sep { opacity: 0.6; }
 /* On a phone the isometric board takes most of the screen and is looked around with the fingers; the list
    is under it (or beside it, held sideways) and shows one part at a time. */
 @media (max-width: 900px), (max-height: 500px) {
-  .game:has(.board.iso-on) .tabs { display: flex; gap: 3px; position: sticky; top: 0; z-index: 3; background: #14100e; padding: 2px 0; }
-  .game:has(.board.iso-on) .tabs .btn { flex: 1; padding: 7px 2px; font-size: 12px; }
+  .game:has(.board.iso-on) .side > .tabs { display: flex; gap: 3px; position: sticky; top: 0; z-index: 3; background: #14100e; padding: 2px 0; }
+  .game:has(.board.iso-on) .side > .tabs .btn { flex: 1; padding: 7px 2px; font-size: 12px; }
   .game:has(.board.iso-on) .tab > .none:only-child { display: block; opacity: 0.6; padding: 6px; }
   .game:has(.board.iso-on) .side.tab-0 > .tab:not(.t0), .game:has(.board.iso-on) .side.tab-1 > .tab:not(.t1),
   .game:has(.board.iso-on) .side.tab-2 > .tab:not(.t2), .game:has(.board.iso-on) .side.tab-3 > .tab:not(.t3),

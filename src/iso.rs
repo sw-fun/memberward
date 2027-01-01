@@ -1004,7 +1004,7 @@ fn ground_marks(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageEleme
     });
     let pose = if g.bard_moving() { 1 + stride(bard) } else { 0 };
     things.push((depth(bard), Sprite::Bard(facing, pose), bard, height, 1.0));
-    if let Some(c) = &g.crescendo {
+    for c in &g.crescendos {
         let at = (c.cell.0 as f32 + 0.5, c.cell.1 as f32 + 0.5);
         things.push((depth(at) + 0.01, Sprite::Crescendo, at, BLOCK, 1.0));
     }
@@ -1107,7 +1107,7 @@ fn ground_marks(g: &Game, ctx: &CanvasRenderingContext2d, sheet: &HtmlImageEleme
         ctx.set_fill_style_str("#66bb6a");
         ctx.fill_rect((px - wide / 2.0).into(), py.into(), (wide * (c.hp / c.max_hp).clamp(0.0, 1.0)).into(), 3.0);
     }
-    if let Some((c, ((bx, by), at))) = g.crescendo.as_ref().and_then(|c| Some((c, c.shot?))) {
+    for (c, ((bx, by), at)) in g.crescendos.iter().filter_map(|c| Some((c, c.shot?))) {
         let fade = 1.0 - (g.time - at) / crate::crescendo::SHOT_SECS;
         if fade > 0.0 {
             let from = project(c.cell.0 as f32 + 0.5, c.cell.1 as f32 + 0.5, BLOCK + 1.3);

@@ -204,7 +204,10 @@ When wave 20 is won, fireworks go up from the marker squares and from the shapes
 then offers a choice: "All's well that ends well", which starts a new game, or "The rest is silence" (Hamlet's last
 words), one wave with no end. Pests come from every side in a stream
 that grows thicker and tougher, with queens and flying pests more and more often, until the Bard is overwhelmed. The
-time held is shown.
+time held is shown. In it the Crescendo may be raised at any time, up to four of them, and they stay to the end.
+
+The Grimoire's Pests chapter has a page on flying pests, and its Towers chapter says for each tower whether it reaches
+them on the wing and lists every upgrade with its price and what it does.
 
 To try later waves without playing up to them, add `?wave=12` to the address (with `&` after another flag, as in
 `?iso&globe&wave=19`): the game starts before that wave, with gold to build for it. `?wave=21` starts at the win.

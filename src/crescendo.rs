@@ -8,6 +8,9 @@ pub const SHARE: f32 = 0.06;
 /// Seconds between shots, and before the first.
 pub const RELOAD: f32 = 1.5;
 
+/// How many may stand at once in the endless wave. Other waves have one.
+pub const ENDLESS_STANDS: usize = 4;
+
 /// How long a shot is drawn.
 pub const SHOT_SECS: f32 = 0.4;
 
