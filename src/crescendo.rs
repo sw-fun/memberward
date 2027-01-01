@@ -14,6 +14,7 @@ pub const ENDLESS_STANDS: usize = 4;
 /// How long a shot is drawn.
 pub const SHOT_SECS: f32 = 0.4;
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Crescendo {
     pub cell: (usize, usize),
     /// Seconds until it can shoot.

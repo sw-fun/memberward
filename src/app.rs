@@ -702,7 +702,7 @@ fn grimoire_view(g: &Game, chapter: Chapter, ui: &Rc<Ui>, finger: bool) -> Html 
                             {fact("upgrades", "none".to_string())}
                         </div>
                         <p class="best">{"It is bought like a tower, but it is not in the list of towers for sale: find it under Last stand, with the bomb and Sell towers (the Tools tab on a phone). Choose it, then a square of a shape with no tower on it."}</p>
-                        <p class="best">{("It can be bought only during a wave with a queen, while one is still to come or alive: waves 5, 10, 15 and 20. Only one can stand at a time, and it is gone when the wave ends. If gold is short, selling towers in that wave can pay for it. It goes with its square if that is bombed or gnawed away.")}</p>
+                        <p class="best">{"It can be bought only during a wave with a queen, while one is still to come or alive: waves 5, 10, 15 and 20. Only one can stand at a time, and it is gone when the wave ends. If gold is short, selling towers in that wave can pay for it. It goes with its square if that is bombed or gnawed away."}</p>
                         <p class="best">{format!("In the endless wave after the win it can be bought at any time, up to {} at once, and they stay to the end.", crescendo::ENDLESS_STANDS)}</p>
                     </div>
                 </div>
@@ -2431,7 +2431,11 @@ impl Component for App {
                         }
                         <div class="creeps">
                             if g.endless.is_some() {
-                                <span>{"A stream from every side, with queens and flying pests, ever thicker and tougher."}</span>
+                                <span>{match g.held() {
+                                    Some(held) => format!("Ships ferry pests in, {} at a time, {} or more to a ship, now from here, now from there. Queens and flying pests ride with them. The ships come sooner, faster and fuller, and the pests tougher. {} of {} ships are out.",
+                                        crate::game::Ferry::group(held), crate::game::Ferry::load(held), g.ferries.iter().filter(|f| f.leg != crate::game::Leg::Home).count(), g.ferries.len()),
+                                    None => String::new(),
+                                }}</span>
                             } else {
                                 {for wave_creeps}
                             }

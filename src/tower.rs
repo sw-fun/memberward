@@ -2,6 +2,7 @@ use crate::cards::Card;
 use crate::upgrades::upgrade;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Family {
     White,
     Blue,
@@ -136,6 +137,7 @@ pub fn tower_def(family: Family) -> &'static TowerDef {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Path {
     Power,
     Reach,
@@ -247,6 +249,7 @@ impl Stats {
 }
 
 #[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Tower {
     pub family: Family,
     pub cell: (usize, usize),

@@ -363,16 +363,19 @@ fn beam(ctx: &CanvasRenderingContext2d, at: (f32, f32)) {
 /// whichever way the eye has gone round.
 fn wormhole() -> (f32, f32) {
     let far = grid_w() as f32 / 2.0 - crate::grid::PORTAL as f32;
-    wheeled((far, far), -camera().angle)
+    wheeled((far - ASIDE, far + ASIDE), -camera().angle)
 }
+
+/// How far to one side of the Bard the wormhole hangs, in squares along the rim.
+const ASIDE: f32 = 3.0;
+/// How many times the size of a drop point's funnel the wormhole is, and how far it leans.
+const WORMHOLE: (f64, f64) = (1.7, -0.3);
 
 /// Where the ship for a way in is now, and how much of its way out it has flown. As a wave
 /// starts it flies out of the wormhole to its drop point; after the wave it flies back in.
 fn ship_at(g: &Game, e: usize) -> ((f32, f32), f32) {
     let (home, drop) = (wormhole(), (spawns()[e].0 as f32 + 0.5, spawns()[e].1 as f32 + 0.5));
-    let t = ((g.time - g.flown_at) / crate::game::FLY_SECS).clamp(0.0, 1.0);
-    let t = t * t * (3.0 - 2.0 * t);
-    let t = if g.phase == Phase::Build { 1.0 - t } else { t };
+    let t = g.ship_out(e);
     ((home.0 + (drop.0 - home.0) * t, home.1 + (drop.1 - home.1) * t), t)
 }
 
@@ -411,7 +414,13 @@ fn ship(ctx: &CanvasRenderingContext2d, at: (f32, f32), out: f32, time: f32, col
 fn portal(ctx: &CanvasRenderingContext2d, at: (f32, f32), time: f32, colour: &str, word: &str) {
     use std::f64::consts::TAU;
     let (px, py) = project(at.0, at.1, ALOFT);
-    let (px, py) = (f64::from(px), f64::from(py) + f64::from((time * 1.7).sin()) * 2.0);
+    let (at_x, at_y) = (f64::from(px), f64::from(py) + f64::from((time * 1.7).sin()) * 2.0);
+    // It is drawn about its own middle, larger and leaning to one side.
+    let (px, py) = (0.0, 0.0);
+    ctx.save();
+    let _ = ctx.translate(at_x, at_y);
+    let _ = ctx.rotate(WORMHOLE.1);
+    let _ = ctx.scale(WORMHOLE.0, WORMHOLE.0);
     // From the throat up to the mouth, so that the mouth lies over the rest.
     for k in (0..=6).rev() {
         let t = f64::from(k) / 6.0;
@@ -438,11 +447,12 @@ fn portal(ctx: &CanvasRenderingContext2d, at: (f32, f32), time: f32, colour: &st
         }
         ctx.stroke();
     }
-    ctx.set_font("bold 11px sans-serif");
+    ctx.restore();
+    ctx.set_font("bold 12px sans-serif");
     ctx.set_text_align("center");
     ctx.set_text_baseline("middle");
     ctx.set_fill_style_str(colour);
-    let _ = ctx.fill_text(word, px, py - 20.0);
+    let _ = ctx.fill_text(word, at_x, at_y - 14.0 * WORMHOLE.0 - 12.0);
 }
 
 /// What is past the globe's rim, drawn before the ground so that the ground hides what of it
@@ -1425,7 +1435,7 @@ mod tests {
             set_camera(Camera { angle, ..Camera::default() });
             let (at, sky) = (wormhole(), project(wormhole().0, wormhole().1, ALOFT));
             assert!(faces(at) < 0.0, "at {angle}");
-            assert!((sky.0 - 520.0).abs() < 1.0 && sky.1 > 60.0 && sky.1 < 330.0, "{sky:?}");
+            assert!(sky.0 > 300.0 && sky.0 < 480.0 && sky.1 > 60.0 && sky.1 < 330.0, "to one side: {sky:?}");
         }
         set_camera(Camera::default());
         // As a wave starts a ship flies out of it to the drop point, and after the wave back in.
@@ -1435,7 +1445,7 @@ mod tests {
         assert_eq!(ship_at(&g, 1), (wormhole(), 0.0), "sets off from it");
         g.time += crate::game::FLY_SECS / 2.0;
         let (half, out) = ship_at(&g, 1);
-        assert!(out == 0.5 && (half.0 - mid).abs() < 0.3 && (half.1 - mid).abs() < 0.3, "half-way is over the middle: {half:?}");
+        assert!(out == 0.5 && (half.0 - mid).abs() < ASIDE && (half.1 - mid).abs() < ASIDE, "half-way is near the middle: {half:?}");
         g.time += crate::game::FLY_SECS;
         assert_eq!(ship_at(&g, 1), (south, 1.0));
         g.phase = Phase::Build;
