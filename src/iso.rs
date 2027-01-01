@@ -290,7 +290,9 @@ const FLIGHT: f32 = 1.5;
 
 /// How high a pest is: on its fall from a ship, or on the wing.
 fn aloft(c: &crate::creep::Creep) -> f32 {
-    if c.fly { fall(c).max(FLIGHT) } else { fall(c) }
+    // One that was hit hops on: up and down as it goes.
+    let wing = if c.hop { ((c.x + c.y) * 2.5).sin().abs() * 0.5 } else { FLIGHT };
+    if c.fly { fall(c).max(wing) } else { fall(c) }
 }
 
 /// A rocket's look at a moment of its flight, by chance but the same each time it is asked:

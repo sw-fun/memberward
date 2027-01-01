@@ -119,6 +119,11 @@ pub fn def(kind: Kind) -> &'static Def {
     &DEFS[DEFS.iter().position(|d| d.kind == kind).unwrap()]
 }
 
+/// How fast a flying pest hops on once it has been hit, for each of its speed on the wing.
+pub const HOP_SLOW: f32 = 0.55;
+/// Towers of two colours on one flying pest do this much more damage to it.
+pub const SYNERGY: f32 = 1.5;
+
 /// Bosses shrug off part of every hit.
 const BOSS_ARMOR: f32 = 0.6;
 
@@ -162,6 +167,8 @@ pub struct Creep {
     pub drop: f32,
     /// It flies straight at the Bard, over every shape. Only some towers reach it.
     pub fly: bool,
+    /// A flying one that has been hit: it hops on, slower, and any tower reaches it.
+    pub hop: bool,
 }
 
 impl Creep {
@@ -188,6 +195,7 @@ impl Creep {
             speed_mult: 1.0,
             drop: 0.0,
             fly: false,
+            hop: false,
             hit_by: 0,
         }
     }
@@ -196,6 +204,9 @@ impl Creep {
         let mut s = def(self.kind).speed * self.speed_mult;
         if time < self.slow_until {
             s *= self.slow_factor;
+        }
+        if self.hop {
+            s *= HOP_SLOW;
         }
         s
     }

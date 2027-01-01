@@ -1296,7 +1296,7 @@ impl Game {
             // Creeps in range, those closest to the flame first.
             let mut targets: Vec<(usize, f32)> = Vec::new();
             for (cid, c) in self.creeps.iter().enumerate() {
-                let Some(c) = c.as_ref().filter(|c| c.hp > 0.0 && (!c.fly || t.family.anti_air())) else { continue };
+                let Some(c) = c.as_ref().filter(|c| c.hp > 0.0 && (!c.fly || c.hop || t.family.anti_air())) else { continue };
                 let d2 = (c.x - x).powi(2) + (c.y - y).powi(2);
                 if d2 > stats.range * stats.range {
                     continue;
@@ -1446,7 +1446,7 @@ impl Game {
             .iter()
             .enumerate()
             .filter_map(|(id, c)| Some((id, c.as_ref()?)))
-            .filter(|(id, c)| *id != cid && c.hp > 0.0 && (!c.fly || hit.family.anti_air()))
+            .filter(|(id, c)| *id != cid && c.hp > 0.0 && (!c.fly || c.hop || hit.family.anti_air()))
             .map(|(id, c)| (id, near(c, hit.splash), near(c, 2.0)))
             .collect();
         let mut arcs = hit.chain;
@@ -1471,6 +1471,13 @@ impl Game {
         }
         if boss {
             mult *= hit.boss_mult;
+        }
+        if c.fly {
+            // Two colours on one that flies do more together, and the first hit brings it down to a hop.
+            if (c.hit_by | 1 << hit.family as u8).count_ones() >= 2 {
+                mult *= creep::SYNERGY;
+            }
+            c.hop = true;
         }
         c.hp -= hit.dmg * mult * share;
         c.flash = 0.1;
@@ -2267,6 +2274,34 @@ mod tests {
             wait(&mut g, 4.0);
             assert_eq!(g.creeps[0].as_ref().unwrap().hp < hp, reaches, "{family:?}");
         }
+        // The first hit brings it down to a hop: slower, and now any tower reaches it.
+        let mut g = with_tower(Profile::maxed(), Family::Red);
+        g.phase = Phase::Combat;
+        let mut c = Creep::new(Kind::Slate, 5.5, 6.5, 100.0);
+        c.fly = true;
+        let (hp, fast) = (c.hp, c.effective_speed(0.0));
+        g.creeps.push(Some(c));
+        g.apply_hit(0, &shot(Family::White, 1.0), 1.0);
+        let c = g.creeps[0].as_mut().unwrap();
+        assert!(c.hop && c.effective_speed(0.0) == fast * creep::HOP_SLOW);
+        c.speed_mult = 0.0;
+        let before = c.hp;
+        wait(&mut g, 4.0);
+        assert!(g.creeps[0].as_ref().unwrap().hp < before, "a Red tower reaches one that hops");
+        // Two colours on one do half as much again; the same colour twice does not.
+        let dealt = |first: Family, second: Family| {
+            let mut g = Game::new(3);
+            let mut c = Creep::new(Kind::Slate, 5.5, 6.5, 100.0);
+            c.fly = true;
+            g.creeps.push(Some(c));
+            g.apply_hit(0, &shot(first, 1.0), 1.0);
+            let before = g.creeps[0].as_ref().unwrap().hp;
+            g.apply_hit(0, &shot(second, 10.0), 1.0);
+            before - g.creeps[0].as_ref().unwrap().hp
+        };
+        let (alone, together) = (dealt(Family::White, Family::White), dealt(Family::Yellow, Family::White));
+        assert!((together / alone - creep::SYNERGY).abs() < 0.001, "{alone} {together}");
+        let _ = hp;
         // Splash from a shot at one that walks does not reach one that flies.
         let mut g = with_tower(Profile::maxed(), Family::Red);
         g.phase = Phase::Combat;

@@ -196,7 +196,9 @@ it. Playing and building the game need neither.
 ## Flying pests, fireworks and the endless wave
 
 In waves 4, 9, 14 and 19 some Lanternflies come on the wing: they fly straight at the Bard, over every shape, and only
-White, Yellow and Purple towers can shoot them. The wave box says how many are coming.
+White, Yellow and Purple towers can shoot one on the wing. The first hit brings it down to a hop: it goes on in its
+straight line, but slower, and now any tower reaches it. Towers of two colours on one flying pest do half as much
+damage again. The wave box says how many are coming.
 
 When wave 20 is won, fireworks go up from the marker squares and from the shapes, with or without a tower. The game
 then offers a choice: "All's well that ends well", which starts a new game, or "The rest is silence" (Hamlet's last
