@@ -609,7 +609,7 @@ fn grimoire_view(g: &Game, chapter: Chapter, ui: &Rc<Ui>, finger: bool) -> Html 
                         <p>{format!("It starts with 20 health and can hold {BARD_MAX_HP}. ♥ +5 at the top mends it for 40 gold; a Ballad card does it for nothing.")}</p>
                         <p>{"Its song has a colour, shown by the ♪ at the top with the one that follows. Towers of that colour deal 25% more damage and fire 25% faster while it lasts."}</p>
                         <p>{format!("Between waves it can be sent for a walk: {} it, then Choose where I walk. It goes up to {WALK_STEPS} squares when the wave starts and climbs over shapes. The pests go where it goes.", if finger { "tap" } else { "click" })}</p>
-                        <p>{format!("In a boss wave it can raise a Crescendo for {} gold: all seven colours in one tower that strikes only bosses, and is gone when the wave ends. In the endless wave after the win it can raise up to {} of them at any time, and they stay.", crate::crescendo::COST, crate::crescendo::ENDLESS_STANDS)}</p>
+                        <p>{format!("In a boss wave a Crescendo can be bought for {} gold, as a last stand for it: all seven colours in one tower that strikes only bosses, and is gone when the wave ends. In the endless wave after the win up to {} of them can be bought at any time, and they stay.", crate::crescendo::COST, crate::crescendo::ENDLESS_STANDS)}</p>
                         <p>{"It also sings, if asked: a lute song at rest, another on the road."}</p>
                     </div>
                 </div>
@@ -685,7 +685,28 @@ fn grimoire_view(g: &Game, chapter: Chapter, ui: &Rc<Ui>, finger: bool) -> Html 
                         </div>
                     </div>
                 }
-            })}</div>
+            })}
+                <div class="entry">
+                    // Its own picture, cut from the sheet the 2.5D view draws it from.
+                    <div class="framed" role="img" aria-label="The Crescendo: a tall pale tower under a red flag"
+                        style="flex:none;width:64px;height:133px;aspect-ratio:auto;background:url(art/iso/sprites.png) -208px -2229px / 1536px auto no-repeat, linear-gradient(#262242, #c47a54)"></div>
+                    <div>
+                        <h4>{crescendo_icon()}{" The Crescendo"}<small>{" · the last stand"}</small></h4>
+                        <p>{grimoire::CRESCENDO}</p>
+                        <div class="facts">
+                            {fact("strikes", "queens only, wherever they are on the board".to_string())}
+                            {fact("each strike", format!("{:.0}% of her full health, whatever her armour", crescendo::SHARE * 100.0))}
+                            {fact("how often", format!("every {} seconds", crescendo::RELOAD))}
+                            {fact("costs", format!("{} gold", crescendo::COST))}
+                            {fact("flying pests", "never".to_string())}
+                            {fact("upgrades", "none".to_string())}
+                        </div>
+                        <p class="best">{"It is bought like a tower, but it is not in the list of towers for sale: find it under Last stand, with the bomb and Sell towers (the Tools tab on a phone). Choose it, then a square of a shape with no tower on it."}</p>
+                        <p class="best">{("It can be bought only during a wave with a queen, while one is still to come or alive: waves 5, 10, 15 and 20. Only one can stand at a time, and it is gone when the wave ends. If gold is short, selling towers in that wave can pay for it. It goes with its square if that is bombed or gnawed away.")}</p>
+                        <p class="best">{format!("In the endless wave after the win it can be bought at any time, up to {} at once, and they stay to the end.", crescendo::ENDLESS_STANDS)}</p>
+                    </div>
+                </div>
+            </div>
         },
         Chapter::Markers => html! {
             <div class="entries">{for ALL_BOOSTS.into_iter().map(|b| html! {

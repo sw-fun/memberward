@@ -69,6 +69,9 @@ pub fn tower(family: Family) -> &'static str {
     }
 }
 
+/// What is told of the Crescendo, the last stand against a queen.
+pub const CRESCENDO: &str = "A tall pale tower under a red flag, bought like any other and set on a shape. All seven colours sound in it at once, it strikes queens alone, and it stands for one wave only.";
+
 /// What is told of pests that fly, a paragraph at a time.
 pub const FLYING: [&str; 4] = [
     "In the wave before each queen some Lanternflies take to the air. They fly straight at the Bard, over every shape, so no wall turns them.",
@@ -103,6 +106,7 @@ mod tests {
             .chain(ALL_FAMILIES.into_iter().map(tower))
             .chain(CHAPTERS.into_iter().map(Chapter::intro))
             .chain(FLYING)
+            .chain([CRESCENDO])
             .collect();
         for (i, t) in texts.iter().enumerate() {
             assert!(t.len() > 30 && t.ends_with('.') && !texts[..i].contains(t), "{t}");
