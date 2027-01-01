@@ -53,6 +53,15 @@ struct Ui {
     road: Cell<bool>,
     /// Past the title screen, whose click also lets the browser play sound.
     started: Cell<bool>,
+    /// The bot at play in the game shown while nobody plays, and when that began.
+    demo: RefCell<Option<crate::bot::Demo>>,
+    demo_at: Cell<f64>,
+    /// When a key or the pointer was last used.
+    idle_at: Cell<f64>,
+    /// Where the saved game stands, if there is one to go on with.
+    saved: RefCell<Option<String>>,
+    /// When the game was last saved.
+    save_at: Cell<f64>,
     /// The page of the story on show; the game is paused meanwhile.
     story: Cell<Option<usize>>,
     lessons: Cell<Lessons>,
@@ -146,6 +155,46 @@ fn load_profile() -> Profile {
                 .find_map(|key| Profile::from_save(&s.get_item(key).ok()??))
         })
         .unwrap_or_default()
+}
+
+/// Where a game in progress is kept, to be gone on with after the page was left.
+const GAME_KEY: &str = "the-bard-dimensional-game";
+/// Seconds between two savings of the game.
+const SAVE_EVERY: f64 = 3.0;
+/// Seconds the title screen waits, with nobody touching anything, before a game is shown.
+const ATTRACT_SECS: f64 = 25.0;
+/// Seconds the title screen takes to give way to the shown game.
+const DISSOLVE_SECS: f64 = 1.6;
+
+fn now_ms() -> f64 {
+    web_sys::window().and_then(|w| w.performance()).map_or(0.0, |p| p.now())
+}
+
+/// Keeps a game in progress, and forgets the kept one when the game is won or lost.
+fn save_game(g: &Game) {
+    let Some(s) = storage() else { return };
+    match g.to_save() {
+        Some(text) => {
+            let _ = s.set_item(GAME_KEY, &text);
+        }
+        None if g.over.is_some() => {
+            let _ = s.remove_item(GAME_KEY);
+        }
+        None => {}
+    }
+}
+
+/// The game that was kept. Reading it makes the world the one it was played in.
+fn saved_game() -> Option<Game> {
+    Game::from_save(&storage()?.get_item(GAME_KEY).ok()??)
+}
+
+/// Where the kept game stands, without changing the world.
+fn saved_standing() -> Option<String> {
+    let world = crate::grid::globe();
+    let standing = saved_game().map(|g| g.standing());
+    crate::grid::set_globe(world);
+    standing
 }
 
 /// Best effort: with storage blocked, progress just lasts for the session.
@@ -791,6 +840,8 @@ pub struct App {
     prev_time: Rc<Cell<f64>>,
     ui: Rc<Ui>,
     _keys: Closure<dyn FnMut(KeyboardEvent)>,
+    _stir: Closure<dyn FnMut()>,
+    _leave: Closure<dyn FnMut()>,
 }
 
 fn ctx_from(canvas: &HtmlCanvasElement) -> Option<web_sys::CanvasRenderingContext2d> {
@@ -979,12 +1030,14 @@ impl Component for App {
         ui.met.set(storage().and_then(|s| s.get_item(MET_KEY).ok()?).and_then(|v| v.parse().ok()).unwrap_or(0));
         let asked = web_sys::window().and_then(|w| w.document()).and_then(|d| d.url().ok()).unwrap_or_default();
         let asked = asked.split_once('?').map_or("", |q| q.1).to_string();
-        ui.iso.set(asked.split('&').any(|q| q == "iso"));
+        // The 2.5D view is the one shown, unless the address asks for the flat picture with `?2d`.
+        ui.iso.set(!asked.split('&').any(|q| q == "2d"));
         ui.tips.set(storage().and_then(|s| s.get_item(TIPS_KEY).ok()?).as_deref() != Some("off"));
         let key_ui = Rc::clone(&ui);
         let key_link = ctx.link().clone();
         let keys: Closure<dyn FnMut(KeyboardEvent)> = Closure::wrap(Box::new(
             move |e: KeyboardEvent| {
+                key_ui.idle_at.set(now_ms());
                 key_ui.wake_sound();
                 if e.key() == " " && (key_ui.started.get() || key_ui.story.get().is_some()) {
                     // Don't also scroll or press the focused button.
@@ -1002,7 +1055,35 @@ impl Component for App {
             .add_event_listener_with_callback("keydown", keys.as_ref().unchecked_ref())
             .unwrap();
 
+        *ui.saved.borrow_mut() = saved_standing();
+        ui.idle_at.set(now_ms());
+        // Any use of the pointer puts off the game that is shown when nobody plays.
+        let stir: Closure<dyn FnMut()> = Closure::wrap(Box::new({
+            let ui = Rc::clone(&ui);
+            move || ui.idle_at.set(now_ms())
+        }));
+        for kind in ["pointerdown", "pointermove", "wheel", "touchstart"] {
+            let _ = web_sys::window().unwrap().add_event_listener_with_callback(kind, stir.as_ref().unchecked_ref());
+        }
+        // The page is left or hidden: keep the game now, for no frame may follow.
+        let leave: Closure<dyn FnMut()> = Closure::wrap(Box::new({
+            let (ui, game) = (Rc::clone(&ui), Rc::clone(&game));
+            move || {
+                if ui.started.get() {
+                    if let Ok(g) = game.try_borrow() {
+                        save_game(&g);
+                    }
+                }
+            }
+        }));
+        let _ = web_sys::window().unwrap().add_event_listener_with_callback("pagehide", leave.as_ref().unchecked_ref());
+        if let Some(doc) = web_sys::window().unwrap().document() {
+            let _ = doc.add_event_listener_with_callback("visibilitychange", leave.as_ref().unchecked_ref());
+        }
+
         App {
+            _stir: stir,
+            _leave: leave,
             link: ctx.link().clone(),
             game,
             canvas: NodeRef::default(),
@@ -1079,9 +1160,22 @@ impl Component for App {
                 let now = win.performance().unwrap().now();
                 let dt = ((now - self.prev_time.get()) / 1000.0).min(0.05) as f32;
                 self.prev_time.set(now);
+                // Nobody has touched the title screen for a while: show a game that plays itself.
+                if !self.ui.started.get() && self.ui.story.get().is_none() && self.ui.demo.borrow().is_none() && now - self.ui.idle_at.get() > ATTRACT_SECS * 1000.0 {
+                    let (demo, shown) = crate::bot::Demo::start(js_sys::Date::now() as u64);
+                    *self.game.borrow_mut() = shown;
+                    *self.ui.demo.borrow_mut() = Some(demo);
+                    self.ui.demo_at.set(now);
+                }
+                let shown = self.ui.demo.borrow().is_some();
                 {
                     let mut g = self.game.borrow_mut();
-                    if self.ui.started.get() && self.ui.story.get().is_none() && self.ui.lessons.get() != Lessons::Offered && self.ui.grimoire.get().is_none() && !self.ui.research.get() && !self.ui.bard.get() && !self.ui.menu.get() {
+                    if let Some(demo) = self.ui.demo.borrow_mut().as_mut() {
+                        demo.step(&mut g, dt);
+                        g.advance(dt);
+                        // It earns nothing, and is not kept.
+                        g.profile_dirty = false;
+                    } else if self.ui.started.get() && self.ui.story.get().is_none() && self.ui.lessons.get() != Lessons::Offered && self.ui.grimoire.get().is_none() && !self.ui.research.get() && !self.ui.bard.get() && !self.ui.menu.get() {
                         g.advance(dt);
                     }
                     if self.ui.lessons.get() == Lessons::On && g.wave >= tutorial::LAST_WAVE {
@@ -1089,8 +1183,12 @@ impl Component for App {
                     }
                     g.touch = self.ui.touch.get();
                     touch::hold(&mut g);
-                    for c in g.creeps.iter().flatten() {
+                    for c in g.creeps.iter().flatten().filter(|_| !shown) {
                         self.ui.meet(c.kind);
+                    }
+                    if self.ui.started.get() && now - self.ui.save_at.get() > SAVE_EVERY * 1000.0 {
+                        self.ui.save_at.set(now);
+                        save_game(&g);
                     }
                     // The Bard's own songs come first.
                     let scene = sound::Scene {
@@ -1106,7 +1204,8 @@ impl Component for App {
                     };
                     self.ui.audio.music((self.ui.sound.get() && !self.ui.bard.get()).then(|| sound::track(&scene)));
                     let heard = g.take_sounds();
-                    if self.ui.sound.get() {
+                    // The shown game is silent.
+                    if self.ui.sound.get() && !shown {
                         self.ui.audio.play(&heard);
                     }
                     if g.profile_dirty {
@@ -1159,7 +1258,12 @@ impl Component for App {
                 }
                 false
             }
-            Msg::Key(_) if !self.ui.started.get() => false,
+            Msg::Key(k) if !self.ui.started.get() => {
+                if matches!(k.as_str(), "Escape" | "Enter" | " ") && self.ui.demo.borrow_mut().take().is_some() {
+                    *self.game.borrow_mut() = new_game(load_profile());
+                }
+                false
+            }
             Msg::Key(k) if self.ui.lessons.get() == Lessons::Offered => {
                 if k == "Escape" {
                     self.ui.set_lessons(false);
@@ -2069,8 +2173,39 @@ impl Component for App {
         });
 
         // Asked on every visit: browsers allow sound only after a click.
-        let title = (!self.ui.started.get()).then(|| {
+        let shown_for = self.ui.demo.borrow().is_some().then(|| (now_ms() - self.ui.demo_at.get()) / 1000.0);
+        // The shown game, under a cover that takes every click, with the way back to the menu.
+        let demo_cover = shown_for.map(|_| {
+            let (ui, game) = (Rc::clone(&self.ui), Rc::clone(&game));
+            html! {
+                <div class="demo-cover" role="dialog" aria-label="A game that plays itself">
+                    <div class="demo-bar">
+                        <b>{"DEMO"}</b>
+                        <span>{"The game plays itself."}</span>
+                        <button class="btn accent" onclick={Callback::from(move |_: MouseEvent| {
+                            ui.demo.borrow_mut().take();
+                            *game.borrow_mut() = new_game(load_profile());
+                            ui.idle_at.set(now_ms());
+                        })}>{"◀ Back to the menu [Esc]"}</button>
+                    </div>
+                </div>
+            }
+        });
+        let title = (!self.ui.started.get() && shown_for.is_none_or(|secs| secs < DISSOLVE_SECS)).then(|| {
             let new_player = g.profile.xp == 0;
+            let saved = self.ui.saved.borrow().clone();
+            let resume = {
+                let (ui, game) = (Rc::clone(&self.ui), Rc::clone(&game));
+                Callback::from(move |_: MouseEvent| {
+                    if let Some(kept) = saved_game() {
+                        ui.set_sound(ui.sound.get()); // this click lets the browser play it
+                        *game.borrow_mut() = kept;
+                        ui.started.set(true);
+                    } else {
+                        ui.saved.borrow_mut().take();
+                    }
+                })
+            };
             let on = self.ui.sound.get();
             // Every choice stays in sight; only these three leave the screen.
             let go = |f: fn(&Ui, bool)| {
@@ -2088,7 +2223,7 @@ impl Component for App {
                 })
             };
             html! {
-                <div class="stage title" role="dialog" aria-label="The Bard Dimensional">
+                <div class={classes!("stage", "title", shown_for.map(|_| "dissolve"))} role="dialog" aria-label="The Bard Dimensional">
                     <div class="performance">
                         <img src="art/bard-standing.webp" alt="The Bard, playing a lute" />
                         <h1>{"The Bard Dimensional"}</h1>
@@ -2116,9 +2251,26 @@ impl Component for App {
                                 move |_| ui.story.set(Some(0))
                             })}>{"📖 Intro"}</button>
                             <button class="btn" onclick={go(|ui, new_player| ui.begin(true, new_player))}>{"🎓 Tutorial"}</button>
-                            <button class="btn accent" ref={self.choice.clone()}
-                                onclick={go(|ui, new_player| ui.begin(false, new_player))}>{"▶ Play"}</button>
+                            <button class="btn" title="The game plays itself. It also begins when nothing is touched here for a while."
+                                onclick={Callback::from({
+                                    let ui = Rc::clone(&self.ui);
+                                    move |_| ui.idle_at.set(f64::NEG_INFINITY)
+                                })}>{"👁 Watch a game"}</button>
+                            if saved.is_none() {
+                                <button class="btn accent" ref={self.choice.clone()}
+                                    onclick={go(|ui, new_player| ui.begin(false, new_player))}>{"▶ Play"}</button>
+                            }
                         </div>
+                        if let Some(standing) = saved {
+                            <div class="row saved">
+                                <button class="btn accent" ref={self.choice.clone()} onclick={resume}
+                                    title="Go on with the game that was kept when the page was left">
+                                    {"⏵ Resume saved game"}<br /><small>{standing}</small></button>
+                                <button class="btn" onclick={go(|ui, new_player| ui.begin(false, new_player))}
+                                    title="The saved game is replaced once the new one is under way">
+                                    {"▶ Start new game"}</button>
+                            </div>
+                        }
                     </div>
                 </div>
             }
@@ -2239,6 +2391,7 @@ impl Component for App {
                 })}>
                 {info.unwrap_or_default()}
                 {thumb_bar.unwrap_or_default()}
+                {demo_cover.unwrap_or_default()}
                 {title.unwrap_or_default()}
                 {story.unwrap_or_default()}
                 {offer.unwrap_or_default()}

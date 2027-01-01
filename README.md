@@ -210,11 +210,11 @@ The Grimoire's Pests chapter has a page on flying pests, and its Towers chapter 
 them on the wing and lists every upgrade with its price and what it does.
 
 To try later waves without playing up to them, add `?wave=12` to the address (with `&` after another flag, as in
-`?iso&globe&wave=19`): the game starts before that wave, with gold to build for it. `?wave=21` starts at the win.
+`?flat&wave=19`): the game starts before that wave, with gold to build for it. `?wave=21` starts at the win.
 
-## The globe (a trial)
+## The globe
 
-Add `?globe` to the address (`?iso&globe` for the 2.5D view of it) and the board has no edge: it is the top of a large
+The board has no edge: it is the top of a large
 ball, with far more ground than is ever in sight. Pests have four drop points, over the corners of what is in sight,
 fourteen squares each way from the Bard's first place, and they take the shortest way, so no wall can be closed against
 the board's side: they go round it. The flat view shows the 31 by 31 squares round the middle. The 2.5D view shows the
@@ -227,8 +227,19 @@ south, east and west, twenty squares out. Each ship drops a stream of its own: t
 silence": sixteen ships at sixteen drop points. They ferry: two leave the wormhole together, each drops a dozen
 pests and flies back for another load while the next two set off, so the attack ebbs and flows from one side to
 another. With time more go together (up to four), sooner, faster and fuller (up to 24 pests). The wormhole is
-large, leans, and hangs a little to one side of the Bard. Without `?globe` the game is the flat board as
-before.
+large, leans, and hangs a little to one side of the Bard. Add `?flat` to the address for the flat
+board with edges as it was before, and `?2d` to start in the flat picture in place of the 2.5D view (the 2D button
+does the same). `?globe` and `?iso`, which used to ask for these, are no longer needed.
+
+## The start screen, a saved game, and a game that plays itself
+
+A game in progress is kept in the browser every few seconds, and when the page is left or hidden. The start screen
+then offers "Resume saved game" beside "Start new game". A game that is won or lost is not kept, and a new game
+replaces the kept one once something is done in it.
+
+Left alone for 25 seconds, the start screen is swept aside and a game in progress is shown, played by a simple bot, in
+silence; "Watch a game" shows it at once. "Back to the menu" (or Esc) returns to the start screen. The shown game
+earns nothing and is not kept.
 
 ## On a phone, full screen
 
