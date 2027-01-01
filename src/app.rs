@@ -12,7 +12,7 @@ use crate::game::{SPEEDS, WALK_STEPS, BARD_MAX_HP, Change, Game, Phase, Slot, BO
 use crate::grimoire::{self, Chapter};
 use crate::hints::{self, Hint};
 use crate::iso;
-use crate::grid::{Boost, Piece, Roll, View, SPAWNS, ALL_BOOSTS, CANVAS_PX, CELL_PX, GRID_H, GRID_W};
+use crate::grid::{seen, spawns, Boost, Piece, Roll, View, ALL_BOOSTS, CANVAS_PX, CELL_PX};
 use crate::profile::{unlock_level, xp_for_level, Lock, Profile};
 use crate::render;
 use crate::crescendo;
@@ -463,8 +463,8 @@ fn tower_menu(g: &Game, t: &Tower, game: &Rc<RefCell<Game>>, ui: &Rc<Ui>) -> Htm
     // Beside the tower, on the side with more room; the style sheet uses the
     // row to keep all of it on the board.
     let pct = |n: usize, of: usize| n as f32 * 100.0 / of as f32;
-    let (x, y) = t.cell;
-    let h = if x < GRID_W / 2 { ("left", pct(x + 1, GRID_W)) } else { ("right", pct(GRID_W - x, GRID_W)) };
+    let (x, y) = (t.cell.0.saturating_sub(seen().0), t.cell.1.saturating_sub(seen().0));
+    let h = if x < seen().1 / 2 { ("left", pct(x + 1, seen().1)) } else { ("right", pct(seen().1 - x, seen().1)) };
     // Cards in hand that this tower could take.
     let cards = ALL_CARDS.into_iter()
         .filter(|c| c.needs_tower() && g.hand_cards.contains(c))
@@ -482,7 +482,7 @@ fn tower_menu(g: &Game, t: &Tower, game: &Rc<RefCell<Game>>, ui: &Rc<Ui>) -> Htm
     html! {
         <div class={if y < 14 { "tower-menu" } else { "tower-menu up" }} role="dialog"
             aria-label={format!("{} tower", f.name())}
-            style={format!("{}:calc({}% + 4px);--row:{y}", h.0, h.1)}>
+            style={format!("{}:calc({}% + 4px);--row:{y};--rows:{}", h.0, h.1, seen().1)}>
             <div class="row">
                 {shape_icon(f, t.shade().1, 20)}
                 <b style={format!("color:{}", f.ink(t.shade().1))}>{format!("{} tower", f.name())}</b>
@@ -791,8 +791,10 @@ fn canvas_pos(e: &MouseEvent, canvas: &NodeRef) -> (f32, f32) {
         return iso::pick_drawn(e.offset_x() as f32 * k, e.offset_y() as f32 * k).unwrap_or((-1.0, -1.0));
     }
     let shown = canvas.cast::<HtmlCanvasElement>().map(|c| c.client_width()).unwrap_or(0);
-    let k = if shown > 0 { CANVAS_PX / shown as f32 } else { 1.0 };
-    (e.offset_x() as f32 * k, e.offset_y() as f32 * k)
+    // The flat picture shows the world from its first square in sight, as many squares across as are in sight.
+    let (first, across) = seen();
+    let k = if shown > 0 { across as f32 * CELL_PX / shown as f32 } else { 1.0 };
+    (e.offset_x() as f32 * k + first as f32 * CELL_PX, e.offset_y() as f32 * k + first as f32 * CELL_PX)
 }
 
 /// A tower family's shape and texture.
@@ -905,9 +907,9 @@ fn other_view_map(g: &Game) -> Html {
         cell(c, t.map_or("#8a6d4f", |t| t.family.ink(t.family.color())))
     });
     let coming = g.phase == Phase::Build && g.wave_view() != g.grid.view;
-    let entrances = g.entrances().into_iter().filter(|_| coming).map(|e| cell(SPAWNS[e], "#ff9a3c"));
+    let entrances = g.entrances().into_iter().filter(|_| coming).map(|e| cell(spawns()[e], "#ff9a3c"));
     html! {
-        <svg viewBox="0 0 21 21" width="74" height="74">
+        <svg viewBox={format!("{0} {0} {1} {1}", seen().0, seen().1)} width="74" height="74">
             {for pieces}
             {for entrances}
             {for g.ghost_elsewhere().into_iter().map(|c| cell(c, "#69f078"))}
@@ -932,7 +934,9 @@ impl Component for App {
         *ui.seen.borrow_mut() = storage().and_then(|s| s.get_item(SEEN_KEY).ok()?).unwrap_or_default();
         ui.music.set(load_music());
         ui.met.set(storage().and_then(|s| s.get_item(MET_KEY).ok()?).and_then(|v| v.parse().ok()).unwrap_or(0));
-        ui.iso.set(web_sys::window().and_then(|w| w.document()).and_then(|d| d.url().ok()).is_some_and(|u| u.ends_with("?iso")));
+        let asked = web_sys::window().and_then(|w| w.document()).and_then(|d| d.url().ok()).unwrap_or_default();
+        let asked = asked.split_once('?').map_or("", |q| q.1).to_string();
+        ui.iso.set(asked.split('&').any(|q| q == "iso"));
         ui.tips.set(storage().and_then(|s| s.get_item(TIPS_KEY).ok()?).as_deref() != Some("off"));
         let key_ui = Rc::clone(&ui);
         let key_link = ctx.link().clone();
@@ -1717,15 +1721,16 @@ impl Component for App {
                 return None;
             }
             let pct = |n: usize, of: usize| n as f32 * 100.0 / of as f32;
-            let h = if x < GRID_W / 2 {
-                format!("left:{}%", pct(x + 1, GRID_W))
+            let (x, y) = (x.saturating_sub(seen().0), y.saturating_sub(seen().0));
+            let h = if x < seen().1 / 2 {
+                format!("left:{}%", pct(x + 1, seen().1))
             } else {
-                format!("right:{}%", pct(GRID_W - x, GRID_W))
+                format!("right:{}%", pct(seen().1 - x, seen().1))
             };
-            let v = if y < GRID_H / 2 {
-                format!("top:{}%", pct(y + 1, GRID_H))
+            let v = if y < seen().1 / 2 {
+                format!("top:{}%", pct(y + 1, seen().1))
             } else {
-                format!("bottom:{}%", pct(GRID_H - y, GRID_H))
+                format!("bottom:{}%", pct(seen().1 - y, seen().1))
             };
             Some(html! { <div class="tip show" style={format!("{h};{v}")}>
                 {bard.unwrap_or_default()}
@@ -1743,8 +1748,8 @@ impl Component for App {
             (x, y) == (bx, by) || (y + 6 >= by && y < by && x.abs_diff(bx) <= 7)
         };
         let bubble_at = format!("left:{}%;bottom:{}%",
-            (g.grid.bard.0 as f32 + 0.5) * 100.0 / GRID_W as f32,
-            (GRID_H as f32 - g.grid.bard.1 as f32 + 1.4) * 100.0 / GRID_H as f32);
+            ((g.grid.bard.0 - seen().0) as f32 + 0.5) * 100.0 / seen().1 as f32,
+            (seen().1 as f32 - (g.grid.bard.1 - seen().0) as f32 + 1.4) * 100.0 / seen().1 as f32);
         let bubble = g.bubble().filter(|_| !g.pending_walk && !self.ui.menu.get() && tower_menu.is_none()).filter(|_| g.over.is_some() || !g.ghost.is_some_and(under));
 
         // Says what the board is waiting for. It moves out of the way of the mouse.
@@ -1848,13 +1853,13 @@ impl Component for App {
             let placed = Rc::clone(&self.ui);
             let road = g.bard_troubled();
             let barred = g.walk_barred();
-            let (bx, by) = g.grid.bard;
+            let (bx, by) = (g.grid.bard.0 - seen().0, g.grid.bard.1 - seen().0);
             // Over or under the Bard, wherever there is more room.
-            let up = if by * 2 >= GRID_H { GRID_H as f32 - by as f32 + 0.6 } else { by as f32 + 1.6 };
+            let up = if by * 2 >= seen().1 { seen().1 as f32 - by as f32 + 0.6 } else { by as f32 + 1.6 };
             let style = format!("left:{}%;{}:{}%",
-                ((bx as f32 + 0.5) * 100.0 / GRID_W as f32).clamp(34.0, 66.0),
-                if by * 2 >= GRID_H { "bottom" } else { "top" },
-                up * 100.0 / GRID_H as f32);
+                ((bx as f32 + 0.5) * 100.0 / seen().1 as f32).clamp(34.0, 66.0),
+                if by * 2 >= seen().1 { "bottom" } else { "top" },
+                up * 100.0 / seen().1 as f32);
             html! {
                 <div class="bard-menu" role="menu" aria-label="The Bard" {style}>
                     <b>{"What wouldst thou of me?"}</b>
@@ -2147,7 +2152,7 @@ impl Component for App {
         let glow = step.map(|s| tutorial::squares(&g, s)).unwrap_or_default().into_iter().map(|(x, y)| {
             let pct = |n: usize, of: usize| n as f32 * 100.0 / of as f32;
             html! { <i class="glow" style={format!("left:{}%;top:{}%;width:{}%;height:{}%",
-                pct(x, GRID_W), pct(y, GRID_H), pct(1, GRID_W), pct(1, GRID_H))}></i> }
+                pct(x.saturating_sub(seen().0), seen().1), pct(y.saturating_sub(seen().0), seen().1), pct(1, seen().1), pct(1, seen().1))}></i> }
         });
 
         html! {

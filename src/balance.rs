@@ -4,7 +4,7 @@
 use crate::crescendo;
 use crate::game::{Game, Phase, UpgradeState};
 use crate::creep::Kind;
-use crate::grid::{Piece, Roll, View, FLAME, GRID_W};
+use crate::grid::{Piece, Roll, View, flame, grid_w};
 use crate::profile::Profile;
 use crate::tower::{tower_def, Family, Path, Tower, ALL_FAMILIES};
 use crate::waves::WIN_WAVE;
@@ -22,7 +22,7 @@ fn spots() -> Vec<(usize, usize)> {
         .filter(|&(x, y): &(i32, i32)| x.abs().max(y.abs()) == 3 && (x, y) != (0, 3));
     near.into_iter()
         .chain(wall)
-        .map(|(x, y)| ((FLAME.0 as i32 + x) as usize, (FLAME.1 as i32 + y) as usize))
+        .map(|(x, y)| ((flame().0 as i32 + x) as usize, (flame().1 as i32 + y) as usize))
         .collect()
 }
 
@@ -35,7 +35,7 @@ fn power(g: &Game, t: &Tower) -> f32 {
     let dots = h.burn_dps * (1.0 + 0.8 * h.splash) + h.poison_cap.min(h.poison_dps * s.rate * 3.0);
     let slow = (1.0 - h.slow_factor) * h.slow_secs * 8.0;
     // Towers away from the flame only see some of the lanes.
-    let (dx, dy) = (t.cell.0 as f32 - FLAME.0 as f32, t.cell.1 as f32 - FLAME.1 as f32);
+    let (dx, dy) = (t.cell.0 as f32 - flame().0 as f32, t.cell.1 as f32 - flame().1 as f32);
     let reach = (s.range - 0.7 * (dx * dx + dy * dy).sqrt()).max(0.2);
     (direct + dots + slow) * reach
 }
@@ -112,7 +112,7 @@ fn last_stand(g: &mut Game, stand: Stand) {
         Stand::Always => true,
         Stand::Need(steps) => g.creeps.iter().flatten().any(|c| {
             c.kind == Kind::Boss && c.hp > 0.2 * c.max_hp
-                && g.dist[c.y as usize * GRID_W + c.x as usize] <= steps
+                && g.dist[c.y as usize * grid_w() + c.x as usize] <= steps
         }),
     };
     if !needed {

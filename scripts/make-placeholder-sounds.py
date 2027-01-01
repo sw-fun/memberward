@@ -80,6 +80,8 @@ SOUNDS = {
     "pest-die": lambda: mix(*[(a, v, noise(0.05, 900, 6000) * fade(0.05, 0.008)) for a, v in [(0, 1), (0.03, 0.7), (0.075, 0.5)]]),
     "bomb-fuse": lambda: noise(0.9, 3000, 9000) * (0.5 + 0.5 * np.abs(noise(0.9, 1, 25))) * np.minimum(1, (0.9 - t(0.9)) / 0.3),
     "bomb-blast": lambda: mix((0, 1, tone(0.9, 95, 32) * fade(0.9, 0.22)), (0, 0.8, noise(0.9, 40, 1500) * fade(0.9, 0.13))),
+    "portal-fly": lambda: mix((0, 1, noise(1.2, 250, 2600) * np.sin(np.pi * np.linspace(0, 1, len(t(1.2)))) ** 2),
+                              (0, 0.35, tone(1.2, 140, 620) * np.sin(np.pi * np.linspace(0, 1, len(t(1.2)))) ** 2)),
     "crescendo": lambda: mix((0, 0.8, thud(49, 1.1)), *[(i * 0.012, 0.5, pluck(f, 1.1, 0.4)) for i, f in enumerate([98, 147, 196, 247, 294, 392, 587])]),
 }
 

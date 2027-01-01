@@ -3,7 +3,7 @@
 
 use crate::game::{Change, Game, Phase, UpgradeState};
 use crate::grid::{Piece, Roll};
-use crate::grid::{CELL_PX, GRID_W, SPAWNS};
+use crate::grid::{CELL_PX, grid_w, spawns};
 use crate::path;
 use crate::tower::{tower_def, Family, Path, Tower};
 
@@ -231,7 +231,7 @@ pub fn snap(g: &Game, (px, py): (f32, f32)) -> Option<(usize, usize)> {
 /// Where the held shape makes the way longest, as near the Bard as can be.
 fn good_spot(g: &Game) -> Option<Vec<(usize, usize)>> {
     let piece = g.hand.as_ref()?;
-    let from = SPAWNS[g.entrances()[0]];
+    let from = spawns()[g.entrances()[0]];
     let way = path::route(&g.grid, &g.dist, from)?;
     let bard = g.grid.bard;
     let mut best: Option<(u16, usize, Vec<(usize, usize)>)> = None;
@@ -245,7 +245,7 @@ fn good_spot(g: &Game) -> Option<Vec<(usize, usize)>> {
             }
             let cells: Vec<_> = piece.cells.iter().map(|&(cx, cy)| (x + cx as usize, y + cy as usize)).collect();
             let dist = path::flow_where(bard, |x, y| g.grid.blocked(x, y) || cells.contains(&(x, y)));
-            let steps = dist[from.1 * GRID_W + from.0];
+            let steps = dist[from.1 * grid_w() + from.0];
             if steps == path::INF {
                 continue;
             }
@@ -286,13 +286,13 @@ mod tests {
                     Step::Place => {
                         let cells = squares(&g, s);
                         assert!(!cells.is_empty(), "seed {seed}: no spot");
-                        let before = path::route(&g.grid, &g.dist, SPAWNS[g.entrances()[0]]).unwrap().len();
+                        let before = path::route(&g.grid, &g.dist, spawns()[g.entrances()[0]]).unwrap().len();
                         // Click the last square, which is not where the shape hangs from.
                         let (x, y) = *cells.last().unwrap();
                         let (ax, ay) = snap(&g, ((x as f32 + 0.3) * CELL_PX, (y as f32 + 0.8) * CELL_PX)).unwrap();
                         g.place_hand(ax, ay);
                         assert!(g.hand.is_none() && cells.iter().all(|&(x, y)| g.grid.blocked(x, y)), "seed {seed}");
-                        let after = path::route(&g.grid, &g.dist, SPAWNS[g.entrances()[0]]).unwrap().len();
+                        let after = path::route(&g.grid, &g.dist, spawns()[g.entrances()[0]]).unwrap().len();
                         assert!(after >= before, "seed {seed}: {before} to {after}");
                     }
                     Step::Choose => g.toggle_pending_family(Family::White),
@@ -311,7 +311,7 @@ mod tests {
                     Step::Upgrade => g.upgrade_next(Path::Power),
                     Step::Walk => g.choose_walk(),
                     Step::Goal => {
-                        let (x, y) = (0..GRID_W * GRID_W).map(|i| (i % GRID_W, i / GRID_W)).find(|&(x, y)| g.is_target(x, y)).unwrap();
+                        let (x, y) = (0..grid_w() * grid_w()).map(|i| (i % grid_w(), i / grid_w())).find(|&(x, y)| g.is_target(x, y)).unwrap();
                         g.click((x as f32 + 0.5) * CELL_PX, (y as f32 + 0.5) * CELL_PX);
                         assert_eq!(g.goal, Some((x, y)), "seed {seed}");
                     }
