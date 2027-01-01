@@ -558,10 +558,13 @@ fn draw_world(g: &Game, ctx: &CanvasRenderingContext2d) {
             circle(ctx, c.x + 0.14, c.y + 0.2, r);
             ctx.set_fill_style(&"rgba(0,0,0,0.4)".into());
             let _ = ctx.fill();
-            circle(ctx, c.x, c.y, r + 0.16);
-            ctx.set_stroke_style(&"rgba(255,255,255,0.8)".into());
-            ctx.set_line_width(1.5);
-            let _ = ctx.stroke();
+            // The ring goes when it is hit and hops on.
+            if !c.hop {
+                circle(ctx, c.x, c.y, r + 0.16);
+                ctx.set_stroke_style(&"rgba(255,255,255,0.8)".into());
+                ctx.set_line_width(1.5);
+                let _ = ctx.stroke();
+            }
         }
         if c.elite {
             circle(ctx, c.x, c.y, r + 0.09);

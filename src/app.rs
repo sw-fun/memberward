@@ -2400,7 +2400,7 @@ impl Component for App {
                                 {for wave_creeps}
                             }
                             if flyers > 0 && g.endless.is_none() {
-                                <span class="elite" title="They fly straight at the Bard, over every shape">{format!("{flyers} flying {} (only White, Yellow and Purple towers reach them)", crate::waves::FLYER.name())}</span>
+                                <span class="elite" title="They fly straight at the Bard, over every shape. Once hit, one hops on, slower, and any tower reaches it. Towers of two colours on one do half as much damage again.">{format!("{flyers} flying {}: White, Yellow or Purple brings one down to a hop; two colours on one +50%", crate::waves::FLYER.name())}</span>
                             }
                             if elites > 0 && g.endless.is_none() {
                                 <span class="elite">{format!("{elites} elite (x{} hp, x2 gold)", crate::waves::ELITE_HP)}</span>
