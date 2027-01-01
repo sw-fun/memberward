@@ -29,8 +29,9 @@ mod voice;
 mod waves;
 
 fn main() {
-    // `?globe` in the address asks for the trial world with no edge. It is settled before any game is made.
+    // The world is the globe, with no edge, unless the address asks for the flat board with `?flat`.
+    // It is settled before any game is made.
     let asked = web_sys::window().and_then(|w| w.document()).and_then(|d| d.url().ok()).unwrap_or_default();
-    grid::set_globe(asked.split_once('?').is_some_and(|q| q.1.split('&').any(|q| q == "globe")));
+    grid::set_globe(!asked.split_once('?').is_some_and(|q| q.1.split('&').any(|q| q == "flat")));
     yew::Renderer::<app::App>::new().render();
 }

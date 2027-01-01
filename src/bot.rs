@@ -205,7 +205,10 @@ impl Demo {
                     return;
                 }
                 let spots = rolled(g, &self.spots);
-                if build_one(g, &ALL_FAMILIES, &spots) {
+                let bought = build_one(g, &ALL_FAMILIES, &spots);
+                // An upgrade leaves its tower chosen, and its menu would lie over the board.
+                g.selected_tower = None;
+                if bought {
                     return;
                 }
                 if g.gold >= 40 + 60 && g.flame_hp < 15 {

@@ -206,6 +206,27 @@ footer .sep { opacity: 0.6; }
 .performance .last { margin-left: auto; }
 .performance .row small { margin-right: auto; opacity: 0.7; }
 .title { background: #0e0b09; }
+.title .saved { margin-top: 10px; }
+.title .saved small { opacity: 0.85; font-size: 12px; }
+/* The title gives way to the game that is shown while nobody plays: it fades as it is swept aside. */
+.title.dissolve { pointer-events: none; animation: dissolve 1.6s ease-in forwards; }
+@keyframes dissolve {
+  from { opacity: 1; clip-path: inset(0 0 0 0); }
+  to { opacity: 0; clip-path: inset(0 0 0 100%); }
+}
+.demo-cover { position: fixed; inset: 0; z-index: 39; }
+.demo-bar {
+  position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; align-items: center;
+  max-width: calc(100vw - 16px); padding: 8px 14px; border: 1px solid #a8834f; border-radius: 6px; background: rgba(14, 11, 9, 0.9);
+  box-shadow: 0 2px 10px #000;
+}
+.demo-bar b { color: #ffb066; letter-spacing: 3px; animation: demo-blink 1.6s steps(2, jump-none) infinite; }
+@keyframes demo-blink { from { opacity: 1; } to { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) {
+  .title.dissolve { animation-duration: 0.01s; }
+  .demo-bar b { animation: none; }
+}
+@media (max-width: 560px) { .demo-bar span { display: none; } }
 .title .performance { padding: 18px 26px; text-align: center; }
 .title img { height: min(300px, 45vh); }
 .title h1 { margin: 8px 0 4px; font: italic 30px Georgia, serif; color: #efe6d2; }

@@ -1,7 +1,7 @@
 //! A trial: the same game drawn as an isometric board, with sprites that
 //! Bloodshot rendered (iso/sprites.blood, scripts/iso-sprites.py). Clicks on
 //! it are turned into the flat board's own, so both play the same game.
-//! Shown by the 2.5D button, or from the start when the page's address ends in `?iso`.
+//! Shown from the start, unless the page's address has `?2d`; the 2D button shows the flat picture.
 
 use crate::creep::Kind;
 use crate::game::{Game, Phase, BLAST_SECS};
