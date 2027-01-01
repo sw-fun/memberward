@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>The Bard Dimensional</title>
+    <link rel="stylesheet" href="/the-bard-dimensional/style-b0d4b1c1a69df021.css" integrity="sha384&#x2D;pnmJDFAXczexkzWr2KMXtt3fnfhYPCwRVBx4r0Qex0JPJ5YRn50oGu7LlEN6sALQ"/>
+    
+    
+    <link rel="icon" type="image/png" href="art/icon.png" />
+    
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="art/icon-192.png" />
+    <meta name="theme-color" content="#14100e" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <style>
+      html, body {
+        margin: 0;
+        padding: 0;
+        background: #14100e;
+        color: #e8dcc8;
+        font-family: "Segoe UI", system-ui, sans-serif;
+        user-select: none;
+      }
+      #app { display: flex; flex-direction: column; align-items: center; }
+      canvas {
+        background: #1a1512;
+        border: 2px solid #3a2f26;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      .hud {
+        display: flex;
+        gap: 1.5em;
+        padding: 8px 16px;
+        font-size: 18px;
+        align-items: center;
+      }
+      .hud .flame { color: #ff9a3c; }
+      .hud .gold { color: #ffd766; }
+      .hud .wave { color: #9fd0ff; }
+    </style>
+  <link rel="modulepreload" href="/the-bard-dimensional/the-bard-dimensional-7fff593ea1e96ba.js" crossorigin="anonymous" integrity="sha384-1wQeZNJ7TXllwtuLOco81DbClMVq1mKrZ4B93xhJVCnEmS7XStarOS6o8iH66hNN"><link rel="preload" href="/the-bard-dimensional/the-bard-dimensional-7fff593ea1e96ba_bg.wasm" crossorigin="anonymous" integrity="sha384-1wDrwPyYXLaMTXhK52qFcBIMswRESG/MoAaeDoMnQFSuKQPKS8d4BI1FP1+/x06z" as="fetch" type="application/wasm"></head>
+  <body>
+    <div id="app"></div>
+  
+<script type="module">
+import init, * as bindings from '/the-bard-dimensional/the-bard-dimensional-7fff593ea1e96ba.js';
+const wasm = await init({ module_or_path: '/the-bard-dimensional/the-bard-dimensional-7fff593ea1e96ba_bg.wasm' });
+
+
+window.wasmBindings = bindings;
+
+
+dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
+
+</script></body>
+</html>

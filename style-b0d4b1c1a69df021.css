@@ -1,0 +1,536 @@
+.btn {
+  background: #2a221c;
+  color: #e8dcc8;
+  border: 1px solid #5a4632;
+  border-radius: 4px;
+  padding: 6px 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.btn:hover:not(:disabled) { background: #3a2f26; }
+.btn:disabled { opacity: 0.4; cursor: default; }
+.btn.accent { border-color: #ff9a3c; color: #ffb066; }
+.btn.warn { border-color: #ffd54f; color: #ffd54f; }
+.btn.big { font-size: 18px; padding: 10px 20px; }
+.btn.sel { background: #4a3520; border-color: #ffd54f; }
+.row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.hint { font-size: 12px; opacity: 0.6; }
+
+/* Board and sidebar share the window; the board shrinks to fit its height. */
+.game { --side: 380px; --hud: 50px; --foot: 26px; width: 100%; }
+.game .hud { height: var(--hud); box-sizing: border-box; justify-content: center; white-space: nowrap; }
+.main { display: flex; gap: 12px; justify-content: center; align-items: flex-start; }
+.board { position: relative; flex: none; }
+.board canvas {
+  display: block; box-sizing: content-box;
+  width: min(714px, 100dvh - var(--hud) - var(--foot) - 8px, 100vw - var(--side) - 40px);
+  height: auto;
+}
+.side {
+  width: var(--side); max-height: calc(100dvh - var(--hud) - var(--foot) - 4px); overflow-y: auto;
+  display: flex; flex-direction: column; gap: 6px; font-size: 13px;
+}
+.box, .panel { border: 1px solid #3a2f26; border-radius: 4px; padding: 6px 8px; }
+.panel { display: flex; flex-direction: column; gap: 4px; border-color: #5a4632; }
+.creeps { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 2px; }
+.creep > i { display: inline-block; vertical-align: -2px; margin-right: 4px; background: none !important; }
+.shape { vertical-align: middle; }
+.with-icon { display: flex; align-items: center; gap: 5px; }
+.shades { display: flex; align-items: center; gap: 2px; }
+.tip.show { max-width: 340px; box-sizing: border-box; }
+.with-picture { display: flex; gap: 10px; align-items: flex-start; }
+.with-picture > .framed { flex: none; width: 116px; }
+.framed {
+  display: block; box-sizing: border-box; aspect-ratio: 1; border: 2px solid #a8834f; border-radius: 4px;
+  background: linear-gradient(#262242, #c47a54); box-shadow: inset 0 0 0 1px #14100e, 0 1px 4px #000;
+}
+.bard { display: flex; gap: 10px; align-items: center; }
+.bard .bar { display: block; margin: 3px 0; }
+.bard .bar i { background: #63cdb8; }
+.offer { display: flex; gap: 10px; }
+.preview { width: 74px; height: 74px; flex: none; display: flex; align-items: center; justify-content: center; background: #1a1512; }
+.offer-info { display: flex; flex-direction: column; gap: 3px; }
+.actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.tower, .card { display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: 4px 8px; }
+.tower small, .card small { opacity: 0.8; }
+.overlay-row {
+  position: absolute; left: 0; right: 0; top: 60%;
+  display: flex; gap: 16px; align-items: center; justify-content: center; font-size: 22px;
+}
+
+footer {
+  height: var(--foot); box-sizing: border-box; padding: 4px 12px;
+  display: flex; flex-wrap: wrap; gap: 0 6px; align-items: center; justify-content: center;
+  color: #9c8f7d; font-size: 12px;
+}
+footer a { color: inherit; }
+footer a:hover { color: #ffb066; }
+footer .sep { opacity: 0.6; }
+
+/* The Bard's words */
+.bubble {
+  position: absolute; z-index: 4; left: 50%; bottom: 59%; transform: translateX(-50%);
+  width: max-content; max-width: 88%; box-sizing: border-box; padding: 7px 12px;
+  border-radius: 10px; background: #efe6d2; color: #2a1d12; font-size: 14px; line-height: 1.35;
+  text-align: center; pointer-events: none; opacity: 0.95;
+}
+.bubble::after {
+  content: ""; position: absolute; left: 50%; top: 100%; margin-left: -8px;
+  border: 8px solid transparent; border-top-color: #efe6d2; border-bottom: 0;
+}
+.bard-menu {
+  position: absolute; z-index: 5; transform: translateX(-50%); width: 220px; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 5px; padding: 8px;
+  border: 1px solid #efe6d2; border-radius: 8px; background: #1c1511;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.6);
+}
+.bard-menu b { font: italic 14px Georgia, serif; color: #efe6d2; text-align: center; }
+.bard-menu .btn { text-align: left; }
+.bard-menu .btn:last-child { text-align: center; }
+.bard-menu small { display: block; margin-top: 1px; opacity: 0.75; }
+.verse { display: block; white-space: pre-line; font-family: Georgia, serif; font-style: italic; }
+.bubble small { opacity: 0.75; }
+.last-words { margin-top: 6px; padding-top: 5px; border-top: 1px solid #5a4632; }
+
+.speed { padding-left: 6px; padding-right: 4px; }
+.sound { position: relative; }
+.sound-box {
+  position: absolute; z-index: 30; top: 100%; right: 0; margin-top: 6px; width: 190px; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 8px; padding: 10px; font-size: 14px;
+  border: 1px solid #8a6d4f; border-radius: 6px; background: #1c1511; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.6);
+}
+.sound-box label { display: flex; align-items: center; gap: 8px; }
+.sound-box input { flex: 1; min-width: 0; accent-color: #ff9a3c; }
+.speed option { background: #14100e; }
+.tune { white-space: nowrap; }
+.tune small { opacity: 0.8; font-variant-numeric: tabular-nums; }
+.in-tune { color: #ffe9a8; }
+
+.why { display: block; color: #ff8a65; opacity: 1 !important; line-height: 1.35; }
+.performance > .why { max-width: 480px; margin-top: 8px; font-size: 13px; }
+
+/* Boost markers: chips, tooltips and legend */
+.chip {
+  display: inline-block; width: 16px; height: 16px; line-height: 16px; margin-right: 6px;
+  border-radius: 2px; text-align: center; font-style: normal; font-weight: bold; font-size: 12px;
+  color: #14100e;
+}
+.piece { position: relative; }
+.pcell {
+  position: absolute; width: 16px; height: 16px; box-sizing: border-box;
+  background: #5a4632; border: 1px solid #8a6d4f;
+  font-size: 12px; font-weight: bold; line-height: 14px; text-align: center;
+}
+.tip {
+  display: none; position: absolute; z-index: 10; width: max-content; padding: 6px 8px;
+  background: #14100e; border: 1px solid #8a6d4f; border-radius: 4px;
+  color: #e8dcc8; font-size: 13px; font-weight: normal; line-height: 1.4; text-align: left;
+  pointer-events: none;
+}
+.tip.show, .pcell:hover .tip { display: block; }
+/* What a button at the top does, as soon as the mouse is on it. */
+.hud [data-tip] { position: relative; }
+.hud [data-tip]:hover::after {
+  content: attr(data-tip); position: absolute; z-index: 40; top: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+  width: max-content; max-width: 250px; padding: 6px 8px; white-space: normal;
+  background: #14100e; border: 1px solid #8a6d4f; border-radius: 4px;
+  color: #e8dcc8; font-size: 13px; font-weight: normal; line-height: 1.4; text-align: left; pointer-events: none;
+}
+.hud [data-tip].end:hover::after { left: auto; right: 0; transform: none; }
+/* A finger does not hover: a tap would do what the button does. */
+.finger .hud [data-tip]:hover::after { display: none; }
+/* Nor over the box a button has opened. */
+.hud [data-tip][aria-expanded="true"]:hover::after { display: none; }
+.pcell .tip { left: 0; top: 18px; }
+.tip small { opacity: 0.75; }
+.legend summary { cursor: pointer; }
+.legend .grid2 { font-size: 12px; gap: 3px 8px; margin-top: 5px; }
+
+/* The other view of the board */
+.turn { margin-left: auto; padding: 3px; display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.turn svg { background: #0e1114; border: 1px solid #3a2f26; }
+.sideways { color: #ffd54f; }
+
+/* Upgrades and research */
+.research-btn { position: relative; }
+.research-btn .tip { top: calc(100% + 4px); right: 0; z-index: 30; }
+.research-btn:hover .tip { display: block; }
+.btn.news { border-color: #69f078; animation: news 3s ease-in-out infinite; }
+@keyframes news {
+  50% { background: #2f5a35; color: #d6ffdc; box-shadow: 0 0 12px 2px rgba(105, 240, 120, 0.7); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn.news { animation: none; background: #2f5a35; }
+}
+.tiers { display: flex; flex-direction: column; margin-top: 4px; font-size: 12px; line-height: 1.35; }
+.tiers span { opacity: 0.9; }
+.tower-menu {
+  position: absolute; z-index: 6; width: 340px; box-sizing: border-box; padding: 7px 9px; font-size: 13px;
+  border: 1px solid #efe6d2; border-radius: 8px; background: #1c1511; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.6);
+}
+/* As far down the menu as the tower is down the board, so it never leaves it. */
+.tower-menu { --at: calc((var(--row) + 0.5) / var(--rows, 21) * 100%); top: var(--at); transform: translateY(calc(-1 * var(--at))); }
+.extras { margin-top: 4px; line-height: 1.35; }
+.extras small { opacity: 0.75; }
+.extras .now { color: #ffe9a8; }
+.uses { display: flex; flex-wrap: wrap; gap: 4px; }
+.uses .btn { margin-top: 4px; padding: 3px 7px; }
+.slot.has { background: #24361f; }
+.slot.off.has > span { opacity: 1; }
+.group { border: 1px solid #3a2f26; border-radius: 4px; padding: 3px 6px 6px; }
+.group h4 { margin: 0 0 3px; font-size: 12px; font-weight: normal; color: #c9b38f; }
+.group .btn { width: 100%; box-sizing: border-box; }
+.at-work { display: block; margin-top: 4px; color: #ffe9a8; }
+.tower-menu .path { display: block; margin-top: 6px; }
+.tower-menu .slots { margin-top: 2px; }
+.tower-menu .slot { width: 100%; height: 44px; }
+.tower-menu > .row > b { font-size: 15px; }
+.tower-menu .foot { margin-top: 8px; }
+.pick { display: flex; flex-direction: column; }
+.btn.brush { padding: 1px 0; margin-top: 2px; font-size: 12px; }
+.btn.brush:hover:not(:disabled) { border-color: #69f078; }
+.btn.close { margin-left: auto; padding: 1px 8px; }
+.btn.sell { margin-left: auto; }
+.level { display: flex; align-items: center; gap: 6px; font-size: 15px; }
+.bar { width: 60px; height: 7px; border: 1px solid #5a4632; border-radius: 4px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: #ffd54f; }
+.bard > img { flex: none; }
+.stage {
+  position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+  background: rgba(10, 8, 6, 0.75);
+}
+.performance { padding: 10px; border: 1px solid #8a6d4f; border-radius: 6px; background: #14100e; }
+.performance video { display: block; width: min(480px, 100vw - 40px, 100dvh - 130px); height: auto; aspect-ratio: 1; object-fit: contain; }
+.performance .row { margin-top: 8px; }
+.performance .last { margin-left: auto; }
+.performance .row small { margin-right: auto; opacity: 0.7; }
+.title { background: #0e0b09; }
+.title .saved { margin-top: 10px; }
+.title .saved small { opacity: 0.85; font-size: 12px; }
+/* The title gives way to the game that is shown while nobody plays: it fades as it is swept aside. */
+.title.dissolve { pointer-events: none; animation: dissolve 1.6s ease-in forwards; }
+@keyframes dissolve {
+  from { opacity: 1; clip-path: inset(0 0 0 0); }
+  to { opacity: 0; clip-path: inset(0 0 0 100%); }
+}
+.demo-cover { position: fixed; inset: 0; z-index: 39; }
+.demo-bar {
+  position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; align-items: center;
+  max-width: calc(100vw - 16px); padding: 8px 14px; border: 1px solid #a8834f; border-radius: 6px; background: rgba(14, 11, 9, 0.9);
+  box-shadow: 0 2px 10px #000;
+}
+.demo-bar b { color: #ffb066; letter-spacing: 3px; animation: demo-blink 1.6s steps(2, jump-none) infinite; }
+@keyframes demo-blink { from { opacity: 1; } to { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) {
+  .title.dissolve { animation-duration: 0.01s; }
+  .demo-bar b { animation: none; }
+}
+@media (max-width: 560px) { .demo-bar span { display: none; } }
+.title .performance { padding: 18px 26px; text-align: center; }
+.title img { height: min(300px, 45vh); }
+.title h1 { margin: 8px 0 4px; font: italic 30px Georgia, serif; color: #efe6d2; }
+.title .row { justify-content: center; }
+.title .btn { min-width: 96px; min-height: 40px; font-size: 15px; }
+.sound-choice { display: flex; gap: 8px; align-items: center; justify-content: center; margin: 10px 0 12px; font-size: 15px; cursor: pointer; }
+.sound-choice input { width: 20px; height: 20px; margin: 0; accent-color: #ff9a3c; }
+/* The story's pages keep one size, so the buttons stay under the mouse. */
+.story .performance { box-sizing: border-box; width: min(620px, 100vw - 16px); }
+.story .scene { height: min(230px, 32vh); display: flex; flex-wrap: wrap; align-content: center; align-items: center; justify-content: center; gap: 10px 18px; }
+.story .scene > img { height: 100%; }
+.story .scene > .framed { height: auto; width: 29%; max-width: 180px; }
+/* Four in a row. */
+.story .scene > .shape { width: 62px; height: 69px; margin: 0 min(28px, max(0px, 10vw - 60px)); }
+.story p { margin: 8px auto; max-width: 520px; min-height: 60px; font: 16px/1.4 Georgia, serif; }
+.story .row { justify-content: flex-end; }
+/* The lessons of the first waves, and what they point at. One size for every
+   step, so that nothing below it moves. */
+.lesson { flex: none; box-sizing: border-box; min-height: 130px; position: sticky; top: 0; z-index: 3; display: flex; flex-direction: column; background: #1f2a1c; border-color: #69f078; }
+/* Longer, and nothing to follow while reading: it scrolls with the list. */
+.lesson.news { position: static; min-height: 0; scroll-margin: 12px; }
+.lesson.news .row { justify-content: flex-end; gap: 8px; margin-top: auto; }
+.lesson.news .row .btn { margin: 0; }
+.sound-choice + .sound-choice { margin-top: -4px; }
+.lesson b { font-size: 15px; color: #d6ffdc; }
+.lesson p { margin: 4px 0 6px; line-height: 1.4; }
+.lesson .btn { margin-top: auto; align-self: flex-end; }
+.lesson .btn:not(.accent) { padding: 3px 8px; font-size: 12px; }
+/* Leaves room for the glow after scrolling to a button. */
+.learn-buy .offer .actions .accent, .learn-choose .shop .tower { scroll-margin: 142px 0 12px; }
+.learn-listen .tune { scroll-margin: 12px; }
+@media (orientation: portrait) {
+  .finger.learn-buy .offer .actions .accent, .finger.learn-choose .shop .tower { scroll-margin-bottom: 78px; }
+}
+.glow { position: absolute; z-index: 2; box-sizing: border-box; pointer-events: none; }
+.glow, .learn-buy .offer .actions .accent, .learn-choose .shop .tower:first-child, .learn-start .hud > .accent,
+.learn-listen .tune, .learn-upgrade .tower-menu .slot:not(.off):not(.locked), .learn-walk .bard-menu .walk, .learn-turn .rotate-hand {
+  outline: 3px solid #69f078; animation: glow 1.4s ease-in-out infinite;
+}
+.learn-listen .tune { outline-offset: 5px; border-radius: 4px; }
+@keyframes glow { 50% { outline-color: #d6ffdc; box-shadow: 0 0 14px 4px rgba(105, 240, 120, 0.8); } }
+@media (prefers-reduced-motion: reduce) {
+  .glow, .learn-buy .offer .actions .accent, .learn-choose .shop .tower:first-child, .learn-start .hud > .accent,
+  .learn-listen .tune, .learn-upgrade .tower-menu .slot { animation: none; }
+}
+/* Playing with a finger */
+.finger .btn, .finger canvas { touch-action: manipulation; }
+.finger.holding canvas { touch-action: none; }
+/* On a short screen the details of a research upgrade go to the foot of it. */
+@media (max-height: 500px) {
+  .finger .research .slot.picked .tip { position: fixed; z-index: 60; top: auto; bottom: 8px; left: 8px; right: auto; transform: none; max-width: min(420px, 90vw); }
+}
+/* The trial isometric view, in the board's place. A tower's menu has no square to stand beside on it, and
+   would hide the board: it lies over the list beside the board, or under the board on an upright phone. The Bard's
+   small menu goes to the board's corner away from him. */
+.board.iso-on { touch-action: none; }
+/* The top bar's lesser buttons. Only a small screen with the isometric board folds them behind ☰. */
+.more { display: contents; }
+.burger { display: none; }
+/* The list's parts. Only a small screen beside the isometric board shows one at a time. */
+.tab { display: contents; }
+.side > .tabs, .tab > .none { display: none; }
+.iso-pad { position: absolute; z-index: 4; right: 6px; bottom: 6px; display: grid; grid-template-columns: repeat(3, 34px); gap: 3px; opacity: 0.85; }
+.iso-pad .btn { width: 34px; height: 34px; padding: 0; font-size: 15px; }
+.board.iso-on > canvas:not(.iso), .board.iso-on .glow { display: none; }
+/* What the game says at the board's foot leaves the pad its corner. */
+.board.iso-on .notices { max-width: calc(100% - 132px); }
+@media (max-height: 500px) and (orientation: landscape) {
+  .iso-pad { grid-template-columns: repeat(3, 26px); gap: 2px; right: 3px; bottom: 3px; }
+  .iso-pad .btn { width: 26px; height: 26px; font-size: 12px; }
+  .board.iso-on .notices { max-width: calc(100% - 96px); font-size: 12px; }
+}
+.board.iso-on .bard-menu { top: 4px !important; bottom: auto !important; transform: none !important; }
+.board.iso-on.menu-left .bard-menu { left: 4px !important; right: auto !important; }
+.board.iso-on.menu-right .bard-menu { right: 4px !important; left: auto !important; }
+@media (min-width: 801px) and (max-width: 900px) and (orientation: portrait) {
+  .board.iso-on .tower-menu { left: calc(100% + 8px) !important; right: auto !important; top: 0; bottom: auto; margin: 0; transform: none; }
+}
+@media (max-width: 800px) and (orientation: portrait) {
+  .board.iso-on .tower-menu { left: 0 !important; right: 0 !important; top: calc(100% + 4px); bottom: auto; margin: 0 auto; transform: none; }
+}
+/* On a desktop window the isometric board fills all the room there is, edge to edge, and the list beside it is narrow. */
+@media (min-width: 901px) and (min-height: 501px) {
+  .game:has(.board.iso-on) { --side: 232px; }
+  .game:has(.board.iso-on) .main { gap: 4px; justify-content: flex-start; }
+  .board.iso-on canvas.iso { width: calc(100vw - var(--side) - 12px); height: calc(100dvh - var(--hud) - var(--foot) - 4px); }
+  .game:has(.board.iso-on) .side .grid2 { grid-template-columns: 1fr; }
+  .game:has(.board.iso-on) .side { font-size: 12px; gap: 4px; }
+  .game:has(.board.iso-on) .side .offer { flex-wrap: wrap; }
+  .game:has(.board.iso-on) .side .offer .preview { width: 56px; height: 56px; }
+  .game:has(.board.iso-on) .side .offer-info { flex: 1 1 100px; min-width: 0; }
+  .game:has(.board.iso-on) .side .offer .turn { margin: 0 auto; flex-direction: row; gap: 8px; }
+  /* A tower's menu takes the board's corner away from the tower: there is room for it now. */
+  .board.iso-on .tower-menu { top: 4px; bottom: auto; margin: 0; transform: none; }
+  .board.iso-on.menu-left .tower-menu { left: 4px !important; right: auto !important; }
+  .board.iso-on.menu-right .tower-menu { right: 4px !important; left: auto !important; }
+}
+/* On a phone the isometric board takes most of the screen and is looked around with the fingers; the list
+   is under it (or beside it, held sideways) and shows one part at a time. */
+@media (max-width: 900px), (max-height: 500px) {
+  .game:has(.board.iso-on) .side > .tabs { display: flex; gap: 3px; position: sticky; top: 0; z-index: 3; background: #14100e; padding: 2px 0; }
+  .game:has(.board.iso-on) .side > .tabs .btn { flex: 1; padding: 7px 2px; font-size: 12px; }
+  .game:has(.board.iso-on) .tab > .none:only-child { display: block; opacity: 0.6; padding: 6px; }
+  .game:has(.board.iso-on) .side.tab-0 > .tab:not(.t0), .game:has(.board.iso-on) .side.tab-1 > .tab:not(.t1),
+  .game:has(.board.iso-on) .side.tab-2 > .tab:not(.t2), .game:has(.board.iso-on) .side.tab-3 > .tab:not(.t3),
+  .game:has(.board.iso-on) .side.tab-4 > .tab:not(.t4) { display: none; }
+  .game:has(.board.iso-on) .side > .hint { display: none; }
+  .game:has(.board.iso-on) .burger { display: inline-block; }
+  .game:has(.board.iso-on) .hud { position: relative; }
+  .game:has(.board.iso-on) .more { display: none; }
+  .game:has(.board.iso-on) .more.open {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; position: absolute; z-index: 20; right: 4px; top: 100%;
+    max-width: calc(100vw - 8px); box-sizing: border-box; padding: 8px; background: #1c1613; border: 1px solid #5a4632; border-radius: 6px; box-shadow: 0 4px 12px #000;
+  }
+  .game:has(.board.iso-on) .more .level { display: inline-flex !important; align-items: center; gap: 6px; white-space: nowrap; }
+  /* Fingers pan and pinch: the pad keeps only going home and going round. */
+  .finger .iso-pad { grid-template-columns: repeat(3, 34px); }
+  .finger .iso-pad .btn:nth-child(-n+4), .finger .iso-pad .btn:nth-child(6), .finger .iso-pad .btn:nth-child(8) { display: none; }
+}
+@media (max-width: 800px) and (orientation: portrait) {
+  .game:has(.board.iso-on) .main { gap: 2px; }
+  .board.iso-on canvas.iso { width: calc(100vw - 4px); height: max(240px, 100dvh - 304px); }
+  .game:has(.board.iso-on) .side { width: calc(100vw - 8px); max-height: 244px; overflow-y: auto; }
+}
+@media (max-width: 900px) and (orientation: landscape), (max-height: 500px) and (orientation: landscape) {
+  .game:has(.board.iso-on) { --side: 236px; }
+  .game:has(.board.iso-on) .main { gap: 4px; justify-content: flex-start; }
+  .board.iso-on canvas.iso { width: calc(100vw - var(--side) - 12px); height: calc(100dvh - var(--hud) - 6px); }
+  .game:has(.board.iso-on) .side { max-height: calc(100dvh - var(--hud) - 4px); font-size: 12px; }
+  .game:has(.board.iso-on) .side .grid2 { grid-template-columns: 1fr; }
+  .game:has(.board.iso-on) .side .offer { flex-wrap: wrap; }
+}
+/* The Grimoire */
+.grimoire { font-size: 14px; line-height: 1.4; }
+.grimoire .tabs { margin: 8px 0 2px; }
+.grimoire .tabs .sel { border-color: #ffb066; color: #ffb066; }
+.grimoire .intro { margin: 6px 0 8px; opacity: 0.8; max-width: 760px; }
+.entries { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 8px; }
+.entries.wide { grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); }
+.entry { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; align-items: start; padding: 8px 10px; border: 1px solid #5a4632; border-radius: 6px; background: #211a16; }
+.entry.text { grid-template-columns: minmax(0, 1fr); }
+.entry > .shape { width: 60px; height: 66px; }
+.entry > .framed { width: 64px; }
+.entry h4 { margin: 0 0 3px; font-size: 15px; color: #efe6d2; }
+.entry h4 + p { margin-top: 0; }
+.entry h4 small { font-weight: normal; opacity: 0.7; }
+.entry p { margin: 4px 0; }
+.entry p + h4 { margin-top: 10px; }
+.entry.unmet, .entry.locked > .framed { opacity: 0.55; }
+.unknown { display: grid; place-items: center; width: 60px; height: 60px; border: 1px dashed #8a6d4f; border-radius: 50%; font: 28px Georgia, serif; }
+.facts { display: flex; flex-wrap: wrap; gap: 3px 14px; margin: 5px 0; font-size: 13px; }
+.fact small { margin-right: 5px; opacity: 0.65; }
+.best { font-size: 13px; color: #d9c9a8; }
+/* A tapped upgrade shows what hovering would; a second tap takes it. */
+.finger .slot:not(.picked) .tip { display: none; }
+.finger .slot.picked .tip { display: block; }
+.finger .slot.picked { box-shadow: 0 0 0 2px #69f078; }
+.info {
+  position: fixed; z-index: 45; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); box-sizing: border-box;
+  max-width: 560px; margin: 0 auto; padding: 10px 12px; border: 1px solid #efe6d2; border-radius: 8px;
+  background: #1c1511; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.7); font-size: 15px; line-height: 1.4;
+}
+.info.over-bar { bottom: calc(74px + env(safe-area-inset-bottom)); }
+.info small { float: right; margin-left: 10px; opacity: 0.6; }
+/* Keeps the board and the list clear of the bar. */
+.game.finger { --foot: 66px; }
+.finger footer { height: 26px; margin-bottom: 66px; }
+.finger .side > .hint { display: none; }
+.thumb {
+  position: fixed; z-index: 15; left: 0; right: 0; bottom: 0; box-sizing: border-box;
+  display: flex; gap: 8px; align-items: center; justify-content: center;
+  padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); background: #1c1511; border-top: 1px solid #69f078;
+}
+.thumb .btn { min-height: 48px; padding: 6px 14px; font-size: 16px; white-space: nowrap; }
+.thumb .go { flex: 1; max-width: 260px; }
+.thumb .go:not(:disabled) { background: #2f5a35; border-color: #69f078; color: #d6ffdc; }
+.thumb b { flex: 1; color: #69f078; font-size: 15px; }
+/* The song is over: the colours go out of the world. */
+.faded { filter: grayscale(1); transition: filter 3s; }
+.elite { color: #ffd54f; }
+.notices { position: absolute; left: 8px; bottom: 8px; pointer-events: none; font-size: 14px; }
+.notices div {
+  width: fit-content; margin-top: 3px; padding: 3px 8px; border-radius: 4px;
+  background: rgba(20, 16, 14, 0.85); border: 1px solid #ffd54f; color: #ffd54f;
+}
+.research {
+  box-sizing: border-box; position: fixed; inset: var(--hud) 8px var(--foot); z-index: 20; overflow-y: auto; padding: 6px 12px;
+  background: #1a1512; border: 1px solid #8a6d4f; border-radius: 6px; font-size: 13px;
+}
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 6px 8px; margin-top: 5px; }
+.tower-card { border: 1px solid #5a4632; border-radius: 6px; padding: 4px 8px 5px; background: #211a16; }
+.tower-card { display: grid; grid-template-columns: 56px minmax(0, 1fr); column-gap: 7px; align-items: center; }
+.portrait { position: relative; grid-row: 1 / 3; }
+.portrait > .framed { width: 56px; }
+.portrait .tip { left: calc(100% + 4px); top: 0; }
+.portrait .tip .framed { width: 260px; margin-bottom: 4px; }
+.portrait:hover .tip { display: block; }
+.card-head { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.card-head small { margin-left: auto; opacity: 0.7; font-size: 12px; white-space: nowrap; }
+.slots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin-top: 4px; }
+.slot {
+  position: relative; box-sizing: border-box; height: 50px; padding: 3px 1px; border: 1px solid; border-radius: 4px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: #2a221c; font-size: 12px; line-height: 1.15; text-align: center;
+}
+.slot { color: inherit; font-family: inherit; cursor: pointer; }
+.slot:hover:not(.off):not(.locked) { background: #3f3226; box-shadow: 0 0 0 1px #69f078; }
+.slot > span { font-size: 11px; }
+.slot.off, .slot.locked { cursor: default; }
+.slot.off > span, .slot.off > .price { opacity: 0.5; }
+.howto { margin-top: 3px; color: #69f078; }
+.tip-go { margin-top: 2px; color: #69f078; }
+.tip-no { margin-top: 2px; color: #ff8a65; }
+.mode {
+  position: absolute; z-index: 5; left: 50%; top: 6px; transform: translateX(-50%); width: max-content; max-width: 94%;
+  box-sizing: border-box; padding: 4px 12px; border: 1px solid #69f078; border-radius: 4px;
+  background: rgba(20, 16, 14, 0.9); color: #69f078; font-size: 14px; text-align: center; pointer-events: none;
+}
+.mode.walk-set .btn { flex: none; }
+.mode.walk-set { display: flex; gap: 8px; align-items: center; pointer-events: auto; }
+.mode.low { top: auto; bottom: 6px; }
+.pending { display: flex; gap: 8px; align-items: center; justify-content: space-between; border-color: #69f078; color: #69f078; }
+.slot.locked { background: none; border: 1px dashed #5a4632; }
+.slot.locked > small { opacity: 0.55; }
+.price { color: #ffd766; }
+.owned { color: #66bb6a; font-size: 16px; }
+.slot .tip { top: calc(100% + 3px); left: 0; max-width: 240px; }
+.slot .tip.mid { left: 50%; transform: translateX(-50%); }
+.slot .tip.end { left: auto; right: 0; }
+/* The seventh card sits on the bottom row, so its tooltips open upward. */
+.tower-card:nth-child(n+7) .tip { top: auto; bottom: calc(100% + 3px); }
+/* The lower row's tooltips open upward, to stay in a short window. */
+.tower-menu .slots.low .slot .tip { top: auto; bottom: calc(100% + 3px); }
+.slot:hover .tip { display: block; }
+.tip-cost { margin-top: 4px; color: #ffd766; }
+
+@media (max-width: 1240px) {
+  .game .hud { gap: 12px; padding-left: 6px; padding-right: 6px; font-size: 16px; }
+  .game .hud .btn { padding-left: 8px; padding-right: 8px; }
+}
+/* Phones held sideways keep the board beside the list. There is no room for a
+   tower's menu on the board, so it covers the list. */
+@media (max-width: 900px) and (orientation: landscape), (max-height: 500px) and (orientation: landscape) {
+  .game .hud { gap: 8px; font-size: 14px; }
+  .game .hud .btn { padding: 5px 6px; font-size: 12px; }
+  .tower-menu {
+    position: fixed; z-index: 16; left: auto !important; right: 4px !important; top: var(--hud); bottom: auto; transform: none;
+    max-height: calc(100dvh - var(--hud) - 4px); overflow-y: auto;
+  }
+}
+@media (max-width: 800px) and (orientation: landscape) {
+  .game { --side: 300px; }
+  .game .hud { gap: 3px; font-size: 12px; padding-left: 2px; padding-right: 2px; }
+  .game .hud .level { display: none; }
+  .main { gap: 6px; }
+  .tower-menu { width: 306px; }
+}
+@media (max-width: 800px) and (orientation: portrait) {
+  .game .hud { height: auto; flex-wrap: wrap; white-space: normal; }
+  .main { flex-direction: column; align-items: center; }
+  .board canvas { width: min(714px, 100vw - 12px); }
+  .tower-menu { max-width: 100%; }
+  .research { inset: 8px; }
+  footer { height: auto; padding: 10px 12px; }
+  .side { width: min(714px, 100vw - 12px); max-height: none; }
+}
+/* No room beside a tower: the menu spans the board, below it, or above it on
+   the lower rows, where it still fits on the page. */
+@media (max-width: 720px) and (orientation: portrait) {
+  .tower-menu { left: 0 !important; right: 0 !important; margin: 0 auto; transform: none; }
+  .tower-menu:not(.up) { top: calc((var(--row) + 1) / var(--rows, 21) * 100% + 4px); }
+  .tower-menu.up { top: auto; bottom: calc((var(--rows, 21) - var(--row)) / var(--rows, 21) * 100% + 4px); }
+  /* Neither is there for a tooltip. */
+  .board > .tip.show { left: 4px !important; right: 4px !important; width: auto; max-width: none; }
+}
+/* A phone held sideways is short, and the browser's own bars make it shorter: a tower's menu lies wide across the
+   window from its top, with the two paths side by side, so that all of it is in sight. */
+@media (max-height: 500px) and (orientation: landscape), (max-height: 760px) and (max-width: 1100px) and (orientation: landscape) {
+  .tower-menu, .board.iso-on .tower-menu {
+    position: fixed; z-index: 30; top: 2px !important; bottom: auto; right: 4px !important; left: auto !important; transform: none; margin: 0;
+    width: min(640px, 100vw - 8px); max-height: calc(100dvh - 4px); overflow-y: auto;
+    display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; align-content: start;
+  }
+  .tower-menu > * { grid-column: 1 / -1; }
+  .tower-menu > .path { grid-column: 1; grid-row: 10; margin-top: 3px; }
+  .tower-menu > .slots { grid-column: 1; grid-row: 11; }
+  .tower-menu > .path:has(+ .slots.low), .tower-menu > .slots.low { grid-column: 2; }
+  .tower-menu > .foot { grid-row: 12; margin-top: 5px; }
+  .tower-menu .slot { height: 38px; }
+}
+/* A phone held upright: the menu is pinned inside the window, at its foot, or at its head for a tower low on the
+   board, and scrolls within itself if it is ever taller than the window. Wide enough, its paths lie side by side. */
+@media (max-width: 800px) and (orientation: portrait) {
+  .tower-menu, .board.iso-on .tower-menu {
+    position: fixed; z-index: 30; left: 4px !important; right: 4px !important; top: auto !important; bottom: 4px !important;
+    width: auto; max-width: none; margin: 0; transform: none; max-height: calc(100dvh - 8px); overflow-y: auto;
+  }
+  .tower-menu.up, .board.iso-on .tower-menu.up { top: 4px !important; bottom: auto !important; }
+}
+@media (min-width: 520px) and (max-width: 800px) and (orientation: portrait) {
+  .tower-menu, .board.iso-on .tower-menu { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; align-content: start; }
+  .tower-menu > * { grid-column: 1 / -1; }
+  .tower-menu > .path { grid-column: 1; grid-row: 10; margin-top: 3px; }
+  .tower-menu > .slots { grid-column: 1; grid-row: 11; }
+  .tower-menu > .path:has(+ .slots.low), .tower-menu > .slots.low { grid-column: 2; }
+  .tower-menu > .foot { grid-row: 12; margin-top: 5px; }
+}
