@@ -1348,7 +1348,8 @@ mod tests {
     fn the_globes_portals_hang_in_the_sky_past_its_far_rim() {
         crate::grid::set_globe(true);
         set_camera(Camera::default());
-        let [north, south, west, east] = spawns().map(|(x, y)| (x as f32 + 0.5, y as f32 + 0.5));
+        let at = |i: usize| (spawns()[i].0 as f32 + 0.5, spawns()[i].1 as f32 + 0.5);
+        let (north, south, west, east) = (at(0), at(1), at(2), at(3));
         // The far one is over ground that is past the rim; the others are not.
         assert!(faces(north) < 0.0, "{}", faces(north));
         assert!(faces(south) > 0.0 && faces(west) > 0.0 && faces(east) > 0.0);
@@ -1365,7 +1366,7 @@ mod tests {
         }
         set_camera(Camera::default());
         // As a wave starts a ship flies out of it to the drop point, and after the wave back in.
-        g.spawn_edges = [1, 1];
+        g.drops = vec![1];
         assert_eq!(ship_at(&g, 1), (wormhole(), 0.0), "in the wormhole between waves");
         g.next_wave();
         assert_eq!(ship_at(&g, 1), (wormhole(), 0.0), "sets off from it");

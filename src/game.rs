@@ -169,6 +169,13 @@ pub struct Game {
     sounds: Vec<Sound>,
     pub banner: Option<(String, f32)>,
     pub spawn_edges: [usize; 2],
+    /// On the globe: the drop points of the wave being built for or fought, one to a ship.
+    pub drops: Vec<usize>,
+    /// The order in which the first four waves take the globe's four corner drop points.
+    tour: [usize; 4],
+    fleet_rng: Rng,
+    /// How many pests this wave's ships have dropped: they take turns.
+    dropped: usize,
     /// How fast waves run.
     pub speed: f32,
     /// Where the Bard will walk to in the next wave, or is walking to.
@@ -263,6 +270,10 @@ impl Game {
             sounds: Vec::new(),
             banner: None,
             spawn_edges: [e1, e2],
+            drops: Vec::new(),
+            tour: [0, 1, 2, 3],
+            fleet_rng: Rng::new(seed ^ 0xF1EE7),
+            dropped: 0,
             turned_at: -TURN_SECS,
             flown_at: -FLY_SECS,
             rolled: None,
@@ -276,6 +287,8 @@ impl Game {
             stride: ((0, 0), -STRIDE_SECS, false),
             climbed_from: None,
         };
+        game.tour = game.shuffled();
+        game.pick_drops(1);
         game.recompute();
         game
     }
@@ -365,6 +378,7 @@ impl Game {
         self.speech.1 = self.speech.1.min(self.time + SPEECH_TAIL_SECS * self.speed);
         self.step_cd = STEP_SECS / 2.0;
         self.hear(Sound::WaveStart);
+        self.dropped = 0;
         if crate::grid::globe() {
             self.flown_at = self.time;
             self.hear(Sound::PortalFly);
@@ -429,7 +443,11 @@ impl Game {
         self.recompute();
         self.banner = Some((format!("The board rolls {}", way.name()), self.time + 2.5));
         let wave = self.wave + 1;
-        let all = if self.entrances().len() > 1 { " in all, over both entrances" } else { "" };
+        let all = match self.entrances().len() {
+            1 => "",
+            2 => " in all, over both entrances",
+            _ => " in all, over every entrance",
+        };
         let top = if way == Roll::Clockwise { "right" } else { "left" };
         let news = match (stay, tilt) {
             (None, _) => format!("Wave {wave}: the board rolled {}, and the creeps' way is open.", way.name()),
@@ -471,9 +489,32 @@ impl Game {
         cells.into_iter().filter_map(|c| self.grid.along(c, shift)).collect()
     }
 
+    /// The globe's four corner drop points, in a chance order.
+    fn shuffled(&mut self) -> [usize; 4] {
+        let mut all = [0, 1, 2, 3];
+        for i in (1..4).rev() {
+            all.swap(i, self.fleet_rng.range(0, i as i32) as usize);
+        }
+        all
+    }
+
+    /// Picks the globe's drop points for a wave: the first four waves go round the four
+    /// corners, later waves take as many corners as they have ships, and the last takes all eight.
+    fn pick_drops(&mut self, wave: u32) {
+        let ships = waves::ships(wave);
+        self.drops = match ships {
+            1 => vec![self.tour[(wave.max(1) as usize - 1) % 4]],
+            2..=4 => self.shuffled()[..ships].to_vec(),
+            _ => (0..8).collect(),
+        };
+    }
+
     /// Entrances of the wave being built for or fought: the main one, then the
     /// side one that later waves also use.
     pub fn entrances(&self) -> Vec<usize> {
+        if crate::grid::globe() {
+            return self.drops.clone();
+        }
         let wave = if self.phase == Phase::Build { self.wave + 1 } else { self.wave };
         let [main, side] = self.spawn_edges;
         if wave >= SIDE_ENTRANCE_WAVE && side != main {
@@ -491,7 +532,11 @@ pub const FLY_SECS: f32 = 1.4;
 
 impl Game {
     fn spawn_creep(&mut self, kind: Kind, elite: bool) {
-        let edge = if self.wave >= SIDE_ENTRANCE_WAVE && self.rng.chance(0.4) {
+        let edge = if crate::grid::globe() {
+            // The ships take turns, so each drops a stream of its own.
+            self.dropped += 1;
+            self.drops[(self.dropped - 1) % self.drops.len()]
+        } else if self.wave >= SIDE_ENTRANCE_WAVE && self.rng.chance(0.4) {
             self.spawn_edges[1]
         } else {
             self.spawn_edges[0]
@@ -629,6 +674,7 @@ impl Game {
                 // Picked now so the build phase can show them.
                 self.spawn_edges =
                     [self.rng.range(0, 3) as usize, self.rng.range(0, 3) as usize];
+                self.pick_drops(self.wave + 1);
                 self.goal = None;
                 self.come_down();
                 self.say(Moment::Before(self.wave + 1));
@@ -1983,7 +2029,7 @@ mod tests {
         assert_eq!(g.grid.bard, mid);
         // The portals and the markers are among the squares in sight.
         let in_sight = |(x, y): (usize, usize)| (first..first + across).contains(&x) && (first..first + across).contains(&y);
-        assert!(crate::grid::spawns().into_iter().all(in_sight));
+        assert!(crate::grid::spawns().into_iter().take(4).all(in_sight));
         let marked: Vec<_> = (0..g.grid.cells.len()).filter(|&i| g.grid.cells[i].boost.is_some())
             .map(|i| (i % crate::grid::grid_w(), i / crate::grid::grid_w())).collect();
         assert!(marked.len() == 7 && marked.into_iter().all(in_sight));
@@ -2007,12 +2053,53 @@ mod tests {
         wait(&mut g, 1.0);
         let at: Vec<_> = g.creeps.iter().flatten().map(|c| (c.x, c.y)).collect();
         assert!(!at.is_empty() && g.creeps.iter().flatten().any(|c| c.drop > 0.0));
-        let portal = spawns()[g.spawn_edges[0]];
+        let portal = spawns()[g.drops[0]];
         assert!(at.iter().all(|&(x, y)| (x as usize, y as usize) == portal), "still under the portal");
         assert!(g.take_sounds().contains(&Sound::PortalFly));
         assert!(g.creeps.iter().flatten().all(|c| c.drop > DROP_SECS - 1.0), "none left the portal before it got there");
         wait(&mut g, 4.0);
         assert!(g.creeps.iter().flatten().any(|c| c.drop <= 0.0 && (c.x as usize, c.y as usize) != portal), "then on its way");
+    }
+
+    #[test]
+    fn the_globes_fleet_grows_wave_by_wave() {
+        crate::grid::set_globe(true);
+        for seed in 1..12 {
+            let mut g = Game::new(seed);
+            let mut first_four = Vec::new();
+            for wave in 1..=waves::WIN_WAVE {
+                g.wave = wave - 1;
+                g.phase = Phase::Build;
+                g.pick_drops(wave);
+                let drops = g.entrances();
+                let want = match wave { 1..=4 => 1, 5..=10 => 2, 11..=15 => 3, 16..=19 => 4, _ => 8 };
+                assert_eq!(drops.len(), want, "wave {wave}");
+                let mut sorted = drops.clone();
+                sorted.sort();
+                sorted.dedup();
+                assert_eq!(sorted.len(), want, "each ship has a drop point of its own");
+                assert!(drops.iter().all(|&d| d < if wave == waves::WIN_WAVE { 8 } else { 4 }));
+                if wave <= 4 {
+                    first_four.push(drops[0]);
+                }
+                // The ships take turns: each drops as many pests as the next, to within one.
+                g.next_wave();
+                g.spawn_queue.clear();
+                for _ in 0..41 {
+                    g.spawn_creep(Kind::White, false);
+                }
+                let counts: Vec<usize> = drops.iter().map(|&d| {
+                    g.creeps.iter().flatten().filter(|c| (c.x as usize, c.y as usize) == spawns()[d]).count()
+                }).collect();
+                assert!(counts.iter().sum::<usize>() == 41 && counts.iter().max().unwrap() - counts.iter().min().unwrap() <= 1, "wave {wave}: {counts:?}");
+                g.creeps.clear();
+            }
+            first_four.sort();
+            assert_eq!(first_four, [0, 1, 2, 3], "the first four waves go round all four corners");
+        }
+        // Every drop point can be walked from, and none is at the world's edge.
+        let g = Game::new(3);
+        assert!(spawns().len() == 8 && spawns().into_iter().all(|(x, y)| g.dist[y * crate::grid::grid_w() + x] != path::INF));
     }
 
     #[test]
