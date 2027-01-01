@@ -160,6 +160,8 @@ pub struct Creep {
     pub hit_by: u8,
     /// Seconds left of its fall from a flying portal. It does not walk till it lands.
     pub drop: f32,
+    /// It flies straight at the Bard, over every shape. Only some towers reach it.
+    pub fly: bool,
 }
 
 impl Creep {
@@ -185,6 +187,7 @@ impl Creep {
             elite: false,
             speed_mult: 1.0,
             drop: 0.0,
+            fly: false,
             hit_by: 0,
         }
     }

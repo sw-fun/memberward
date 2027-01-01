@@ -176,6 +176,12 @@ pub struct Game {
     fleet_rng: Rng,
     /// How many pests this wave's ships have dropped: they take turns.
     dropped: usize,
+    /// How long ago the last wave was won, in seconds: fireworks go up from then on.
+    pub party: Option<f32>,
+    /// When the endless wave began, if it has.
+    pub endless: Option<f32>,
+    /// When the endless wave next sends a pest, a queen and a flying pest.
+    endless_due: [f32; 3],
     /// How fast waves run.
     pub speed: f32,
     /// Where the Bard will walk to in the next wave, or is walking to.
@@ -274,6 +280,9 @@ impl Game {
             tour: [0, 1, 2, 3],
             fleet_rng: Rng::new(seed ^ 0xF1EE7),
             dropped: 0,
+            party: None,
+            endless: None,
+            endless_due: [0.0; 3],
             turned_at: -TURN_SECS,
             flown_at: -FLY_SECS,
             rolled: None,
@@ -505,7 +514,7 @@ impl Game {
         self.drops = match ships {
             1 => vec![self.tour[(wave.max(1) as usize - 1) % 4]],
             2..=4 => self.shuffled()[..ships].to_vec(),
-            _ => (0..8).collect(),
+            n => (0..n.min(spawns().len())).collect(),
         };
     }
 
@@ -514,6 +523,9 @@ impl Game {
     pub fn entrances(&self) -> Vec<usize> {
         if crate::grid::globe() {
             return self.drops.clone();
+        }
+        if self.endless.is_some() {
+            return (0..spawns().len()).collect();
         }
         let wave = if self.phase == Phase::Build { self.wave + 1 } else { self.wave };
         let [main, side] = self.spawn_edges;
@@ -525,6 +537,100 @@ impl Game {
     }
 }
 
+/// What the endless wave is called: Hamlet's last words.
+pub const ENDLESS_NAME: &str = "The rest is silence";
+
+/// The endless wave: its pests' hp grows by as much again every so many seconds.
+const ENDLESS_TOUGHER_SECS: f32 = 100.0;
+
+impl Game {
+    /// For trying later waves: starts before a wave with gold to build for it, or, for a
+    /// wave past the last, at the win.
+    pub fn skip_to(&mut self, wave: u32) {
+        let wave = wave.clamp(1, waves::WIN_WAVE + 1);
+        self.gold += 150 * (wave as i32 - 1);
+        if wave > waves::WIN_WAVE {
+            (self.wave, self.over, self.party) = (waves::WIN_WAVE, Some(true), Some(0.0));
+            self.phase = Phase::Combat;
+            self.say(Moment::Won);
+        } else {
+            self.wave = wave - 1;
+            self.pick_drops(wave);
+        }
+        self.recompute();
+    }
+
+    /// Whether the endless wave is on offer: after the last wave is won.
+    pub fn endless_offered(&self) -> bool {
+        self.over == Some(true) && self.endless.is_none() && self.wave >= waves::WIN_WAVE
+    }
+
+    /// Plays on after the win: one wave with no end, from every side, that grows till it
+    /// overwhelms the Bard.
+    pub fn go_endless(&mut self) {
+        if !self.endless_offered() {
+            return;
+        }
+        self.over = None;
+        self.party = None;
+        self.wave = waves::WIN_WAVE + 1;
+        self.phase = Phase::Combat;
+        self.endless = Some(self.time);
+        self.endless_due = [self.time + FLY_SECS, self.time + 30.0, self.time + 12.0];
+        self.pick_drops(self.wave);
+        self.dropped = 0;
+        self.spawn_queue.clear();
+        self.goal = None;
+        self.cancel_modes();
+        self.recompute();
+        self.banner = Some((ENDLESS_NAME.to_string(), self.time + 2.5 * self.speed));
+        self.flown_at = self.time;
+        self.hear(Sound::WaveStart);
+        if crate::grid::globe() {
+            self.hear(Sound::PortalFly);
+        }
+    }
+
+    /// How long the endless wave has been held, in seconds.
+    pub fn held(&self) -> Option<f32> {
+        self.endless.map(|began| self.time - began)
+    }
+
+    /// The squares fireworks go up from after the win, and how long they have: markers, and
+    /// shapes with or without a tower.
+    pub fn fireworks(&self) -> Option<(Vec<(usize, usize)>, f32)> {
+        let party = self.party?;
+        let (w, h) = (crate::grid::grid_w(), crate::grid::grid_h());
+        let all: Vec<(usize, usize)> = (0..w * h).map(|i| (i % w, i / w))
+            .filter(|&(x, y)| self.grid.get(x, y).is_some_and(|c| c.piece.is_some() || c.boost.is_some()))
+            .collect();
+        // No more than the eye can follow, taken evenly from them all.
+        let every = all.len().div_ceil(40).max(1);
+        Some((all.into_iter().step_by(every).collect(), party))
+    }
+
+    /// The endless wave's stream: pests ever closer together, and queens and flying pests ever
+    /// more often.
+    fn update_endless(&mut self) {
+        let Some(held) = self.held() else { return };
+        use Kind::*;
+        if self.time >= self.endless_due[0] {
+            let kind = *self.rng.choose(&[White, Red, Blue, Yellow, Orange, Purple, Slate]);
+            let elite = self.rng.chance((0.1 + held / 600.0).min(0.5));
+            self.spawn(kind, elite, false);
+            self.endless_due[0] = self.time + (0.55 - held / 300.0).max(0.1);
+        }
+        if self.time >= self.endless_due[1] {
+            self.spawn(Boss, false, false);
+            self.endless_due[1] = self.time + (45.0 - held / 8.0).max(10.0);
+        }
+        if self.time >= self.endless_due[2] {
+            self.spawn(waves::FLYER, false, true);
+            self.endless_due[2] = self.time + (14.0 - held / 12.0).max(2.0);
+        }
+    }
+}
+
 /// How long a pest falls from a flying portal to the globe's ground.
 pub const DROP_SECS: f32 = 1.2;
 /// How long a ship flies between the wormhole over the far rim and its drop point.
@@ -532,19 +638,33 @@ pub const FLY_SECS: f32 = 1.4;
 
 impl Game {
     fn spawn_creep(&mut self, kind: Kind, elite: bool) {
+        self.spawn(kind, elite, false);
+    }
+
+    /// How much hp a pest has now for each of its kind's: by the wave, and in the endless wave
+    /// more and more as it goes on.
+    fn hp_mult(&self) -> f32 {
+        waves::wave_hp_mult(self.wave) * self.endless.map_or(1.0, |began| 1.0 + (self.time - began) / ENDLESS_TOUGHER_SECS)
+    }
+
+    /// Sends a pest in: one that walks, or one that flies straight at the Bard.
+    fn spawn(&mut self, kind: Kind, elite: bool, fly: bool) {
         let edge = if crate::grid::globe() {
             // The ships take turns, so each drops a stream of its own.
             self.dropped += 1;
             self.drops[(self.dropped - 1) % self.drops.len()]
+        } else if self.endless.is_some() {
+            self.rng.range(0, 3) as usize
         } else if self.wave >= SIDE_ENTRANCE_WAVE && self.rng.chance(0.4) {
             self.spawn_edges[1]
         } else {
             self.spawn_edges[0]
         };
         let (sx, sy) = spawns()[edge];
-        let hp_mult = waves::wave_hp_mult(self.wave) * if elite { waves::ELITE_HP } else { 1.0 };
+        let hp_mult = self.hp_mult() * if elite { waves::ELITE_HP } else { 1.0 } * if fly { waves::FLYER_HP } else { 1.0 };
         let mut c = Creep::new(kind, sx as f32 + 0.5, sy as f32 + 0.5, hp_mult);
         c.elite = elite;
+        c.fly = fly;
         if crate::grid::globe() {
             // It waits in the ship till that is over its drop point.
             c.drop = DROP_SECS + (self.flown_at + FLY_SECS - self.time).max(0.0);
@@ -571,6 +691,10 @@ impl Game {
 
     pub fn update(&mut self, dt: f32) {
         if self.over.is_some() {
+            // The game's clock stands still; the fireworks' own runs on.
+            if let Some(party) = self.party.as_mut() {
+                *party += dt;
+            }
             return;
         }
         self.time += dt;
@@ -623,8 +747,9 @@ impl Game {
                 self.spawn_queue.drain(..).partition(|s| s.delay <= 0.0);
             self.spawn_queue = later;
             for s in due {
-                self.spawn_creep(s.kind, s.elite);
+                self.spawn(s.kind, s.elite, s.fly);
             }
+            self.update_endless();
         }
 
         if self.phase == Phase::Combat {
@@ -643,6 +768,7 @@ impl Game {
         }
 
         if self.phase == Phase::Combat
+            && self.endless.is_none()
             && self.spawn_queue.is_empty()
             && self.creeps.iter().all(|c| c.is_none())
             && self.projs.is_empty()
@@ -665,6 +791,7 @@ impl Game {
             }
             if self.wave >= waves::WIN_WAVE {
                 self.over = Some(true);
+                self.party = Some(0.0);
                 self.gain_xp(WIN_XP, 0);
                 self.say(Moment::Won);
             } else {
@@ -885,6 +1012,15 @@ impl Game {
                 self.hurt_in = self.wave;
                 self.hear(Sound::BardHurt);
                 self.climb();
+                continue;
+            }
+            if creep.fly {
+                // Straight at the Bard, over every shape.
+                let (dx, dy) = (bard.0 as f32 + 0.5 - creep.x, bard.1 as f32 + 0.5 - creep.y);
+                let len = (dx * dx + dy * dy).sqrt().max(1e-6);
+                let step = (creep.effective_speed(time) * dt).min(len);
+                creep.x += dx / len * step;
+                creep.y += dy / len * step;
                 continue;
             }
             let cur = self.dist[cy * crate::grid::grid_w() + cx];
@@ -1160,7 +1296,7 @@ impl Game {
             // Creeps in range, those closest to the flame first.
             let mut targets: Vec<(usize, f32)> = Vec::new();
             for (cid, c) in self.creeps.iter().enumerate() {
-                let Some(c) = c.as_ref().filter(|c| c.hp > 0.0) else { continue };
+                let Some(c) = c.as_ref().filter(|c| c.hp > 0.0 && (!c.fly || t.family.anti_air())) else { continue };
                 let d2 = (c.x - x).powi(2) + (c.y - y).powi(2);
                 if d2 > stats.range * stats.range {
                     continue;
@@ -1310,7 +1446,7 @@ impl Game {
             .iter()
             .enumerate()
             .filter_map(|(id, c)| Some((id, c.as_ref()?)))
-            .filter(|(id, c)| *id != cid && c.hp > 0.0)
+            .filter(|(id, c)| *id != cid && c.hp > 0.0 && (!c.fly || hit.family.anti_air()))
             .map(|(id, c)| (id, near(c, hit.splash), near(c, 2.0)))
             .collect();
         let mut arcs = hit.chain;
@@ -2099,7 +2235,100 @@ mod tests {
         }
         // Every drop point can be walked from, and none is at the world's edge.
         let g = Game::new(3);
-        assert!(spawns().len() == 8 && spawns().into_iter().all(|(x, y)| g.dist[y * crate::grid::grid_w() + x] != path::INF));
+        assert!(spawns().len() == 16 && spawns().into_iter().all(|(x, y)| g.dist[y * crate::grid::grid_w() + x] != path::INF));
+    }
+
+    #[test]
+    fn a_flying_pest_goes_straight_over_walls_and_only_some_towers_reach_it() {
+        let mut g = Game::new(3);
+        let (fx, fy) = flame();
+        let ring: Vec<_> = (fx - 1..=fx + 1).flat_map(|x| (fy - 1..=fy + 1).map(move |y| (x, y))).filter(|&c| c != flame()).collect();
+        wall(&mut g, &ring);
+        g.phase = Phase::Combat;
+        let mut c = Creep::new(waves::FLYER, fx as f32 + 0.5, fy as f32 - 5.5, 1.0);
+        c.fly = true;
+        g.creeps.push(Some(c));
+        wait(&mut g, 1.0);
+        let at = g.creeps[0].as_ref().unwrap();
+        assert!((at.x - (fx as f32 + 0.5)).abs() < 0.01 && at.y > fy as f32 - 4.6, "straight down its column");
+        wait(&mut g, 5.0);
+        assert!(g.flame_hp < BARD_MAX_HP, "it reached the sealed Bard");
+        assert!(g.grid.pieces.iter().all(|p| p.hp == p.max_hp), "and gnawed nothing");
+        // A tower of a family that cannot reach it leaves it alone; one that can, shoots it.
+        for (family, reaches) in [(Family::Red, false), (Family::Blue, false), (Family::Orange, false), (Family::Black, false),
+                                  (Family::White, true), (Family::Yellow, true), (Family::Purple, true)] {
+            assert_eq!(family.anti_air(), reaches);
+            let mut g = with_tower(Profile::maxed(), family);
+            g.phase = Phase::Combat;
+            let mut c = Creep::new(Kind::Slate, 5.5, 6.5, 100.0);
+            (c.fly, c.speed_mult) = (true, 0.0);
+            let hp = c.hp;
+            g.creeps.push(Some(c));
+            wait(&mut g, 4.0);
+            assert_eq!(g.creeps[0].as_ref().unwrap().hp < hp, reaches, "{family:?}");
+        }
+        // Splash from a shot at one that walks does not reach one that flies.
+        let mut g = with_tower(Profile::maxed(), Family::Red);
+        g.phase = Phase::Combat;
+        for fly in [false, true] {
+            let mut c = Creep::new(Kind::Slate, 5.5, 6.5, 100.0);
+            (c.fly, c.speed_mult) = (fly, 0.0);
+            g.creeps.push(Some(c));
+        }
+        wait(&mut g, 4.0);
+        let hp: Vec<f32> = g.creeps.iter().flatten().map(|c| c.hp / c.max_hp).collect();
+        assert!(hp[0] < 1.0 && hp[1] == 1.0, "{hp:?}");
+    }
+
+    #[test]
+    fn after_the_win_an_endless_wave_grows_till_the_bard_falls() {
+        for globe in [false, true] {
+            crate::grid::set_globe(globe);
+            let mut g = Game::new(7);
+            g.go_endless();
+            assert!(g.endless.is_none(), "not before the win");
+            // A game may be started at a later wave, or at the win, to try them.
+            let mut later = Game::new(7);
+            later.skip_to(9);
+            assert!(later.wave == 8 && later.phase == Phase::Build && later.gold > g.gold && later.entrances().len() == if globe { 2 } else { 1 });
+            later.skip_to(99);
+            assert!(later.endless_offered());
+            // Win the last wave.
+            (g.wave, g.phase) = (waves::WIN_WAVE, Phase::Combat);
+            g.update(0.05);
+            assert!(g.over == Some(true) && g.endless_offered() && g.party == Some(0.0));
+            assert!(!g.fireworks().unwrap().0.is_empty(), "markers to launch from");
+            let clock = g.time;
+            wait(&mut g, 1.0);
+            assert!(g.time == clock && g.party.unwrap() > 0.9, "the fireworks' clock runs, the game's stands");
+            g.go_endless();
+            assert!(g.over.is_none() && g.phase == Phase::Combat && g.party.is_none() && g.wave == waves::WIN_WAVE + 1);
+            assert_eq!(g.entrances().len(), if globe { 16 } else { 4 });
+            // Pests keep coming from every side, with queens and flying ones, and the wave never clears.
+            let (mut boss, mut flying, mut sides) = (false, false, std::collections::BTreeSet::new());
+            let early = g.hp_mult();
+            for _ in 0..(70.0f32 / 0.05) as u32 {
+                g.update(0.05);
+                g.flame_hp = BARD_MAX_HP;
+                for c in g.creeps.iter().flatten() {
+                    boss |= c.kind == Kind::Boss;
+                    flying |= c.fly;
+                    if c.drop > 0.0 || !globe {
+                        sides.extend(spawns().iter().position(|&s| s == (c.x as usize, c.y as usize)));
+                    }
+                }
+                assert!(g.phase == Phase::Combat && g.over.is_none());
+            }
+            assert!(boss && flying && sides.len() == g.entrances().len(), "{boss} {flying} {sides:?}");
+            assert!(g.hp_mult() > early * 1.5 && g.held().unwrap() > 69.0);
+            // Left alone it overwhelms the Bard, and that ends the game.
+            g.towers.clear();
+            for _ in 0..(600.0f32 / 0.05) as u32 {
+                g.update(0.05);
+            }
+            assert_eq!(g.over, Some(false));
+            assert!(!g.endless_offered());
+        }
     }
 
     #[test]
@@ -3199,7 +3428,7 @@ mod tests {
     fn long_wave(g: &mut Game) {
         g.wave = g.wave.max(1);
         g.phase = Phase::Combat;
-        g.spawn_queue = vec![Spawn { kind: Kind::White, delay: 999.0, elite: false }];
+        g.spawn_queue = vec![Spawn { kind: Kind::White, delay: 999.0, elite: false, fly: false }];
     }
 
     #[test]
@@ -3326,7 +3555,7 @@ mod tests {
         g.toggle_pending_crescendo();
         g.creeps[0] = None;
         assert_eq!(g.crescendo_barred().as_deref(), Some("No boss left in this wave"));
-        g.spawn_queue.push(Spawn { kind: Kind::Boss, delay: 99.0, elite: false });
+        g.spawn_queue.push(Spawn { kind: Kind::Boss, delay: 99.0, elite: false, fly: false });
         g.buy_tower(Family::White, 2, 2);
         let gold = g.gold;
         g.place_crescendo(2, 2); // a tower stands there

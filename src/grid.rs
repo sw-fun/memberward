@@ -13,6 +13,8 @@ pub const SIGHT: usize = 31;
 pub const PORTAL: usize = 14;
 /// How far straight north, south, east and west the last wave's four more drop points are.
 pub const STRAIGHT: usize = 20;
+/// The endless wave's eight more drop points lie this far by row and column, either way round.
+pub const BETWEEN: (usize, usize) = (18, 8);
 pub const CELL_PX: f32 = 34.0;
 /// The flat canvas's side, whatever the world's size.
 pub const CANVAS_PX: f32 = FIELD as f32 * CELL_PX;
@@ -57,9 +59,15 @@ pub fn flame() -> (usize, usize) {
 pub fn spawns() -> Vec<(usize, usize)> {
     let c = grid_w() / 2;
     if globe() {
-        // Four over the corners of what is in sight, and for the last wave four between them.
-        let (p, s) = (PORTAL, STRAIGHT);
-        return vec![(c - p, c - p), (c + p, c + p), (c - p, c + p), (c + p, c - p), (c, c - s), (c, c + s), (c - s, c), (c + s, c)];
+        // Four over the corners of what is in sight, for the last wave four between them, and
+        // for the endless wave eight more between those.
+        let (p, s, (a, b)) = (PORTAL, STRAIGHT, BETWEEN);
+        return vec![
+            (c - p, c - p), (c + p, c + p), (c - p, c + p), (c + p, c - p),
+            (c, c - s), (c, c + s), (c - s, c), (c + s, c),
+            (c - a, c - b), (c + a, c + b), (c - a, c + b), (c + a, c - b),
+            (c - b, c - a), (c + b, c + a), (c - b, c + a), (c + b, c - a),
+        ];
     }
     vec![(c, 0), (c, 2 * c), (0, c), (2 * c, c)]
 }

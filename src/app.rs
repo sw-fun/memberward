@@ -299,7 +299,14 @@ impl Ui {
 }
 
 fn new_game(profile: Profile) -> Game {
-    Game::with_profile((js_sys::Date::now() as u64) | 1, profile)
+    let mut game = Game::with_profile((js_sys::Date::now() as u64) | 1, profile);
+    // `?wave=12` in the address starts before that wave, to try the later ones without
+    // playing up to them; `?wave=21` starts at the win.
+    let asked = web_sys::window().and_then(|w| w.location().search().ok()).unwrap_or_default();
+    if let Some(wave) = asked.trim_start_matches('?').split('&').find_map(|q| q.strip_prefix("wave=")?.parse::<u32>().ok()) {
+        game.skip_to(wave);
+    }
+    game
 }
 
 fn lock_text(lock: Lock, family: Family) -> String {
@@ -1550,10 +1557,24 @@ impl Component for App {
         });
 
         let over_btn = g.over.map(|won| {
+            let endless = {
+                let game = Rc::clone(&game);
+                Callback::from(move |_: MouseEvent| game.borrow_mut().go_endless())
+            };
             let game = Rc::clone(&game);
             html! {
                 <div class="overlay-row">
-                    <span>{if won { "You win!" } else { "You lose." }}</span>
+                    <span>{match (won, g.held()) {
+                        (true, _) if g.endless_offered() => "You win! You can choose All's well that ends well, or face your impending doom.".to_string(),
+                        (true, _) => "You win!".to_string(),
+                        (false, Some(held)) => format!("{}: held {}:{:02}", crate::game::ENDLESS_NAME, held as u32 / 60, held as u32 % 60),
+                        (false, None) => "You lose.".to_string(),
+                    }}</span>
+                    if g.endless_offered() {
+                        <button class="btn accent big"
+                            title="Play on: one wave with no end, from every side, that grows till it overwhelms the Bard"
+                            onclick={endless}>{format!("∞ {}", crate::game::ENDLESS_NAME)}</button>
+                    }
                     <button class="btn warn big"
                         onclick={Callback::from(move |_| {
                             let mut g = game.borrow_mut();
@@ -1561,7 +1582,7 @@ impl Component for App {
                             *g = new_game(g.profile.clone());
                             g.speed = speed;
                         })}
-                    >{"Play again"}</button>
+                    >{if g.endless_offered() { "All's well that ends well · play again" } else { "Play again" }}</button>
                 </div>
             }
         });
@@ -1581,6 +1602,7 @@ impl Component for App {
             }
         });
         let elites = crate::waves::elites(next);
+        let flyers = crate::waves::flyers(next);
         let level = g.profile.level();
         let news = g.profile.unseen();
         let (from, to) = (xp_for_level(level), xp_for_level(level + 1));
@@ -2188,7 +2210,10 @@ impl Component for App {
                 <div class="hud">
                     <span class="flame" title="The Bard's health">{format!("♥ {}", g.flame_hp)}</span>
                     <span class="gold" title="Gold, from kills and cleared waves">{format!("⛏ {}", g.gold)}</span>
-                    <span class="wave" title="The wave, of the 20 to hold">{format!("🌊 {}/{}", g.wave.max(1), crate::waves::WIN_WAVE)}</span>
+                    <span class="wave" title={if g.endless.is_some() { "The endless wave, and how long it has been held" } else { "The wave, of the 20 to hold" }}>{match g.held() {
+                        Some(held) => format!("🌊 ∞ {}:{:02}", held as u32 / 60, held as u32 % 60),
+                        None => format!("🌊 {}/{}", g.wave.max(1), crate::waves::WIN_WAVE),
+                    }}</span>
                     <span title="Pests killed in this game">{format!("💀 {}", g.kills)}</span>
                     <span class="tune" title={format!(
                         "The Bard is {now}: {now} towers get +25% damage and fire rate. {next} is next. The colour only moves on during waves.",
@@ -2359,7 +2384,7 @@ impl Component for App {
                     {lesson.unwrap_or_default()}
                     {hint.unwrap_or_default()}
                     <div class="box">
-                        <b>{format!("{} {}", if g.phase == Phase::Build { "Next: wave" } else { "Wave" }, next)}</b>
+                        <b>{if g.endless.is_some() { crate::game::ENDLESS_NAME.to_string() } else { format!("{} {}", if g.phase == Phase::Build { "Next: wave" } else { "Wave" }, next) }}</b>
                         <small>{format!(" · hp x{:.1}, speed x{:.2}",
                             crate::waves::wave_hp_mult(next), crate::waves::wave_speed_mult(next))}</small>
                         if crate::waves::view(next) == View::Side {
@@ -2369,8 +2394,15 @@ impl Component for App {
                             <small>{match crate::waves::ships(next) { 1 => " · 1 ship".to_string(), n => format!(" · {n} ships") }}</small>
                         }
                         <div class="creeps">
-                            {for wave_creeps}
-                            if elites > 0 {
+                            if g.endless.is_some() {
+                                <span>{"A stream from every side, with queens and flying pests, ever thicker and tougher."}</span>
+                            } else {
+                                {for wave_creeps}
+                            }
+                            if flyers > 0 && g.endless.is_none() {
+                                <span class="elite" title="They fly straight at the Bard, over every shape">{format!("{flyers} flying {} (only White, Yellow and Purple towers reach them)", crate::waves::FLYER.name())}</span>
+                            }
+                            if elites > 0 && g.endless.is_none() {
                                 <span class="elite">{format!("{elites} elite (x{} hp, x2 gold)", crate::waves::ELITE_HP)}</span>
                             }
                         </div>
